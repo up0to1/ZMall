@@ -1,0 +1,16 @@
+{
+  "name": "zmall-frontend-verification",
+  "private": true,
+  "version": "1.0.0",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "test:frontend": "node --test --test-reporter=spec tests/frontend/*.test.cjs",
+    "test:browser": "playwright test",
+    "test:browser:headed": "playwright test --headed",
+    "test:integration:zmall": "node tests/live/workstation-live.cjs zmall",
+    "test:integration:zmall-wallet": "node tests/live/zmall-wallet-recharge-live.cjs",
+    "test:integration:zmall-admin": "node tests/live/zmall-admin-live.cjs",
+    "test:frontend:ci": "npm run test:frontend && npm run test:browser"
+  },
+  "devDependencies": { "@playwright/test": "1.56.1" }
+}

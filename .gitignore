@@ -87,3 +87,21 @@ zmall-nginx/html/uploads/
 zmall-ai/ai-models/app/prompts/
 # 模型封装（VTON 链式换装 / 图生图穿戴 / Embedding / LLM 调用细节，不上传）
 zmall-ai/shared/model_client/
+
+# Public test source and local Playwright outputs
+/tests/*
+!/tests/performance/
+!/tests/browser/
+!/tests/live/
+/tests/browser/*
+/tests/live/*
+!/tests/browser/*.cjs
+!/tests/browser/README.md
+!/tests/live/*.cjs
+!/tests/live/README.md
+*.jtl
+node_modules/
+/artifacts/
+/playwright-report/
+/playwright/.auth/
+/deploy/backups/

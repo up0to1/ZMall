@@ -18,7 +18,7 @@
  * ============================================================ */
 Vue.component('publish-dialog', {
   template: `
-    <el-dialog title="📤 发布到商品主图" :visible.sync="dialogVisible" width="600px"
+    <el-dialog title="发布到商品详情图" :visible.sync="dialogVisible" width="600px"
                :close-on-click-modal="false" :show-close="!submitting"
                @close="onClose" custom-class="publish-dialog">
       <div v-if="imageUrl" style="text-align:center;margin-bottom:16px;">
@@ -32,19 +32,19 @@ Vue.component('publish-dialog', {
                        :label="it.name + '（ID: ' + it.itemId + '）'"
                        :value="it.itemId">
               <span style="float:left">{{ it.name }}</span>
-              <span style="float:right;color:#8492a6;font-size:12px;">{{ it.category || '-' }} · ID: {{ it.itemId }}</span>
+              <span style="float:right;color:#8A8A8A;font-size:12px;">{{ it.category || '-' }} · ID: {{ it.itemId }}</span>
             </el-option>
           </el-select>
-          <div style="font-size:12px;color:#909399;margin-top:4px;">
-            涉及单品（点击选一个发布，仅替换商品主图）
+          <div style="font-size:12px;color:#767676;margin-top:4px;">
+            从本次生成涉及的商品中选择一个。
           </div>
         </el-form-item>
       </el-form>
 
       <el-alert type="info" :closable="false" style="margin-top:8px;">
         <template slot="title">
-          ℹ️ 发布后将替换所选商品的第一张主图，可在商品管理中随时撤换。
-          <span v-if="starRating >= 4" style="color:#e6a23c;margin-left:8px;">
+          发布后，模特图会添加到所选商品的详情图末尾。
+          <span v-if="starRating >= 4" style="color:#444444;margin-left:8px;">
             🎁 首次发布 + ≥4★ 评分 奖励 1 credit
           </span>
         </template>
@@ -92,7 +92,7 @@ Vue.component('publish-dialog', {
         ZM.http.post('/items/admin/ai-model/publish', body)
           .then(() => {
             this.submitting = false;
-            this.$message.success('已发布到商品主图');
+            this.$message.success('已发布到商品详情图');
             this.$emit('published', { taskId: this.taskId, itemId: this.form.itemId });
             this.resetForm();
           })

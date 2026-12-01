@@ -121,11 +121,11 @@ public class AddressController {
      * <p>供 trade-service 下单时查询收货地址使用
      */
     @GetMapping("/internal/{id}")
-    public AddressDTO findAddressByIdInternal(@PathVariable("id") Long id) {
+    public com.hmall.api.dto.AddressDTO findAddressByIdInternal(@PathVariable("id") Long id) {
         Address address = addressService.getById(id);
         if (address == null) {
             return null;
         }
-        return BeanUtils.copyBean(address, AddressDTO.class);
+        return BeanUtils.copyBean(address, com.hmall.api.dto.AddressDTO.class);
     }
 }

@@ -1,16 +1,21 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="zh-CN">
 <head>
   <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>商品管理</title>
   <link href="./css/main.css" rel="stylesheet">
   <!-- 引入样式 -->
   <link rel="stylesheet" href="./css/element.css">
+  <link rel="stylesheet" href="./css/workbench.css">
 
 
 </head>
-<body>
+<body class="zma-admin zma-legacy">
 <div id="app">
+  <header class="zma-legacy-header"><a href="items.html">ZMall</a><nav aria-label="旧后台导航"><a href="items.html" aria-current="page">商品管理</a><a href="users.html">用户管理</a></nav></header>
+  <main id="zma-main" tabindex="-1">
+  <div v-if="loadError" class="zma-load-error" role="status">{{loadError}} <el-button @click="reload">重试加载</el-button></div>
   <h1>商品数据管理</h1>
   <div class="add-btn" >
     <el-button type="primary" size="small" @click="beginAdd">新增商品</el-button>
@@ -27,7 +32,7 @@
         :total="total">
     </el-pagination>
   </div>
-  <el-table
+  <el-table v-loading="loading" :empty-text="loadError ? '数据不可用，请重试' : loading ? '正在加载…' : '暂无记录'"
       :data="items"
       border
       style="width: 100%">
@@ -70,16 +75,16 @@
     </el-table-column>
     <el-table-column align="center" label="操作" :width="160">
       <template slot-scope="scope">
-        <el-button type="primary" plain icon="el-icon-edit" circle size="mini"
+        <el-button type="primary" plain icon="el-icon-edit" aria-label="编辑商品" circle size="mini"
                    @click="handleEdit(scope.$index, scope.row)"></el-button>
-        <el-button type="danger" plain icon="el-icon-delete" circle size="mini"
+        <el-button type="danger" plain icon="el-icon-delete" aria-label="删除商品" circle size="mini"
                    @click="handleDelete(scope.$index, scope.row)"></el-button>
         <el-tooltip class="item" v-if="scope.row.status === 2" effect="dark" content="上架" placement="top-start">
-            <el-button type="success" plain icon="el-icon-upload2"  circle size="mini"
+            <el-button type="success" plain icon="el-icon-upload2" aria-label="上架商品" circle size="mini"
                    @click="handleUp(scope.row.id)"></el-button>
         </el-tooltip>
         <el-tooltip class="item" v-else effect="dark" content="下架" placement="top-start">
-            <el-button type="info" plain icon="el-icon-download" circle size="mini"
+            <el-button type="info" plain icon="el-icon-download" aria-label="下架商品" circle size="mini"
                      @click="handleDown(scope.row.id)"></el-button>
         </el-tooltip>
 
@@ -89,30 +94,32 @@
 
   <el-dialog title="商品信息" :visible.sync="formVisible" width="30%" style="padding: 0 20px;">
     <el-form :model="item" size="small" label-position="left" :label-width="formLabelWidth">
+      <h2 class="zma-form-section">商品基本信息</h2>
       <el-form-item label="商品名称" >
-        <el-input v-model="item.name" autocomplete="off"></el-input>
+        <el-input label="商品名称" v-model="item.name" autocomplete="off"></el-input>
       </el-form-item>
       <el-form-item label="商品分类" >
-        <el-input v-model="item.category" autocomplete="off"></el-input>
+        <el-input label="商品分类" v-model="item.category" autocomplete="off"></el-input>
       </el-form-item>
       <el-form-item label="商品品牌" >
-        <el-input v-model="item.brand" autocomplete="off"></el-input>
+        <el-input label="商品品牌" v-model="item.brand" autocomplete="off"></el-input>
       </el-form-item>
+      <h2 class="zma-form-section">价格与商品库存</h2>
       <el-form-item label="商品价格">
-        <el-input v-model="item.price" autocomplete="off"></el-input>
+        <el-input label="商品价格" v-model="item.price" autocomplete="off"></el-input>
       </el-form-item>
       <el-form-item label="商品库存">
-        <el-input v-model="item.stock" autocomplete="off"></el-input>
+        <el-input label="商品库存" v-model="item.stock" autocomplete="off"></el-input>
       </el-form-item>
       <el-form-item label="是否广告推广" style="text-align: left">
         <el-switch v-model="item.isAD">
         </el-switch>
       </el-form-item>
       <el-form-item label="商品规格">
-        <el-input v-model="item.spec" autocomplete="off"></el-input>
+        <el-input label="商品规格" v-model="item.spec" autocomplete="off"></el-input>
       </el-form-item>
       <el-form-item label="商品图片">
-        <el-input v-model="item.image" autocomplete="off"></el-input>
+        <el-input label="商品图片" v-model="item.image" autocomplete="off"></el-input>
       </el-form-item>
     </el-form>
     <div slot="footer" class="dialog-footer">
@@ -120,12 +127,51 @@
       <el-button type="primary" @click="confirmEdit">确 定</el-button>
     </div>
   </el-dialog>
+  </main>
 </div>
 <script src="./js/vue.js"></script>
 <script src="./js/axios.min.js"></script>
 <!-- 引入组件库 -->
 <script src="./js/element.js"></script>
 <script>
+// Native accessible names for Element 2 controls; no observer or reactive writes.
+(function () {
+    function nameControls() {
+        const root = this.$el;
+        if (!root || !root.querySelectorAll) return;
+        const name = this.$options.name || '';
+        const tag = this.$options._componentTag || '';
+        if (this.$parent && !/^(ElInput|ElSelect|ElInputNumber|ElDatePicker|ElTimePicker|ElPagination|ElUpload|ElTable|ElCheckbox|ElRadio)/.test(name) && !/-page$/.test(tag) && !root.matches('.el-picker-panel,.el-time-panel')) return;
+        root.querySelectorAll('input,select,textarea').forEach(input => {
+            if (input.type === 'hidden' || input.getAttribute('aria-label') || input.getAttribute('aria-labelledby')) return;
+            if (input.labels && input.labels.length) return;
+            const form = input.closest('.el-form-item');
+            const label = form && form.querySelector('.el-form-item__label');
+            const named = input.closest('[aria-label]');
+            const pagination = input.closest('.el-pagination');
+            let text = label && label.textContent.trim().replace(/[：:]$/, '');
+            if (named) text = text || named.getAttribute('aria-label');
+            if (pagination) text = input.closest('.el-pagination__sizes') ? '每页记录数' : '跳转页码';
+            if (input.type === 'file') text = text || '上传图片';
+            if (input.type === 'checkbox' || input.type === 'radio') {
+                const wrapper = input.closest('label');
+                text = wrapper && wrapper.textContent.trim() || text;
+                if (!text && input.closest('.el-table')) text = input.closest('thead') ? '选择本页全部记录' : '选择此行记录';
+            }
+            // Distinguish both ends of ranges and date/time panel inputs.
+            const placeholder = input.getAttribute('placeholder');
+            if (placeholder && (!text || /开始|结束|日期|时间/.test(placeholder))) text = text ? text + '，' + placeholder : placeholder;
+            if (!text && input.closest('.el-picker-panel,.el-time-panel')) {
+                const panel = input.closest('.el-picker-panel,.el-time-panel');
+                const position = Array.from(panel.querySelectorAll('input,select,textarea')).indexOf(input);
+                text = '日期与时间选择，' + (position === 0 ? '开始值' : position === 1 ? '结束值' : '时间值');
+            }
+            if (text) input.setAttribute('aria-label', text);
+        });
+    }
+    Vue.mixin({ mounted: nameControls, updated: nameControls });
+})();
+
   // 设置后台服务地址
   axios.defaults.baseURL = "/api";
   axios.defaults.timeout = 1000;
@@ -156,7 +202,10 @@
         {prop: "spec", text: "规格", width: 180, align: "center"},
       ],
       items: [],
-      total: 1000,
+      total: null,
+      loading: false,
+      productRequestVersion: 0,
+      loadError: '',
       formVisible: false, // 是否显示表单
       formLabelWidth: "100px", // 表单label宽度
       item: {isAD: false, image: ""}, // 表单中的酒店数据
@@ -181,6 +230,9 @@
         this.formVisible = true;
       },
       query(page){
+        const requestVersion = ++this.productRequestVersion;
+        this.loading = true;
+        this.loadError = '';
         this.lastPage = page;
         axios.get("/items/page", {
             params: {
@@ -189,94 +241,18 @@
             }
           })
           .then(resp => {
+            if (requestVersion !== this.productRequestVersion) return;
+            this.loading = false;
             this.items = resp.data.list;
             this.total = parseInt(resp.data.total);
           })
           .catch(err => {
+            if (requestVersion !== this.productRequestVersion) return;
             console.log(err)
-            this.items = [
-              {
-                "id": 317580,
-                "name": "RIMOWA 26寸托运箱拉杆箱 SALSA AIR系列果绿色 820.70.36.4",
-                "price": 86600,
-                "stock": 2,
-                "image": "https://m.360buyimg.com/mobilecms/s720x720_jfs/t6934/364/1195375010/84676/e9f2c55f/597ece38N0ddcbc77.jpg!q70.jpg.webp",
-                "category": "拉杆箱",
-                "brand": "RIMOWA",
-                "spec": "{\"颜色\": \"蓝色\", \"尺码\": \"26寸\"}",
-                "sold": 0,
-                "commentCount": 0,
-                "status": 1,
-                "isAD": false,
-                "createTime": "2019-04-30T16:00:00.000+00:00",
-                "updateTime": "2019-04-30T16:00:00.000+00:00"
-              },
-              {
-                "id": 546872,
-                "name": "博兿（BOYI）拉杆包男23英寸大容量旅行包户外手提休闲拉杆袋 BY09186黑灰色",
-                "price": 27500,
-                "stock": 10000,
-                "image": "https://m.360buyimg.com/mobilecms/s720x720_jfs/t3301/221/3887995271/90563/bf2cadb/57f9fbf4N8e47c225.jpg!q70.jpg.webp",
-                "category": "拉杆箱",
-                "brand": "博兿",
-                "spec": "{\"颜色\": \"黑色\"}",
-                "sold": 0,
-                "commentCount": 0,
-                "status": 1,
-                "isAD": false,
-                "createTime": "2019-04-30T16:00:00.000+00:00",
-                "updateTime": "2019-04-30T16:00:00.000+00:00"
-              },
-              {
-                "id": 561178,
-                "name": "RIMOWA 30寸托运箱拉杆箱 SALSA AIR系列果绿色 820.70.36.4",
-                "price": 1300,
-                "stock": 10000,
-                "image": "https://m.360buyimg.com/mobilecms/s720x720_jfs/t6934/364/1195375010/84676/e9f2c55f/597ece38N0ddcbc77.jpg!q70.jpg.webp",
-                "category": "拉杆箱",
-                "brand": "RIMOWA",
-                "spec": "{\"颜色\": \"红色\", \"尺码\": \"30寸\"}",
-                "sold": 0,
-                "commentCount": 0,
-                "status": 1,
-                "isAD": false,
-                "createTime": "2019-04-30T16:00:00.000+00:00",
-                "updateTime": "2019-04-30T16:00:00.000+00:00"
-              },
-              {
-                "id": 577967,
-                "name": "莎米特SUMMIT 旅行拉杆箱28英寸PC材质大容量旅行行李箱PC154 黑色",
-                "price": 71300,
-                "stock": 10000,
-                "image": "https://m.360buyimg.com/mobilecms/s720x720_jfs/t30454/163/719393962/79149/13bcc06a/5bfca9b6N493202d2.jpg!q70.jpg.webp",
-                "category": "拉杆箱",
-                "brand": "莎米特",
-                "spec": "{\"颜色\": \"黑色\"}",
-                "sold": 0,
-                "commentCount": 0,
-                "status": 1,
-                "isAD": false,
-                "createTime": "2019-04-30T16:00:00.000+00:00",
-                "updateTime": "2019-04-30T16:00:00.000+00:00"
-              },
-              {
-                "id": 584382,
-                "name": "美旅AmericanTourister拉杆箱 商务男女超轻PP行李箱时尚大容量耐磨飞机轮旅行箱 25英寸海关锁DL7灰色",
-                "price": 36600,
-                "stock": 10000,
-                "image": "https://m.360buyimg.com/mobilecms/s720x720_jfs/t1/22734/21/2036/130399/5c18af2aEab296c01/7b148f18c6081654.jpg!q70.jpg.webp",
-                "category": "拉杆箱",
-                "brand": "美旅箱包",
-                "spec": "{\"颜色\": \"绿色\", \"尺寸\": \"25英寸\"}",
-                "sold": 0,
-                "commentCount": 0,
-                "status": 1,
-                "isAD": false,
-                "createTime": "2019-04-30T16:00:00.000+00:00",
-                "updateTime": "2019-04-30T16:00:00.000+00:00"
-              }
-            ];
-            this.total = 124;
+            this.loading = false;
+            this.items = [];
+            this.total = null;
+            this.loadError = err && err.response && err.response.status === 403 ? "当前账号没有访问权限" : err && err.response && err.response.status === 401 ? "登录已过期，请重新登录" : "加载失败，当前数据不可用";
           });
       },
       handleEdit(v1, v2) {

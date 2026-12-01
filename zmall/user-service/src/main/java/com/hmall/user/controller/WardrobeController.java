@@ -3,6 +3,7 @@ package com.hmall.user.controller;
 import cn.hutool.core.util.StrUtil;
 import com.hmall.api.dto.WardrobeDTO;
 import com.hmall.common.exception.BadRequestException;
+import com.hmall.common.exception.UnauthorizedException;
 import com.hmall.common.utils.BeanUtils;
 import com.hmall.common.utils.CollUtils;
 import com.hmall.common.utils.UserContext;
@@ -50,7 +51,7 @@ public class WardrobeController {
     }
 
     @ApiOperation("服务间调用-查询指定用户衣橱列表")
-    @GetMapping("/list")
+    @GetMapping("/internal/list")
     public List<WardrobeDTO> queryUserWardrobe(@ApiParam("用户ID") @RequestParam("userId") Long userId) {
         if (userId == null) {
             return CollUtils.emptyList();
@@ -67,7 +68,7 @@ public class WardrobeController {
     }
 
     @ApiOperation("批量查询衣橱条目")
-    @GetMapping("/items")
+    @GetMapping("/internal/items")
     public List<WardrobeDTO> queryWardrobeByIds(@ApiParam("衣橱条目id集合") @RequestParam("ids") List<Long> ids) {
         if (CollUtils.isEmpty(ids)) {
             return CollUtils.emptyList();
@@ -194,7 +195,7 @@ public class WardrobeController {
     }
 
     @ApiOperation("按搭配记录删除衣橱条目（用户取消满意/改不满意时联动删除，软删除）")
-    @DeleteMapping("/by-record/{recordId}")
+    @DeleteMapping("/internal/by-record/{recordId}")
     public void deleteWardrobeByRecord(@ApiParam("关联搭配记录ID（ai_outfit_record.id）") @PathVariable("recordId") Long recordId) {
         Long userId = UserContext.getUser();
         wardrobeService.lambdaUpdate()
@@ -208,15 +209,14 @@ public class WardrobeController {
     @ApiOperation("查询当前用户衣橱中所有 item_id 列表（用于排除已加衣橱的商品）")
     @GetMapping("/my-item-ids")
     public List<Long> queryMyWardrobeItemIds(
-            @ApiParam("用户ID（服务间调用时显式传入；用户端调用可不传，自动从 UserContext 获取）")
+            @ApiParam("可选当前用户ID；若提供必须与登录身份一致")
             @RequestParam(value = "userId", required = false) Long userId) {
-        // P1-9 修复：同时支持 UserContext 用户端调用和服务间显式 userId 调用（对齐 CartController 模式）
-        Long targetUserId = userId != null ? userId : UserContext.getUser();
-        if (targetUserId == null) {
-            return CollUtils.emptyList();
+        Long currentUserId = requireCurrentUser();
+        if (userId != null && !userId.equals(currentUserId)) {
+            throw new UnauthorizedException("无权查询其他用户的衣橱");
         }
         List<Wardrobe> list = wardrobeService.lambdaQuery()
-                .eq(Wardrobe::getUserId, targetUserId)
+                .eq(Wardrobe::getUserId, currentUserId)
                 .eq(Wardrobe::getIsActive, 1)
                 .isNotNull(Wardrobe::getItemId)
                 .ne(Wardrobe::getItemId, 0L)
@@ -229,6 +229,36 @@ public class WardrobeController {
                 .filter(itemId -> itemId != null)
                 .distinct()
                 .collect(Collectors.toList());
+    }
+
+    /** Internal recommendation helper. The gateway blocks /wardrobe/internal/** from external callers. */
+    @GetMapping("/internal/user/{userId}/item-ids")
+    public List<Long> queryUserWardrobeItemIdsInternal(@PathVariable("userId") Long userId) {
+        if (userId == null || userId <= 0) {
+            throw new IllegalArgumentException("用户ID无效");
+        }
+        List<Wardrobe> list = wardrobeService.lambdaQuery()
+                .eq(Wardrobe::getUserId, userId)
+                .eq(Wardrobe::getIsActive, 1)
+                .isNotNull(Wardrobe::getItemId)
+                .ne(Wardrobe::getItemId, 0L)
+                .list();
+        if (CollUtils.isEmpty(list)) {
+            return CollUtils.emptyList();
+        }
+        return list.stream()
+                .map(Wardrobe::getItemId)
+                .filter(itemId -> itemId != null)
+                .distinct()
+                .collect(Collectors.toList());
+    }
+
+    private Long requireCurrentUser() {
+        Long userId = UserContext.getUser();
+        if (userId == null || userId <= 0) {
+            throw new UnauthorizedException("请先登录");
+        }
+        return userId;
     }
 
     /**

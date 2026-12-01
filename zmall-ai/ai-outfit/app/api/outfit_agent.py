@@ -182,9 +182,14 @@ async def recommend(req: AgentRecommendRequest, request: Request):
 
     # 配额预扣被拒绝 → 按 error_code 映射 HTTP 状态码
     # - 429 并发限流（前一条搭配还在生成中）
-    # - 403 credits 不足 / 配额服务不可用
+    # - 403 credits 不足
+    # - 503 配额服务不可用（不能误导用户去充值）
     if error_msg:
-        status_code = 429 if error_code == "CONCURRENT" else 403
+        status_code = {
+            "CONCURRENT": 429,
+            "INSUFFICIENT_CREDITS": 403,
+            "QUOTA_UNAVAILABLE": 503,
+        }.get(error_code, 403)
         raise HTTPException(status_code=status_code, detail=error_msg)
 
     logger.info("推荐任务: taskId=%s, userId=%s, styleTags=%s, color=%s, shopIds=%s, "
@@ -236,13 +241,16 @@ async def feedback(req: AgentFeedbackRequest, request: Request):
         # - 404 任务不存在/已过期
         # - 409 任务已采纳终态（finished），不可再反馈
         # - 429 并发限流（分布式锁拒绝，前一条反馈正在处理）
-        # - 403 轮次超限（最大 3 轮）
+        # - 403 credits 不足 / 轮次超限（最大 3 轮）
+        # - 503 配额服务不可用
         # - 400 其他业务错误（解析失败/索引越界等）
         status_map = {
             "NOT_FOUND": 404,
             "FINISHED": 409,
             "CONCURRENT": 429,
             "ROUND_LIMIT": 403,
+            "INSUFFICIENT_CREDITS": 403,
+            "QUOTA_UNAVAILABLE": 503,
         }
         status_code = status_map.get(error_code or "", 400)
         raise HTTPException(status_code=status_code, detail=error_msg)
@@ -274,6 +282,29 @@ async def get_result(task_id: str, request: Request):
     if data:
         return data
     return {"taskId": task_id, "status": "FAILED", "errorMsg": "任务不存在或已过期"}
+
+
+@router.get("/memory/{task_id}", summary="查询采纳记忆同步状态")
+async def get_memory_status(task_id: str, request: Request):
+    return await _memory_receipt(task_id, request)
+
+
+@router.post("/memory/{task_id}/retry", summary="重试同步已采纳的搭配记忆")
+async def retry_memory(task_id: str, request: Request):
+    return await _memory_receipt(task_id, request, retry=True)
+
+
+async def _memory_receipt(task_id, request, retry=False):
+    user_id = getattr(request.state, "user_id", None)
+    if user_id is None:
+        raise HTTPException(status_code=401, detail="请先登录")
+    validate_task_id(task_id)
+    service = await get_agent_service()
+    outbox = service.acceptance_outbox
+    receipt = await (outbox.retry(user_id, task_id) if retry else outbox.receipt(user_id, task_id))
+    if not receipt:
+        raise HTTPException(status_code=404, detail="未找到采纳记忆同步记录")
+    return receipt
 
 
 @router.get("/profile", summary="查询用户个性化推荐画像（前端展示用）")
@@ -385,12 +416,15 @@ async def select(req: AgentSelectRequest, request: Request):
         # - 409 阶段一任务尚未完结
         # - 400 索引越界
         # - 403 credits 不足
+        # - 503 配额服务不可用
         # - 429 并发限流
         status_map = {
             "NOT_FOUND": 404,
             "NOT_FINISHED": 409,
             "BAD_INDEX": 400,
             "CONCURRENT": 429,
+            "INSUFFICIENT_CREDITS": 403,
+            "QUOTA_UNAVAILABLE": 503,
         }
         status_code = status_map.get(error_code or "", 403)
         raise HTTPException(status_code=status_code, detail=error_msg)
@@ -442,6 +476,7 @@ async def accept(req: AgentAcceptRequest, request: Request):
             "CONCURRENT": 429,
             "BAD_INDEX": 400,
             "BAD_ACTION": 400,
+            "ACCOUNT_ERASED": 403,
         }
         status_code = status_map.get(error_code or "", 400)
         raise HTTPException(status_code=status_code, detail=error_msg)

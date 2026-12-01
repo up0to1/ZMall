@@ -23,6 +23,8 @@ public class SkuDTO {
     private Integer price;
     @ApiModelProperty("库存数量")
     private Integer stock;
+    @ApiModelProperty("SKU资源版本，用于报价到库存扣减的一致性校验")
+    private Long revision;
     @ApiModelProperty("SKU图片")
     private String image;
     @ApiModelProperty("销售属性键值对 JSON（如 {\"颜色\":\"白色\",\"尺码\":\"M\"}）")

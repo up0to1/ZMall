@@ -1,45 +1,36 @@
 <!DOCTYPE html>
-<html>
+<html lang="zh-CN">
 
 <head>
   <meta charset="UTF-8">
-  <title>支付页-成功</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>订单支付状态 - ZMall</title>
 
 
   <link rel="stylesheet" type="text/css" href="./css/webbase.css"/>
   <link rel="stylesheet" type="text/css" href="./css/pages-paysuccess.css"/>
+  <link rel="stylesheet" href="./css/tokens.css"/>
+  <link rel="stylesheet" href="./css/theme.css"/>
+  <link rel="stylesheet" href="./css/commerce.css"/>
+  <script src="./js/studio.js" defer></script>
 </head>
 
-<body>
+<body class="zm-portal zm-page-paysuccess">
 <div id="app">
 <!--head-->
   <top></top>
-<div class="cart py-container">
-  <!--logoArea-->
-  <div class="logoArea">
-    <a href="/">
-      <div class="logo">
-      </div>
-    </a>
-    <span>支付结果 </span>
-  </div>
-  <!--主内容-->
-  <div class="paysuccess">
-    <div class="success">
-      <h3><img src="img/right.png" width="48" height="48">　恭喜您，支付成功啦！</h3>
-      <div class="paydetail">
-        <p>支付方式：{{paymentTypes[order.paymentType - 1]}}</p>
-        <p>支付金额：￥{{util.formatPrice(order.totalFee)}}元</p>
-        <p>预计{{sendDate}}到达</p>
-        <p class="button">
-          <a href="/order.html" class="sui-btn btn-xlarge btn-danger">查看订单</a>&nbsp;&nbsp;&nbsp;&nbsp;
-          <a href="/index.html" class="sui-btn btn-xlarge ">继续购物</a>
-        </p>
-      </div>
-    </div>
-
-  </div>
-</div>
+<main id="zm-main" tabindex="-1">
+  <nav class="commerce-steps" aria-label="购物步骤"><a href="/cart.html">购物车</a><span>／</span><span>确认订单</span><span>／</span><span>支付</span><span>／</span><span aria-current="step">订单状态</span></nav>
+  <div v-if="loading" class="zm-state" role="status">正在确认订单支付状态…</div>
+  <div v-else-if="loadError" class="zm-state zm-state-error" role="alert"><h1>暂时无法确认支付状态</h1><p>{{loadError}}</p><button type="button" v-if="orderId" class="commerce-primary" @click="loadOrder">重新查询</button><a class="commerce-secondary" href="/order.html">查看我的订单</a></div>
+  <section v-else class="commerce-result commerce-panel" aria-live="polite">
+    <span v-if="isPaid" class="commerce-result-mark" aria-hidden="true">✓</span>
+    <h1>{{isPaid ? '支付已确认' : (order.status === 1 ? '订单待付款' : (order.status === 5 ? '订单已关闭' : '支付状态待确认'))}}</h1>
+    <p class="commerce-note">{{isPaid ? '订单已收到付款，可在我的订单中查看后续进展。' : (order.status === 1 ? '尚未确认收到付款，请先查看订单，避免重复支付。' : '请在我的订单中核对当前状态。')}}</p>
+    <dl class="commerce-result-details"><div><dt>订单号</dt><dd>{{order.id}}</dd></div><div><dt>订单状态</dt><dd>{{statusText}}</dd></div><div v-if="paymentLabel"><dt>支付方式</dt><dd>{{paymentLabel}}</dd></div><div><dt>{{isPaid ? '支付金额' : '订单金额'}}</dt><dd class="commerce-money">{{order.totalFee == null ? '待确认' : '￥'+util.formatPrice(order.totalFee)}}</dd></div></dl>
+    <div class="commerce-actions"><a class="commerce-primary" href="/order.html">查看我的订单</a><a class="commerce-secondary" href="/search.html">继续选购</a><button v-if="!isPaid" type="button" class="commerce-secondary" @click="loadOrder">刷新状态</button></div>
+  </section>
+</main>
 </div>
 <script src="./js/vue.js"></script>
 <script src="./js/axios.min.js"></script>
@@ -54,6 +45,7 @@
         paymentTypes: ["支付宝支付", "微信支付", "扣减余额"],
         util,
         user: null,
+        loading: true, loadError: '', orderId: null, orderRequestVersion: 0,
       }
     },
     created(){
@@ -62,26 +54,42 @@
       this.user = util.store.get("user-info");
       if(!this.user){
         location.href = "/login.html";
+        return;
       }
-      // 根据订单id查询订单
-      axios.get("/orders/" + util.getUrlParam("orderId"))
-        .then(resp => {
-          // 查询到订单了
-          this.order = resp;
-        })
-        .catch(err => console.log(err));
+      this.orderId = new URLSearchParams(location.search).get('orderId');
+      this.loadOrder();
+    },
+    mounted() {
+      document.addEventListener('visibilitychange', this.refreshOrderState);
+      window.addEventListener('pageshow', this.refreshOrderState);
+    },
+    beforeDestroy() {
+      document.removeEventListener('visibilitychange', this.refreshOrderState);
+      window.removeEventListener('pageshow', this.refreshOrderState);
     },
     methods:{
-
+      refreshOrderState() {
+        if (document.visibilityState === 'visible' && this.orderId) this.loadOrder();
+      },
+      loadOrder() {
+        const requestVersion = ++this.orderRequestVersion;
+        this.loading = true; this.loadError = '';
+        if (!this.orderId) { this.loading = false; this.loadError = '缺少订单号，请从我的订单查看支付状态。'; return; }
+        return axios.get('/orders/' + encodeURIComponent(this.orderId)).then(resp => {
+          if (requestVersion !== this.orderRequestVersion) return;
+          if (!resp || !resp.id || String(resp.id) !== String(this.orderId)) throw new Error('订单不存在');
+          this.order = resp;
+        }).catch(() => {
+          if (requestVersion === this.orderRequestVersion) this.loadError = '订单查询失败，请稍后重试。';
+        }).finally(() => {
+          if (requestVersion === this.orderRequestVersion) this.loading = false;
+        });
+      }
     },
     computed:{
-      sendDate(){
-        if(!this.order.createTime){
-          return "";
-        }
-        let d = new Date(this.order.createTime);
-        return d.getFullYear() + "年" + (d.getMonth() + 1) + "月" + (d.getDate() + 3)  + "日"
-      }
+      isPaid() { return [2,3,4,6].includes(this.order.status); },
+      statusText() { return {1:'待付款',2:'已付款，待发货',3:'已发货',4:'已收货',5:'已取消 / 关闭',6:'已评价'}[this.order.status] || '状态待确认'; },
+      paymentLabel() { return this.paymentTypes[this.order.paymentType - 1] || ''; }
     }
   });
 </script>

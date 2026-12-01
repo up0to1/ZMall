@@ -28,7 +28,7 @@ public class PayOrderVO {
     private Integer amount;
     @ApiModelProperty("付类型，1：h5,2:小程序，3：公众号，4：扫码，5：余额支付")
     private Integer payType;
-    @ApiModelProperty("付状态，0：待提交，1:待支付，2：支付超时或取消，3：支付成功")
+    @ApiModelProperty("支付状态，0：待提交，1：待支付，2：支付超时或取消，3：支付成功，4：扣款处理中，5：扣款结果未知（4/5需核对）")
     private Integer status;
     @ApiModelProperty("拓展字段，用于传递不同渠道单独处理的字段")
     private String expandJson;

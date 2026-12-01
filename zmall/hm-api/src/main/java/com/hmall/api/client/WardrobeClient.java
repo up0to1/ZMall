@@ -19,21 +19,21 @@ public interface WardrobeClient {
     /**
      * 服务间调用：查询指定用户的衣橱列表
      */
-    @GetMapping("/wardrobe/list")
+    @GetMapping("/wardrobe/internal/list")
     List<WardrobeDTO> queryUserWardrobe(@RequestParam("userId") Long userId);
 
     /**
      * 服务间调用：批量查询衣橱条目
      */
-    @GetMapping("/wardrobe/items")
+    @GetMapping("/wardrobe/internal/items")
     List<WardrobeDTO> queryWardrobeByIds(@RequestParam("ids") Collection<Long> ids);
 
     /**
      * 服务间调用：查询指定用户衣橱中所有 item_id 列表（用于排除已加衣橱的商品）
      * P1-9 修复：补全与 WardrobeController#queryMyWardrobeItemIds 对应的 Feign 方法
      */
-    @GetMapping("/wardrobe/my-item-ids")
-    List<Long> queryMyWardrobeItemIds(@RequestParam("userId") Long userId);
+    @GetMapping("/wardrobe/internal/user/{userId}/item-ids")
+    List<Long> queryMyWardrobeItemIds(@PathVariable("userId") Long userId);
 
     /**
      * 服务间调用：AI 满意搭配效果图自动写入衣橱（item_type=4，v3.1 新增）
@@ -55,6 +55,6 @@ public interface WardrobeClient {
      *
      * <p>失败容忍：调用失败走 FallbackFactory，不影响记录状态更新主流程。
      */
-    @DeleteMapping("/wardrobe/by-record/{recordId}")
+    @DeleteMapping("/wardrobe/internal/by-record/{recordId}")
     void removeByRecord(@PathVariable("recordId") Long recordId);
 }

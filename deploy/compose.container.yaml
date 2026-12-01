@@ -1,0 +1,12 @@
+{
+  "services": {
+    "nginx": {
+      "ports": [
+        "127.0.0.1:${PORTAL_PORT}:18080",
+        "127.0.0.1:${ADMIN_PORT}:18081",
+        "127.0.0.1:${REFRESH_ADMIN_PORT}:18082"
+      ]
+    }
+  }
+}
+

@@ -37,6 +37,9 @@ public interface FileStorageStrategy {
      */
     void delete(String filePath);
 
+    /** Returns true only when this storage provider owns the supplied object path/URL. */
+    boolean owns(String filePath);
+
     /**
      * 判断当前是否为OSS模式
      */

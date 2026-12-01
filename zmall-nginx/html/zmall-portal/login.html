@@ -1,22 +1,21 @@
 <!DOCTYPE html>
-<html>
+<html lang="zh-CN">
 
 <head>
   <meta charset="UTF-8">
-  <title>Michael杂货铺--登录页面</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>ZMall--登录页面</title>
 
   <link rel="stylesheet" type="text/css" href="./css/index.css"/>
   <link rel="stylesheet" type="text/css" href="./css/webbase.css"/>
   <link rel="stylesheet" type="text/css" href="./css/pages-login.css"/>
-  <style>
-    .loginArea { height: 530px !important; }
-    .login { height: 530px !important; background-size: cover !important; background-position: center !important; }
-    .field-error { color: #e54346; font-size: 12px; min-height: 16px; line-height: 16px; }
-    .input-prepend input.field-invalid { border-color: #e54346 !important; }
-  </style>
+  <link rel="stylesheet" href="./css/tokens.css"/>
+  <link rel="stylesheet" href="./css/theme.css"/>
+  <link rel="stylesheet" href="./css/flows.css"/>
+  <script src="./js/studio.js" defer></script>
 </head>
 
-<body>
+<body class="zm-portal zm-page-login">
 <div class="login-box"  id="loginApp">
   <top></top>
   <!--head-->
@@ -27,69 +26,43 @@
     </div>
   </div>
   <!--loginArea-->
-  <div class="loginArea">
+  <main class="loginArea flow-task-content">
     <div class="py-container login">
+      <header class="flow-auth-heading"><h1>登录</h1><p>登录 ZMall，继续选购并管理订单与收藏。</p></header>
       <div class="loginform">
-        <ul class="sui-nav nav-tabs tab-wraped">
-          <li>
-            <a href="#index" data-toggle="tab">
-              <h3>扫描登录</h3>
-            </a>
-          </li>
-          <li class="active">
-            <a href="#profile" data-toggle="tab">
-              <h3>账户登录</h3>
-            </a>
-          </li>
-        </ul>
         <div class="tab-content tab-wraped">
-          <div id="index" class="tab-pane">
-            <p>二维码登录，暂为官网二维码</p>
-            <img src="./img/wx_cz.jpg"/>
-          </div>
           <div id="profile" class="tab-pane  active">
-            <span v-text="msg"></span>
-            <form class="sui-form">
+            <p class="flow-auth-error" id="auth-message" role="alert" v-if="msg" v-text="msg"></p>
+            <form class="sui-form" @submit.prevent="login" :aria-busy="loading ? 'true' : 'false'" aria-describedby="auth-message">
+              <label class="flow-field-label" for="login-username">用户名</label>
               <div class="input-prepend"><span class="add-on loginname"></span>
-                <input id="username" type="text" placeholder="邮箱/用户名/手机号" class="span2 input-xfat"
+                <input id="login-username" aria-describedby="login-username-error" :aria-invalid="errors.username ? 'true' : 'false'" type="text" placeholder="邮箱/用户名/手机号" autocomplete="username" class="span2 input-xfat"
                        :class="{'field-invalid': errors.username}"
                        v-model="form.username" @blur="validateUsername" @input="clearError('username')">
               </div>
-              <div class="field-error" v-text="errors.username"></div>
+              <div id="login-username-error" class="field-error" aria-live="polite" v-text="errors.username"></div>
+              <label class="flow-field-label" for="login-password">密码</label>
               <div class="input-prepend"><span class="add-on loginpwd"></span>
-                <input id="password" type="password" placeholder="请输入密码" class="span2 input-xfat"
+                <input id="login-password" aria-describedby="login-password-error" :aria-invalid="errors.password ? 'true' : 'false'" type="password" autocomplete="current-password" placeholder="请输入密码" class="span2 input-xfat"
                        :class="{'field-invalid': errors.password}"
                        v-model="form.password" @blur="validatePassword" @input="clearError('password')">
               </div>
-              <div class="field-error" v-text="errors.password"></div>
-              <div class="setting">
-                <label class="checkbox inline">
-                  <input name="m1" type="checkbox" value="2" checked="">
-                  记住我
-                </label>
-                <span class="forget">忘记密码？</span>
-              </div>
+              <div id="login-password-error" class="field-error" aria-live="polite" v-text="errors.password"></div>
+              <label><input type="checkbox" v-model="form.rememberMe"> 在此设备记住登录（凭据有效期内）</label>
+              <p class="zm-auth-unavailable">扫码及第三方登录和找回密码暂不可用，请使用账户密码登录。</p>
               <div class="logined">
-                <a class="sui-btn btn-block btn-xlarge btn-danger" @click="login"
-                   href="javascript:void(0)">登&nbsp;&nbsp;录</a>
+                <button type="submit" class="sui-btn btn-block btn-xlarge btn-danger flow-auth-submit" :disabled="loading">{{loading ? '登录中…' : '登录'}}</button>
               </div>
             </form>
             <div class="otherlogin">
-              <div class="types">
-                <ul>
-                  <li><img src="./img/qq.png" width="35px" height="35px"/></li>
-                  <li><img src="./img/sina.png"/></li>
-                  <li><img src="./img/ali.png"/></li>
-                  <li><img src="./img/weixin.png"/></li>
-                </ul>
-              </div>
+
               <span class="register"><a href="/register.html">立即注册</a></span>
             </div>
           </div>
         </div>
       </div>
     </div>
-  </div>
+  </main>
 
 </div>
 
@@ -104,18 +77,20 @@
     data: {
       form: {
         username: '',
-        password: ''
+        password: '',
+        rememberMe: false
       },
       errors: {
         username: '',
         password: ''
       },
       msg: '',
+      loading: false,
       util
     },
     methods: {
       validateUsername() {
-        if (!this.form.username) {
+        if (!this.form.username || !this.form.username.trim()) {
           this.errors.username = '请输入用户名';
           return false;
         }
@@ -139,21 +114,31 @@
         this.msg = '';
       },
       login() {
+        if (this.loading) return;
+        this.form.username = (this.form.username || '').trim();
         const v1 = this.validateUsername();
         const v2 = this.validatePassword();
         if (!v1 || !v2) return;
+        this.loading = true;
+        this.msg = '';
         axios.post("/users/login", this.form)
-          .then(({token, ... user}) => {
-            localStorage.setItem("token", token)
-            util.store.set("user-info", user)
+          .then(response => {
+            if (!response || typeof response.token !== 'string' || !response.token.trim()) {
+              throw new Error('登录响应缺少有效凭据');
+            }
+            const {token, ...user} = response;
+            clearPortalSession();
+            const storage = this.form.rememberMe ? localStorage : sessionStorage;
+            storage.setItem("token", token);
+            storage.setItem("user-info", JSON.stringify(user));
             // 商家管理员直接跳转商家后台
             if (user && user.role === 2) {
               // 同步写入 admin 端所需的 localStorage 和 cookie，避免 checkAuth 拦截导致登录死循环
-              localStorage.setItem('zm-admin-token', token);
-              localStorage.setItem('zm-admin-user', JSON.stringify({
+              storage.setItem('zm-admin-token', token);
+              storage.setItem('zm-admin-user', JSON.stringify({
                 userId: user.userId, username: user.username, role: user.role
               }));
-              document.cookie = 'zm_admin_token=' + encodeURIComponent(token) + ';path=/;max-age=86400';
+              document.cookie = 'zm_admin_token=' + encodeURIComponent(token) + ';path=/' + (this.form.rememberMe ? ';max-age=86400' : '');
               const url = util.store.get("return-url");
               window.location = url || '/zm-refresh-admin/index.html';
               return;
@@ -161,7 +146,7 @@
             const url = util.store.get("return-url");
             window.location = url || '/';
           })
-          .catch(() => this.msg = '用户名或密码错误')
+          .catch(() => { this.msg = '登录失败，请检查账户密码或稍后重试'; this.loading = false; })
       }
     }
   });

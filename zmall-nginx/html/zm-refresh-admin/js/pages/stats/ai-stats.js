@@ -3,7 +3,7 @@ Vue.component('ai-stats-page', {
     template: `
     <div>
         <!-- 顶部概览卡片 -->
-        <div class="stat-cards" style="margin-bottom:16px;">
+        <div v-if="!zmaUnknown" class="stat-cards" style="margin-bottom:16px;">
             <div class="stat-card">
                 <div class="stat-icon blue"><i class="el-icon-plus"></i></div>
                 <div class="stat-info">
@@ -29,7 +29,7 @@ Vue.component('ai-stats-page', {
                 <div class="stat-icon red"><i class="el-icon-upload"></i></div>
                 <div class="stat-info">
                     <div class="stat-label">发布转化率</div>
-                    <div class="stat-value" style="color:#e54346;">{{(overview.publishRate * 100).toFixed(1)}}%</div>
+                    <div class="stat-value" style="color:#171717;">{{(overview.publishRate * 100).toFixed(1)}}%</div>
                 </div>
             </div>
         </div>
@@ -46,6 +46,7 @@ Vue.component('ai-stats-page', {
                     </el-radio-group>
                 </div>
             </div>
+        <zma-request-state :requests="zmaRequests"></zma-request-state>
             <div id="aiTrendChart" style="height:380px;"></div>
         </div>
 
@@ -64,27 +65,27 @@ Vue.component('ai-stats-page', {
         <!-- 概览明细表 -->
         <div class="page-card" style="margin-top:16px;">
             <div class="page-header"><h3>指标明细</h3></div>
-            <el-table :data="detailTable" border stripe size="small" style="width:100%;">
+            <el-table v-if="!zmaUnknown" :empty-text="zmaEmptyText" :data="detailTable" border stripe size="small" style="width:100%;">
                 <el-table-column prop="label" label="指标" min-width="180"></el-table-column>
                 <el-table-column label="数值" width="160" align="center">
                     <template slot-scope="scope">
-                        <span :style="{color: scope.row.color || '#303133', fontWeight: scope.row.bold ? 'bold' : 'normal'}">
+                        <span :style="{color: scope.row.color || '#333333', fontWeight: scope.row.bold ? 'bold' : 'normal'}">
                             {{scope.row.value}}
                         </span>
                     </template>
                 </el-table-column>
                 <el-table-column label="说明" min-width="280" show-overflow-tooltip>
                     <template slot-scope="scope">
-                        <span style="color:#909399;font-size:12px;">{{scope.row.desc}}</span>
+                        <span style="color:#666666;font-size:12px;">{{scope.row.desc}}</span>
                     </template>
                 </el-table-column>
             </el-table>
         </div>
 
         <!-- 底部说明 -->
-        <div style="margin-top:16px;padding:12px 16px;background:#fff8e6;border:1px solid #ffd58a;border-radius:4px;color:#909399;font-size:13px;">
-            <i class="el-icon-info" style="color:#e6a23c;margin-right:4px;"></i>
-            本看板仅统计 AI 模特图指标，AI 随心搭指标将在阶段二上线。
+        <div style="margin-top:16px;padding:12px 16px;background:#FAFAFA;border:1px solid #D6D6D6;border-radius:4px;color:#666666;font-size:14px;">
+            <i class="el-icon-info" style="color:#333333;margin-right:4px;"></i>
+            本看板仅统计现有 AI 模特图任务。生成流程正在调整，可用性以实际任务结果为准。
         </div>
     </div>
     `,
@@ -101,6 +102,7 @@ Vue.component('ai-stats-page', {
                 poolCount: 0
             },
             trend: [],
+            trendRequestVersion: 0,
             ratingDist: [],
             _trendChart: null,
             _pieChart: null,
@@ -112,21 +114,21 @@ Vue.component('ai-stats-page', {
         detailTable() {
             const o = this.overview;
             return [
-                { label: '累计任务总数', value: o.taskTotal, desc: '商家全部 AI 模特图任务（task_type=MODEL）', color: '#303133', bold: true },
-                { label: '今日新增任务', value: o.taskToday, desc: '今日 00:00 后创建的任务数', color: '#3498db' },
-                { label: '成功任务数', value: o.successCount, desc: 'status=SUCCESS', color: '#27ae60' },
-                { label: '失败任务数', value: o.failedCount, desc: 'status=FAILED / TIMEOUT', color: '#e54346' },
-                { label: '处理中任务数', value: o.processingCount, desc: 'status=PROCESSING', color: '#f39c12' },
-                { label: '待处理任务数', value: o.pendingCount, desc: 'status=PENDING', color: '#9b59b6' },
-                { label: '成功率', value: (o.successRate * 100).toFixed(1) + '%', desc: '成功任务数 ÷ 累计任务总数', color: '#27ae60', bold: true },
-                { label: '平均耗时', value: o.avgCostMs + ' ms', desc: '仅成功任务的平均耗时（cost_ms）', color: '#303133' },
-                { label: '已发布到主图数', value: o.publishedCount, desc: 'published_item_id 非空的任务数', color: '#3498db' },
-                { label: '发布转化率', value: (o.publishRate * 100).toFixed(1) + '%', desc: '已发布数 ÷ 成功任务数', color: '#e54346', bold: true },
-                { label: '平均评分', value: o.avgRating ? o.avgRating.toFixed(2) : '0.00', desc: '商家五星评分均值（1-5）', color: '#f39c12' },
-                { label: '评分数', value: o.ratingCount, desc: 'feedback_type=RATING 的反馈数', color: '#303133' },
-                { label: '拒绝次数', value: o.rejectCount, desc: 'feedback_type=REJECT 的反馈数', color: '#e54346' },
-                { label: '拒绝率', value: (o.rejectRate * 100).toFixed(1) + '%', desc: '拒绝次数 ÷ (评分数 + 拒绝次数)', color: '#e54346' },
-                { label: '入池数', value: o.poolCount, desc: 'saved_to_pool=1 的反馈数（最终图入系统模特图池）', color: '#1abc9c' }
+                { label: '累计任务总数', value: o.taskTotal, desc: '商家全部 AI 模特图任务（task_type=MODEL）', color: '#333333', bold: true },
+                { label: '今日新增任务', value: o.taskToday, desc: '今日 00:00 后创建的任务数', color: '#555555' },
+                { label: '成功任务数', value: o.successCount, desc: 'status=SUCCESS', color: '#333333' },
+                { label: '失败任务数', value: o.failedCount, desc: 'status=FAILED / TIMEOUT', color: '#171717' },
+                { label: '处理中任务数', value: o.processingCount, desc: 'status=PROCESSING', color: '#666666' },
+                { label: '待处理任务数', value: o.pendingCount, desc: 'status=PENDING', color: '#777777' },
+                { label: '成功率', value: (o.successRate * 100).toFixed(1) + '%', desc: '成功任务数 ÷ 累计任务总数', color: '#333333', bold: true },
+                { label: '平均耗时', value: o.avgCostMs + ' ms', desc: '仅成功任务的平均耗时（cost_ms）', color: '#333333' },
+                { label: '已发布到主图数', value: o.publishedCount, desc: 'published_item_id 非空的任务数', color: '#555555' },
+                { label: '发布转化率', value: (o.publishRate * 100).toFixed(1) + '%', desc: '已发布数 ÷ 成功任务数', color: '#171717', bold: true },
+                { label: '平均评分', value: o.avgRating ? o.avgRating.toFixed(2) : '0.00', desc: '商家五星评分均值（1-5）', color: '#666666' },
+                { label: '评分数', value: o.ratingCount, desc: 'feedback_type=RATING 的反馈数', color: '#333333' },
+                { label: '拒绝次数', value: o.rejectCount, desc: 'feedback_type=REJECT 的反馈数', color: '#171717' },
+                { label: '拒绝率', value: (o.rejectRate * 100).toFixed(1) + '%', desc: '拒绝次数 ÷ (评分数 + 拒绝次数)', color: '#171717' },
+                { label: '入池数', value: o.poolCount, desc: 'saved_to_pool=1 的反馈数（最终图入系统模特图池）', color: '#444444' }
             ];
         }
     },
@@ -149,7 +151,7 @@ Vue.component('ai-stats-page', {
     methods: {
         loadOverview() {
             ZM.http.get('/merchant/dashboard/ai-overview').then(res => {
-                if (res) {
+                if (ZMA.hasCompleteData('/merchant/dashboard/ai-overview', res)) {
                     this.overview = { ...this.overview, ...res };
                 }
                 this.$nextTick(() => this.renderStatusPie());
@@ -158,7 +160,7 @@ Vue.component('ai-stats-page', {
             });
             // 评分分布
             ZM.http.get('/merchant/dashboard/ai-rating-dist').then(res => {
-                this.ratingDist = Array.isArray(res) ? res : [];
+                this.ratingDist = ZMA.hasCompleteData('/merchant/dashboard/ai-rating-dist', res) ? res : [];
                 this.$nextTick(() => this.renderRatingBar());
             }).catch(() => {
                 this.ratingDist = [];
@@ -166,10 +168,14 @@ Vue.component('ai-stats-page', {
             });
         },
         loadTrend() {
-            ZM.http.get('/merchant/dashboard/ai-trend', { params: { days: this.days } }).then(res => {
-                this.trend = Array.isArray(res) ? res : [];
+            const requestVersion = ++this.trendRequestVersion;
+            const selectedDays = this.days;
+            ZM.http.get('/merchant/dashboard/ai-trend', { params: { days: selectedDays } }).then(res => {
+                if (requestVersion !== this.trendRequestVersion) return;
+                this.trend = ZMA.hasCompleteData('/merchant/dashboard/ai-trend', res) ? res : [];
                 this.$nextTick(() => this.renderTrendChart());
             }).catch(() => {
+                if (requestVersion !== this.trendRequestVersion) return;
                 this.trend = [];
                 this.$nextTick(() => this.renderTrendChart());
             });
@@ -177,26 +183,14 @@ Vue.component('ai-stats-page', {
         renderTrendChart() {
             const dom = document.getElementById('aiTrendChart');
             if (!dom) return;
-            this._trendChart = echarts.getInstanceByDom(dom) || echarts.init(dom);
+            this._trendChart = ZMA.chart(dom, this.trend.length > 0);
+            if (!this._trendChart) return;
             const list = this.trend;
             let dates = list.map(d => d.date || '');
-            let totalData = list.map(d => d.total || 0);
-            let successData = list.map(d => d.success || 0);
-            let failedData = list.map(d => d.failed || 0);
-            let costData = list.map(d => d.avgCostMs || 0);
-            // 空数据兜底：填充近 N 天 0 值
-            if (list.length === 0) {
-                const today = new Date();
-                for (let i = this.days - 1; i >= 0; i--) {
-                    const d = new Date(today);
-                    d.setDate(d.getDate() - i);
-                    const y = d.getFullYear();
-                    const m = String(d.getMonth() + 1).padStart(2, '0');
-                    const day = String(d.getDate()).padStart(2, '0');
-                    dates.push(y + '-' + m + '-' + day);
-                    totalData.push(0); successData.push(0); failedData.push(0); costData.push(0);
-                }
-            }
+            let totalData = list.map(d => Number.isFinite(d.total) ? d.total : null);
+            let successData = list.map(d => Number.isFinite(d.success) ? d.success : null);
+            let failedData = list.map(d => Number.isFinite(d.failed) ? d.failed : null);
+            let costData = list.map(d => Number.isFinite(d.avgCostMs) ? d.avgCostMs : null);
             this._trendChart.setOption({
                 tooltip: { trigger: 'axis' },
                 legend: { data: ['任务总数', '成功数', '失败数', '平均耗时(ms)'] },
@@ -208,25 +202,30 @@ Vue.component('ai-stats-page', {
                 ],
                 series: [
                     {
-                        name: '任务总数', type: 'line', smooth: true, data: totalData,
-                        itemStyle: { color: '#3498db' },
-                        areaStyle: { color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
-                            { offset: 0, color: 'rgba(52,152,219,0.3)' },
-                            { offset: 1, color: 'rgba(52,152,219,0.05)' }
-                        ]) }
+                        name: '任务总数', type: 'line', connectNulls: false, smooth: true, data: totalData,
+                        itemStyle: { color: '#171717' },
+                        lineStyle: { width: 2, type: 'solid' },
+                        symbol: 'circle',
+                        areaStyle: { color: ZMA.chartArea('#171717') }
                     },
                     {
-                        name: '成功数', type: 'line', smooth: true, data: successData,
-                        itemStyle: { color: '#27ae60' }
+                        name: '成功数', type: 'line', connectNulls: false, smooth: true, data: successData,
+                        itemStyle: { color: '#8A8A8A' },
+                        lineStyle: { width: 2, type: 'dashed' },
+                        symbol: 'rect'
                     },
                     {
-                        name: '失败数', type: 'line', smooth: true, data: failedData,
-                        itemStyle: { color: '#e54346' }
+                        name: '失败数', type: 'line', connectNulls: false, smooth: true, data: failedData,
+                        itemStyle: { color: '#5A5A5A' },
+                        lineStyle: { width: 2, type: 'dotted' },
+                        symbol: 'triangle'
                     },
                     {
-                        name: '平均耗时(ms)', type: 'line', smooth: true, data: costData,
+                        name: '平均耗时(ms)', type: 'line', connectNulls: false, smooth: true, data: costData,
                         yAxisIndex: 1,
-                        itemStyle: { color: '#f39c12' }
+                        itemStyle: { color: '#B0B0B0' },
+                        lineStyle: { width: 3, type: 'solid' },
+                        symbol: 'diamond'
                     }
                 ]
             });
@@ -234,27 +233,27 @@ Vue.component('ai-stats-page', {
         renderStatusPie() {
             const dom = document.getElementById('aiStatusPie');
             if (!dom) return;
-            this._pieChart = echarts.getInstanceByDom(dom) || echarts.init(dom);
+            const known = this.zmaReady('loadOverview', '/merchant/dashboard/ai-overview');
+            const positive = ['successCount','failedCount','processingCount','pendingCount'].some(k => this.overview[k] > 0);
+            this._pieChart = ZMA.chart(dom, known && positive, known ? '真实任务计数为 0，暂无状态分布。' : '任务统计未知，请等待加载或重试。');
+            if (!this._pieChart) return;
             const o = this.overview;
             const data = [
-                { name: '成功', value: o.successCount, color: '#27ae60' },
-                { name: '失败', value: o.failedCount, color: '#e54346' },
-                { name: '处理中', value: o.processingCount, color: '#f39c12' },
-                { name: '待处理', value: o.pendingCount, color: '#9b59b6' }
-            ].filter(d => d.value > 0);
-            // 全部为 0 时给一个占位，避免空白
-            if (data.length === 0) {
-                data.push({ name: '暂无数据', value: 1, color: '#cccccc' });
-            }
+                { name: '成功', value: o.successCount, color: '#171717' },
+                { name: '失败', value: o.failedCount, color: '#5A5A5A' },
+                { name: '处理中', value: o.processingCount, color: '#8A8A8A' },
+                { name: '待处理', value: o.pendingCount, color: '#B0B0B0' }
+            ];
             this._pieChart.setOption({
                 tooltip: { trigger: 'item', formatter: '{b}: {c} ({d}%)' },
-                legend: { bottom: 0, left: 'center' },
+                legend: { bottom: 0, left: 'center', formatter: name => { const row = data.find(d => d.name === name); return row ? name + ' ' + row.value : name; } },
                 series: [{
                     type: 'pie',
+                    stillShowZeroSum: false,
                     radius: ['40%', '65%'],
                     center: ['50%', '45%'],
-                    avoidLabelOverlap: false,
-                    label: { show: true, formatter: '{b}\\n{c}' },
+                    label: { show: false },
+                    labelLine: { show: false },
                     data: data.map(d => ({ name: d.name, value: d.value, itemStyle: { color: d.color } }))
                 }]
             });
@@ -262,11 +261,12 @@ Vue.component('ai-stats-page', {
         renderRatingBar() {
             const dom = document.getElementById('aiRatingBar');
             if (!dom) return;
-            this._barChart = echarts.getInstanceByDom(dom) || echarts.init(dom);
+            this._barChart = ZMA.chart(dom, this.ratingDist.length > 0);
+            if (!this._barChart) return;
             const dist = this.ratingDist;
             const labels = dist.map(d => d.star + '星');
-            const counts = dist.map(d => d.count || 0);
-            const colors = ['#e54346', '#f39c12', '#f1c40f', '#27ae60', '#3498db'];
+            const counts = dist.map(d => d.count);
+            const colors = ['#171717', '#5A5A5A', '#8A8A8A', '#B0B0B0', '#D0D0D0'];
             this._barChart.setOption({
                 tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' } },
                 grid: { left: '3%', right: '4%', bottom: '3%', containLabel: true },
@@ -274,7 +274,7 @@ Vue.component('ai-stats-page', {
                 yAxis: { type: 'value', name: '评分数' },
                 series: [{
                     type: 'bar',
-                    data: counts.map((v, i) => ({ value: v, itemStyle: { color: colors[i] || '#3498db' } })),
+                    data: counts.map((v, i) => ({ value: v, itemStyle: { color: colors[i] || '#555555' } })),
                     barWidth: '50%',
                     label: { show: true, position: 'top' }
                 }]

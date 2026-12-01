@@ -1,0 +1,16 @@
+{
+  "spring": {
+    "datasource": {
+      "driver-class-name": "com.mysql.cj.jdbc.Driver",
+      "url": "jdbc:mysql://${hm.db.host:mysql}:${hm.db.port:3306}/${hm.db.database}?useUnicode=true&characterEncoding=UTF-8&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&useSSL=false",
+      "username": "zmall",
+      "password": "${hm.db.pw}"
+    }
+  },
+  "mybatis-plus": {
+    "type-enums-package": "com.hmall.**.enums",
+    "configuration": {
+      "map-underscore-to-camel-case": true
+    }
+  }
+}

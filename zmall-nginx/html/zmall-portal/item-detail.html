@@ -2,7 +2,8 @@
 <html lang="zh-CN">
 <head>
   <meta charset="UTF-8">
-  <title>商品详情 - Michael杂货铺</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>商品详情 - ZMall</title>
   <link rel="stylesheet" type="text/css" href="./css/webbase.css"/>
   <link rel="stylesheet" type="text/css" href="./css/index.css"/>
   <link rel="stylesheet" type="text/css" href="./css/ai-outfit.css"/>
@@ -17,162 +18,185 @@
     .main-img-carousel .carousel-thumbs { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
     .main-img-carousel .carousel-thumbs .thumb { width: 60px; height: 60px; border: 2px solid #eee; border-radius: 4px; cursor: pointer; overflow: hidden; }
     .main-img-carousel .carousel-thumbs .thumb img { width: 100%; height: 100%; object-fit: cover; }
-    .main-img-carousel .carousel-thumbs .thumb.active { border-color: #e54346; }
+    .main-img-carousel .carousel-thumbs .thumb.active { border-color: #171717; }
     .detail-info { flex: 1; }
     .detail-info h1 { font-size: 20px; color: #333; margin-bottom: 12px; line-height: 1.4; }
-    .detail-price-box { background: #fef0f0; padding: 16px 20px; border-radius: 4px; margin-bottom: 16px; }
-    .detail-price { color: #e54346; font-size: 28px; font-weight: bold; }
+    .detail-price-box { background: #F0F0F0; padding: 16px 20px; border-radius: 4px; margin-bottom: 16px; }
+    .detail-price { color: #171717; font-size: 28px; font-weight: bold; }
     .detail-price .yen { font-size: 16px; }
-    .detail-meta { color: #999; font-size: 13px; margin-bottom: 8px; }
+    .detail-meta { color:#666666; font-size: 13px; margin-bottom: 8px; }
     .detail-meta span { margin-right: 20px; }
     /* 商品属性参数表 */
     .attr-section { margin-bottom: 30px; }
-    .attr-section h3 { font-size: 16px; margin-bottom: 12px; padding-bottom: 8px; border-bottom: 2px solid #e54346; }
+    .attr-section h3 { font-size: 16px; margin-bottom: 12px; padding-bottom: 8px; border-bottom: 2px solid #171717; }
     .attr-table { width: 100%; border-collapse: collapse; font-size: 13px; }
     .attr-table td { padding: 10px 14px; border: 1px solid #f0f0f0; }
-    .attr-table td.attr-label { width: 120px; color: #999; background: #fafafa; }
+    .attr-table td.attr-label { width: 120px; color:#666666; background: #fafafa; }
     .attr-table td.attr-value { color: #333; }
     .attr-tags { display: flex; gap: 6px; flex-wrap: wrap; }
     .attr-tags .tag { background: #f5f5f5; padding: 2px 10px; border-radius: 3px; font-size: 12px; color: #666; }
     .gender-badge { display: inline-block; padding: 2px 10px; border-radius: 3px; font-size: 12px; }
-    .gender-badge.male { background: #ecf5ff; color: #409eff; }
-    .gender-badge.female { background: #fff0f6; color: #e54346; }
-    .gender-badge.unisex { background: #f0f9eb; color: #67c23a; }
+    .gender-badge.male { background: #F5F5F5; color: #171717; }
+    .gender-badge.female { background: #F5F5F5; color: #171717; }
+    .gender-badge.unisex { background: #FAFAFA; color: #333333; }
     /* 收藏按钮 */
     .btn-fav { padding: 10px 20px; border: 1px solid #ddd; background: #fff; color: #666; cursor: pointer; border-radius: 4px; font-size: 14px; transition: all 0.2s; }
-    .btn-fav:hover { border-color: #e54346; color: #e54346; }
-    .btn-fav.favorited { color: #e54346; border-color: #e54346; }
+    .btn-fav:hover:not(:disabled) { border-color: #171717; color: #171717; }
+    .btn-fav.favorited { color: #171717; border-color: #171717; }
+    .btn-fav:disabled { cursor: wait; opacity: 0.65; }
     /* 详情图展示区 */
     .detail-images-section { margin-bottom: 30px; }
-    .detail-images-section h3 { font-size: 16px; margin-bottom: 12px; padding-bottom: 8px; border-bottom: 2px solid #e54346; }
+    .detail-images-section h3 { font-size: 16px; margin-bottom: 12px; padding-bottom: 8px; border-bottom: 2px solid #171717; }
     .detail-images-section img { width: 100%; border-radius: 4px; margin-bottom: 10px; display: block; }
     /* 商家信息 */
     .shop-info { display: flex; align-items: center; gap: 12px; padding: 12px 16px; background: #fafafa; border-radius: 6px; margin-bottom: 16px; }
     .shop-info .shop-logo { width: 48px; height: 48px; border-radius: 50%; border: 1px solid #eee; }
     .shop-info .shop-detail { flex: 1; }
     .shop-info .shop-name { font-size: 15px; font-weight: bold; color: #333; }
-    .shop-info .shop-desc { font-size: 12px; color: #999; margin-top: 2px; }
-    .shop-info .btn-follow { padding: 6px 18px; border: 1px solid #e54346; color: #e54346; background: #fff; border-radius: 4px; font-size: 13px; cursor: pointer; }
-    .shop-info .btn-follow:hover { background: #e54346; color: #fff; }
-    .shop-info .btn-follow.followed { border-color: #ccc; color: #999; background: #f5f5f5; }
+    .shop-info .shop-desc { font-size: 12px; color:#666666; margin-top: 2px; }
+    .shop-info .btn-follow { padding: 6px 18px; border: 1px solid #171717; color: #171717; background: #fff; border-radius: 4px; font-size: 13px; cursor: pointer; }
+    .shop-info .btn-follow:hover:not(:disabled) { background: #171717; color: #fff; }
+    .shop-info .btn-follow.followed { border-color: #ccc; color:#666666; background: #f5f5f5; }
+    .shop-info .btn-follow:disabled { cursor: wait; opacity: 0.65; }
     .detail-spec { margin-bottom: 16px; }
     .detail-spec label { font-weight: bold; margin-right: 8px; color: #333; }
     .detail-actions { display: flex; gap: 12px; margin-top: 20px; align-items: center; }
-    .btn-buy { padding: 12px 40px; background: #e54346; color: #fff; border: none; border-radius: 4px; font-size: 16px; cursor: pointer; }
-    .btn-buy:hover { background: #c73032; }
-    .btn-cart { padding: 12px 40px; background: #ff9800; color: #fff; border: none; border-radius: 4px; font-size: 16px; cursor: pointer; }
-    .btn-cart:hover { background: #e68a00; }
+    .btn-buy { padding: 12px 40px; background: #171717; color: #fff; border: none; border-radius: 4px; font-size: 16px; cursor: pointer; }
+    .btn-buy:hover { background: #000000; }
+    .btn-cart { padding: 12px 40px; background: #555555; color: #fff; border: none; border-radius: 4px; font-size: 16px; cursor: pointer; }
+    .btn-cart:hover { background: #3D3D3D; }
     /* 优惠券区域 */
     .coupon-section { margin-bottom: 30px; }
-    .coupon-section h3 { font-size: 16px; margin-bottom: 12px; padding-bottom: 8px; border-bottom: 2px solid #e54346; }
+    .coupon-section h3 { font-size: 16px; margin-bottom: 12px; padding-bottom: 8px; border-bottom: 2px solid #171717; }
     .coupon-list { display: flex; flex-wrap: wrap; gap: 12px; }
-    .coupon-card { display: flex; width: 280px; border: 1px solid #f0c0b0; border-radius: 6px; overflow: hidden; cursor: pointer; transition: box-shadow 0.2s; }
-    .coupon-card:hover { box-shadow: 0 2px 8px rgba(229,67,70,0.2); }
-    .coupon-left { width: 90px; background: #e54346; color: #fff; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 10px; }
+    .coupon-card { display: flex; width: 280px; border: 1px solid #D6D6D6; border-radius: 6px; overflow: hidden; cursor: pointer; transition: box-shadow 0.2s; }
+    .coupon-card:hover { box-shadow: 0 2px 8px rgba(0,0,0,0.10); }
+    .coupon-left { width: 90px; background: #171717; color: #fff; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 10px; }
     .coupon-left .amount { font-size: 24px; font-weight: bold; }
     .coupon-left .unit { font-size: 12px; }
     .coupon-right { flex: 1; padding: 10px; display: flex; flex-direction: column; justify-content: space-between; }
     .coupon-right .name { font-size: 13px; color: #333; font-weight: bold; }
-    .coupon-right .condition { font-size: 11px; color: #999; }
+    .coupon-right .condition { font-size: 11px; color:#666666; }
     .coupon-right .action { text-align: right; }
-    .coupon-right .action button { padding: 3px 12px; border: 1px solid #e54346; color: #e54346; background: #fff; border-radius: 3px; font-size: 12px; cursor: pointer; }
-    .coupon-right .action button:hover { background: #e54346; color: #fff; }
+    .coupon-right .action button { padding: 3px 12px; border: 1px solid #171717; color: #171717; background: #fff; border-radius: 3px; font-size: 12px; cursor: pointer; }
+    .coupon-right .action button:hover { background: #171717; color: #fff; }
     .coupon-right .action button.received { border-color: #ccc; color: #ccc; cursor: default; }
-    .coupon-right .action button.purchase { border-color: #ff9800; color: #ff9800; }
-    .coupon-right .action button.purchase:hover { background: #ff9800; color: #fff; }
+    .coupon-right .action button.purchase { border-color: #555555; color: #555555; }
+    .coupon-right .action button.purchase:hover { background: #555555; color: #fff; }
     /* 评价区域 */
     .comment-section { margin-bottom: 30px; }
-    .comment-section h3 { font-size: 16px; margin-bottom: 12px; padding-bottom: 8px; border-bottom: 2px solid #e54346; }
+    .comment-section h3 { font-size: 16px; margin-bottom: 12px; padding-bottom: 8px; border-bottom: 2px solid #171717; }
     .comment-item { padding: 14px 0; border-bottom: 1px solid #f0f0f0; }
     .comment-header { display: flex; justify-content: space-between; margin-bottom: 6px; }
     .comment-user { font-weight: bold; color: #333; font-size: 14px; }
-    .comment-time { color: #999; font-size: 12px; }
-    .comment-rating { color: #ff9800; font-size: 13px; margin-bottom: 4px; }
+    .comment-time { color:#666666; font-size: 12px; }
+    .comment-rating { color: #555555; font-size: 13px; margin-bottom: 4px; }
     .comment-content { color: #555; font-size: 14px; line-height: 1.6; }
     .comment-reply { background: #f8f8f8; padding: 8px 12px; margin-top: 8px; border-radius: 4px; font-size: 13px; color: #666; }
-    .comment-reply span { color: #e54346; font-weight: bold; }
+    .comment-reply span { color: #171717; font-weight: bold; }
     .comment-images { display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
     .comment-images img { width: 60px; height: 60px; object-fit: cover; border-radius: 4px; cursor: pointer; border: 1px solid #eee; }
     .comment-pagination { text-align: center; margin-top: 16px; }
     .comment-pagination a { display: inline-block; padding: 6px 14px; margin: 0 4px; border: 1px solid #ddd; border-radius: 3px; color: #333; text-decoration: none; font-size: 13px; }
-    .comment-pagination a.active { background: #e54346; color: #fff; border-color: #e54346; }
-    .comment-pagination a:hover { border-color: #e54346; color: #e54346; }
+    .comment-pagination a.active { background: #171717; color: #fff; border-color: #171717; }
+    .comment-pagination a:hover { border-color: #171717; color: #171717; }
     .comment-pagination a.disabled { opacity: 0.4; cursor: not-allowed; pointer-events: none; }
     .comment-pagination span { font-size: 13px; color: #666; margin: 0 4px; }
     .comment-pagination input { width: 40px; text-align: center; border: 1px solid #ddd; border-radius: 3px; padding: 4px; }
-    .no-data { text-align: center; color: #999; padding: 30px; font-size: 14px; }
+    .no-data { text-align: center; color:#666666; padding: 30px; font-size: 14px; }
     /* 优惠券弹窗 */
     .modal-mask { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.5); z-index: 9999; display: flex; align-items: center; justify-content: center; }
     .modal-box { background: #fff; border-radius: 8px; width: 400px; padding: 24px; }
-    .modal-box h3 { text-align: center; color: #e54346; margin-bottom: 16px; }
+    .modal-box h3 { text-align: center; color: #171717; margin-bottom: 16px; }
     .modal-info { margin-bottom: 16px; }
     .modal-info p { margin: 8px 0; font-size: 14px; color: #555; }
     .modal-info p strong { color: #333; }
     .modal-actions { display: flex; gap: 12px; justify-content: center; }
     .modal-actions button { padding: 10px 30px; border-radius: 4px; font-size: 14px; cursor: pointer; border: none; }
-    .modal-actions .btn-confirm { background: #e54346; color: #fff; }
+    .modal-actions .btn-confirm { background: #171717; color: #fff; }
     .modal-actions .btn-cancel { background: #f0f0f0; color: #333; }
   </style>
+  <link rel="stylesheet" href="./css/tokens.css"/>
+  <link rel="stylesheet" href="./css/theme.css"/>
+  <link rel="stylesheet" href="./css/commerce.css"/>
+  <script src="./js/studio.js" defer></script>
 </head>
-<body>
+<body class="zm-portal zm-page-item-detail">
 <div id="app">
   <top></top>
-  <div class="detail-container">
+  <main id="zm-main" tabindex="-1">
+    <nav class="commerce-breadcrumb" aria-label="面包屑"><a href="/index.html">首页</a><span>/</span><a href="/search.html">选购服装</a><template v-if="item && item.category"><span>/</span><a :href="'/search.html?category='+encodeURIComponent(item.category)">{{item.category}}</a></template><span>/</span><span>商品详情</span></nav>
+    <div v-if="loading" class="zm-state" role="status">正在加载商品详情…</div>
     <!-- 商品不存在或已删除提示 -->
     <div v-if="!item && loadFailed" class="no-data" style="padding:80px 20px;text-align:center;background:#fff;border-radius:8px;margin-bottom:20px;">
       <div style="font-size:48px;color:#ddd;margin-bottom:16px;">⊘</div>
-      <div style="font-size:18px;color:#333;margin-bottom:8px;">商品已无，暂无法查看详情哦~</div>
-      <div style="font-size:13px;color:#999;">该商品可能已下架、被商家删除或链接错误</div>
-      <a href="/" style="display:inline-block;margin-top:18px;padding:8px 24px;background:#e54346;color:#fff;border-radius:4px;text-decoration:none;font-size:14px;">返回首页</a>
+      <div style="font-size:18px;color:#333;margin-bottom:8px;">{{loadErrorMessage || "暂时无法加载商品"}}</div>
+      <div style="font-size:13px;color:#666666;">商品可能不可用，也可能是服务暂时无法连接。</div>
+      <button v-if="itemId" class="zm-button" @click="loadItem">重新加载</button>
+      <a href="/" style="display:inline-block;margin-top:18px;padding:8px 24px;background:#171717;color:#fff;border-radius:4px;text-decoration:none;font-size:14px;">返回首页</a>
     </div>
     <!-- 商品主信息 -->
-    <div class="detail-main" v-if="item">
-      <div class="detail-img">
+    <div class="commerce-detail" v-if="item && !loading && !loadFailed">
+      <div>
         <!-- 主图轮播：优先使用 main_images，兼容旧版 image -->
-        <div class="main-img-carousel" v-if="mainImages.length > 0">
-          <div class="carousel-main">
-            <img :src="mainImages[currentImgIndex]" :alt="item.name" @click="previewImage(mainImages[currentImgIndex], mainImages)"/>
-          </div>
-          <div class="carousel-thumbs" v-if="mainImages.length > 1">
-            <div v-for="(img, i) in mainImages" :key="i"
-                 class="thumb" :class="{active: i === currentImgIndex}"
+        <div class="commerce-gallery" v-if="mainImages.length > 0">
+          <div class="commerce-thumbnails">
+            <button type="button" v-for="(img, i) in mainImages" :key="i"
+                 :aria-label="'查看商品图片 ' + (i+1)" :aria-pressed="i === currentImgIndex ? 'true' : 'false'"
                  @click="currentImgIndex = i">
               <img :src="img" :alt="'主图' + (i+1)"/>
-            </div>
+            </button>
           </div>
+          <a :href="mainImages[currentImgIndex]" target="_blank" rel="noopener" aria-label="打开商品大图"><img class="commerce-main-image" :src="mainImages[currentImgIndex]" :alt="item.name"/></a>
         </div>
-        <img v-else :src="item.image" :alt="item.name"/>
+        <div v-else class="zm-state">暂无商品图片</div>
       </div>
-      <div class="detail-info">
+      <div class="commerce-purchase">
         <h1>{{item.name}}</h1>
         <div class="detail-price-box">
-          <span class="detail-price"><span class="yen">￥</span>{{formatPrice(item.price)}}</span>
+          <span class="detail-price">{{displayPrice}}</span>
         </div>
         <div class="detail-meta">
-          <span>销量：{{item.sold || 0}}</span>
-          <span>库存：{{item.stock > 0 ? item.stock : '暂时缺货'}}</span>
+          <span v-if="item.sold != null">销量：{{item.sold}}</span>
+          <span>库存：{{displayStock == null ? '待确认' : (displayStock > 0 ? displayStock : '暂时缺货')}}</span>
           <span>分类：{{item.category || '-'}}</span>
           <span>品牌：{{item.brand || '-'}}</span>
           <span v-if="shopInfo && shopInfo.currentShipFrom">发货地：{{shopInfo.currentShipFrom}}</span>
         </div>
         <!-- 商家信息 -->
         <div class="shop-info" v-if="shopInfo">
-          <img class="shop-logo" :src="shopInfo.logo || './img/shop-default.png'" :alt="shopInfo.shopName"/>
+          <img v-if="shopInfo.logo" class="shop-logo" :src="shopInfo.logo" :alt="shopInfo.shopName"/>
+          <span v-else class="commerce-shop-fallback" aria-label="店铺">{{(shopInfo.shopName || '店铺').slice(0, 1)}}</span>
           <div class="shop-detail">
             <div class="shop-name">{{shopInfo.shopName}}</div>
             <div class="shop-desc">{{shopInfo.description || '暂无简介'}}</div>
           </div>
-          <button v-if="util.isLogin()" class="btn-follow" :class="{followed: isFollowed}" @click="toggleFollow">
-            {{isFollowed ? '已关注' : '+ 关注'}}
+          <button v-if="util.isLogin()" class="btn-follow" :class="{followed: isFollowed}" @click="toggleFollow" :disabled="followPending" :aria-busy="followPending ? 'true' : 'false'">
+            {{followPending ? '处理中…' : (isFollowed ? '已关注' : '+ 关注')}}
           </button>
         </div>
         <!-- 商品简略属性标签 -->
-        <div class="detail-spec" v-if="eavAttrs.color || eavAttrs.season || eavAttrs.material">
+        <div v-if="skuCatalog.length" class="commerce-sku-selector" aria-label="商品规格">
+          <div v-for="group in skuSpecGroups" :key="group.name" class="commerce-sku-group">
+            <span class="commerce-sku-label">{{group.name}}</span>
+            <div class="commerce-sku-options" role="group" :aria-label="'选择' + group.name">
+              <button v-for="value in group.values" :key="value" type="button"
+                      :aria-pressed="selectedSpecValues[group.name] === value ? 'true' : 'false'"
+                      :disabled="!skuOptionAvailable(group.name, value)"
+                      @click="selectSkuOption(group.name, value)">{{value}}</button>
+            </div>
+          </div>
+          <div v-if="defaultSku" class="commerce-sku-current" role="status" :data-sku-id="defaultSku.id">
+            已选：{{skuDescription(defaultSku)}}<span v-if="defaultSku.stock != null"> · 库存 {{defaultSku.stock}}</span>
+          </div>
+          <p v-else-if="!defaultSkuError" class="commerce-note" role="status">请选择完整规格后查看价格和库存。</p>
+        </div>
+        <div class="detail-spec" v-if="!skuCatalog.length && (eavAttrs.color || eavAttrs.season || eavAttrs.material)">
           <label v-if="eavAttrs.color" style="margin-right:8px;">颜色：<span style="color:#555">{{eavAttrs.color}}</span></label>
           <label v-if="eavAttrs.season" style="margin-right:8px;">季节：<span style="color:#555">{{seasonText(eavAttrs.season)}}</span></label>
           <label v-if="eavAttrs.material" style="margin-right:8px;">材质：<span style="color:#555">{{eavAttrs.material}}</span></label>
         </div>
-        <div class="detail-spec" v-if="eavAttrs.sizes && eavAttrs.sizes.length">
+        <div class="detail-spec" v-if="!skuCatalog.length && eavAttrs.sizes && eavAttrs.sizes.length">
           <label>尺码：</label>
           <span v-for="s in eavAttrs.sizes" :key="s" style="margin-right:6px;color:#555;border:1px solid #ddd;padding:1px 8px;border-radius:3px;font-size:12px;">{{s}}</span>
         </div>
@@ -180,25 +204,31 @@
           <label>风格：</label>
           <span v-for="t in eavAttrs.styleTags" :key="t" style="margin-right:6px;background:#f5f5f5;padding:1px 8px;border-radius:3px;font-size:12px;color:#666;">{{t}}</span>
         </div>
-        <div class="detail-actions">
-          <button class="btn-buy" @click="buyNow" :disabled="item.stock <= 0" :style="item.stock <= 0 ? 'opacity:0.5;cursor:not-allowed;' : ''">立即购买</button>
-          <button class="btn-cart" @click="addToCart" :disabled="item.stock <= 0" :style="item.stock <= 0 ? 'opacity:0.5;cursor:not-allowed;' : ''">加入购物车</button>
-          <button class="btn-ai-outfit" @click="goAiOutfit"
-                  :disabled="item.stock <= 0"
-                  :style="item.stock <= 0 ? 'opacity:0.5;cursor:not-allowed;' : ''">AI 随心搭</button>
+        <p class="commerce-note" v-if="!skuCatalog.length && (eavAttrs.sizes.length || eavAttrs.color)">以上为商品属性说明。</p>
+        <div class="commerce-actions">
+          <button type="button" class="commerce-primary" @click="addToCart" :disabled="!canPurchase || cartPending || defaultSkuLoading || defaultSkuError">{{defaultSkuLoading ? '正在确认规格…' : cartPending ? '正在加入…' : '加入购物车'}}</button>
+          <button type="button" class="commerce-secondary" @click="buyNow" :disabled="!canPurchase || cartPending || defaultSkuLoading || defaultSkuError">立即购买</button>
+        </div>
+        <p v-if="defaultSkuError" class="commerce-error" role="alert">{{defaultSkuErrorMessage || '暂时无法确认商品规格，暂不能加入购物车。'}}<button type="button" class="commerce-text-button" @click="loadDefaultSku" :disabled="defaultSkuLoading">重试</button></p>
+        <p v-if="cartMessage" :class="cartError ? 'commerce-error' : 'commerce-note'" :role="cartError ? 'alert' : 'status'">{{cartMessage}} <a v-if="!cartError" href="/cart.html">查看购物车</a></p>
+        <div class="commerce-secondary-actions">
+          <button type="button" class="commerce-secondary" @click="goAiOutfit" :disabled="item.stock <= 0">AI 搭配预览</button>
           <!-- 衣橱专注服装品类：非服装品类（如数码/家居）不显示加入衣橱按钮，仅可收藏 -->
-          <button v-if="isFashionCategory()" class="btn-ghost" @click="addToWardrobe(false)" :disabled="item.stock <= 0" :style="item.stock <= 0 ? 'opacity:0.5;cursor:not-allowed;' : ''">{{ inWardrobe ? '已在衣橱' : '加入衣橱' }}</button>
-          <button class="btn-fav" @click="toggleFavorite" :class="{favorited: isFavorite}">
-            {{ isFavorite ? '♥ 已收藏' : '♡ 收藏' }}
+          <button type="button" v-if="isFashionCategory()" class="commerce-secondary" @click="addToWardrobe(false)" :disabled="item.stock <= 0 || wardrobePending" :aria-busy="wardrobePending ? 'true' : 'false'">{{ wardrobePending ? (wardrobeAction === 'removing' ? '正在同步…' : '正在加入…') : (inWardrobe ? '已在衣橱' : '加入衣橱') }}</button>
+          <button class="btn-fav" @click="toggleFavorite" :class="{favorited: isFavorite}" :disabled="favoritePending" :aria-busy="favoritePending ? 'true' : 'false'">
+            {{ favoritePending ? '处理中…' : (isFavorite ? '♥ 已收藏' : '♡ 收藏') }}
           </button>
         </div>
       </div>
     </div>
 
+    <div class="commerce-detail-sections" v-if="item && !loading && !loadFailed">
+    <nav class="commerce-breadcrumb" aria-label="商品信息分区"><a href="#product-attributes">商品参数</a><a href="#product-description">商品描述</a><a href="#product-reviews">商品评价</a></nav>
     <!-- 商品属性参数表 -->
-    <div class="attr-section" v-if="item && hasAttrInfo">
+    <section id="product-attributes" class="attr-section">
       <h3>商品参数</h3>
-      <table class="attr-table">
+      <p v-if="!hasAttrInfo" class="commerce-note">暂无更多参数。</p>
+      <table class="attr-table" v-else>
         <tr v-if="item.brand">
           <td class="attr-label">品牌</td><td class="attr-value">{{item.brand || '-'}}</td>
           <td class="attr-label">分类</td><td class="attr-value">{{item.category || '-'}}</td>
@@ -242,13 +272,13 @@
           <td class="attr-value" colspan="3">{{item.careInstructions}}</td>
         </tr>
       </table>
-    </div>
+    </section>
 
     <!-- 商品描述 -->
-    <div class="attr-section" v-if="item && item.description">
+    <section id="product-description" class="attr-section">
       <h3>商品描述</h3>
-      <div style="color:#555;font-size:14px;line-height:1.8;padding:10px 0;white-space:pre-wrap;">{{item.description}}</div>
-    </div>
+      <div style="color:#555;font-size:14px;line-height:1.8;padding:10px 0;white-space:pre-wrap;">{{item.description || '暂无商品描述。'}}</div>
+    </section>
 
     <!-- 详情图展示区 -->
     <div class="detail-images-section" v-if="detailImages.length > 0">
@@ -259,21 +289,24 @@
     <!-- 可用优惠券 -->
     <div class="coupon-section" v-if="coupons.length > 0">
       <h3>可用优惠券</h3>
+      <p v-if="receivedState === 'loading'" class="commerce-note" role="status">正在确认已领取数量，请稍候。</p>
+      <p v-else-if="receivedState === 'error'" class="commerce-error" role="alert">已领取数量暂无法确认。<button type="button" class="commerce-text-button" @click="loadReceivedCount">重新查询</button></p>
       <div class="coupon-list">
         <div class="coupon-card" v-for="c in coupons" :key="c.id" @click="openCouponModal(c)">
           <div class="coupon-left">
-            <div class="amount" v-if="c.type===1">{{c.discountValue}}</div>
-            <div class="amount" v-if="c.type===2">{{c.discountValue}}折</div>
+            <div class="amount" v-if="c.type===1">￥{{formatPrice(c.discountValue)}}</div>
+            <div class="amount" v-if="c.type===2">{{c.discountValue / 10}}折</div>
             <div class="unit">{{c.typeText}}</div>
           </div>
           <div class="coupon-right">
             <div class="name">{{c.name}}</div>
             <div class="condition">{{c.thresholdAmount > 0 ? '满' + formatPrice(c.thresholdAmount) + '可用' : '无门槛'}}</div>
+            <button type="button" class="commerce-text-button" @click.stop="openCouponModal(c)">查看优惠详情</button>
             <div class="action">
               <button v-if="c.couponType===2" class="purchase" @click.stop="goSeckill">秒杀抢券</button>
               <button v-else-if="c.purchasePrice > 0" class="purchase" @click.stop="openCouponModal(c)">￥{{formatPrice(c.purchasePrice)}}购买</button>
-              <button v-else-if="c._received" class="received">已领取</button>
-              <button v-else @click.stop="receiveCoupon(c)">领取</button>
+              <button v-else-if="couponClaimLimitReached(c)" class="received" disabled>已领满</button>
+              <button v-else @click.stop="receiveCoupon(c)" :disabled="c._claimPending || !!freeCouponClaimReason(c)">{{c._claimPending ? '领取中…' : couponClaimLabel(c)}}</button>
             </div>
           </div>
         </div>
@@ -281,24 +314,26 @@
     </div>
 
     <!-- 商品评价 -->
-    <div class="comment-section">
+    <section id="product-reviews" class="comment-section">
       <h3>商品评价</h3>
-      <div v-if="comments.length === 0" class="no-data">暂无评价</div>
+      <div v-if="commentsLoading" class="no-data" role="status">正在加载评价…</div>
+      <div v-else-if="commentsError" class="commerce-error" role="alert">评价加载失败。<button type="button" class="commerce-text-button" @click="loadComments(commentPage)">重新加载评价</button></div>
+      <div v-else-if="comments.length === 0" class="no-data">暂无评价</div>
       <div v-for="c in comments" :key="c.id" class="comment-item" v-show="c.isHidden !== 1">
         <div class="comment-header">
           <span class="comment-user">用户{{c.userId}}</span>
           <span class="comment-time">{{c.createTime}}</span>
         </div>
-        <div class="comment-rating">{{'★'.repeat(c.rating || 5)}}{{'☆'.repeat(5 - (c.rating || 5))}}</div>
+        <div class="comment-rating" v-if="c.rating >= 1 && c.rating <= 5">{{'★'.repeat(c.rating)}}{{'☆'.repeat(5 - c.rating)}}</div>
         <div class="comment-content">{{c.content}}</div>
         <div class="comment-images" v-if="parseCommentImages(c.images).length">
-          <img v-for="(img,i) in parseCommentImages(c.images)" :key="i" :src="img" @click="previewImage(img, parseCommentImages(c.images))">
+          <img v-for="(img,i) in parseCommentImages(c.images)" :key="i" :src="img" :alt="'买家评价图片 ' + (i+1)" @click="previewImage(img, parseCommentImages(c.images))">
         </div>
         <div class="comment-reply" v-if="c.reply">
           <span>商家回复：</span>{{c.reply}}
         </div>
       </div>
-      <div class="comment-pagination" v-if="commentTotal > commentSize">
+      <div class="comment-pagination" v-if="!commentsLoading && !commentsError && commentTotal > commentSize">
         <span>共 {{commentTotal}} 条 / 共 {{commentPages}} 页</span>
         <a :class="{disabled: commentPage<=1}" href="javascript:void(0)" @click="commentPage>1 && loadComments(commentPage-1)">上一页</a>
         <a v-for="p in commentPageNumbers" :key="p" :class="{active: p === commentPage}" href="javascript:void(0)" @click="loadComments(p)">{{p}}</a>
@@ -308,8 +343,9 @@
         <span>页</span>
         <a href="javascript:void(0)" @click="goToCommentPage">确定</a>
       </div>
+    </section>
     </div>
-  </div>
+  </main>
 
   <!-- 优惠券弹窗 -->
   <div class="modal-mask" v-if="showCouponModal" @click.self="showCouponModal=false">
@@ -318,17 +354,20 @@
       <div class="modal-info">
         <p><strong>优惠方式：</strong>{{currentCoupon.typeText}}</p>
         <p v-if="currentCoupon.type===1"><strong>优惠金额：</strong>￥{{formatPrice(currentCoupon.discountValue)}}</p>
-        <p v-if="currentCoupon.type===2"><strong>折扣力度：</strong>{{currentCoupon.discountValue}}折</p>
+        <p v-if="currentCoupon.type===2"><strong>折扣力度：</strong>{{currentCoupon.discountValue / 10}}折</p>
         <p><strong>使用门槛：</strong>{{currentCoupon.thresholdAmount > 0 ? '满￥' + formatPrice(currentCoupon.thresholdAmount) : '无门槛'}}</p>
         <p><strong>适用范围：</strong>{{currentCoupon.scopeTypeText}}</p>
         <p><strong>有效期：</strong>{{currentCoupon.validDaysText || '领取后' + currentCoupon.validDays + '天'}}</p>
         <p v-if="currentCoupon.purchasePrice > 0"><strong>购买价格：</strong>￥{{formatPrice(currentCoupon.purchasePrice)}}</p>
         <p><strong>每人限领：</strong>{{currentCoupon.perUserLimit}}张</p>
+        <p v-if="freeCouponClaimReason(currentCoupon)" class="commerce-note" role="status">{{freeCouponClaimReason(currentCoupon)}}</p>
+        <p v-else-if="couponClaimLimitReached(currentCoupon)" class="commerce-note" role="status">已达到每人领取上限。</p>
       </div>
       <div class="modal-actions">
         <button v-if="currentCoupon.couponType===2" class="btn-confirm" @click="goSeckill">去秒杀</button>
         <button v-else-if="currentCoupon.purchasePrice > 0" class="btn-confirm" @click="purchaseCoupon(currentCoupon)">确认购买</button>
-        <button v-else class="btn-confirm" @click="receiveCoupon(currentCoupon)">确认领取</button>
+        <button v-else-if="couponClaimLimitReached(currentCoupon)" class="btn-confirm" disabled>已领满</button>
+        <button v-else class="btn-confirm" :disabled="currentCoupon._claimPending || !!freeCouponClaimReason(currentCoupon)" @click="receiveCoupon(currentCoupon)">{{currentCoupon._claimPending ? '领取中…' : couponClaimLabel(currentCoupon)}}</button>
         <button class="btn-cancel" @click="showCouponModal=false">关闭</button>
       </div>
     </div>
@@ -343,9 +382,23 @@
 new Vue({
   el: "#app",
   data: {
+    util,
     item: null,
-    // 默认 SKU（加购时透传 skuId，支持多 SKU 商品）
+    loading: true,
+    loadFailed: false,
+    loadErrorMessage: "",
+    // 商品规格列表与当前选中的 SKU
+    skuCatalog: [],
     defaultSku: null,
+    selectedSpecValues: {},
+    defaultSkuLoading: false,
+    defaultSkuError: false,
+    defaultSkuErrorMessage: '',
+    cartPending: false,
+    cartMessage: '',
+    cartError: false,
+    commentsLoading: false,
+    commentsError: false,
     shopInfo: null,
     isFollowed: false,
     // 主图轮播
@@ -355,21 +408,61 @@ new Vue({
     // EAV 属性（从后端 ItemDTO 返回，color/season/styleTags/sizes/material）
     eavAttrs: { color: null, season: null, styleTags: [], sizes: [], material: null },
     coupons: [],
+    receivedState: 'idle',
     comments: [],
     commentPage: 1,
     commentSize: 10,
     commentTotal: 0,
-    _commentServerPages: 0,
+    commentServerPages: 0,
     commentJumpPage: 1,
     showCouponModal: false,
     currentCoupon: {},
     itemId: null,
     inWardrobe: false,  // v3.1：是否已在衣橱
+    wardrobePending: false,
+    wardrobeAction: '',
+    wardrobeStateVersion: 0,
+    wardrobeOperationPromise: null,
+    wardrobeOperationType: '',
     isFavorite: false,  // 商品收藏状态
+    favoritePending: false,
+    followPending: false,
   },
   computed: {
+    canPurchase() {
+      if (!this.item || (this.item.status != null && Number(this.item.status) !== 1)) return false;
+      if (this.skuCatalog.length) return this.isSkuPurchasable(this.defaultSku);
+      return Number(this.item.stock) > 0 && this.item.price != null;
+    },
+    displayPrice() {
+      if (this.defaultSku) return this.defaultSku.price == null ? '价格待确认' : '￥' + this.formatPrice(this.defaultSku.price);
+      if (this.skuCatalog.length) return '请选择规格';
+      return this.item && this.item.price != null ? '￥' + this.formatPrice(this.item.price) : '价格待确认';
+    },
+    displayStock() {
+      if (this.defaultSku) return this.defaultSku.stock;
+      if (this.skuCatalog.length) return null;
+      return this.item ? this.item.stock : null;
+    },
+    skuSpecGroups() {
+      const valuesByName = new Map();
+      this.skuCatalog.forEach(sku => {
+        const specs = this.skuSpecification(sku);
+        Object.keys(specs).forEach(name => {
+          if (!valuesByName.has(name)) valuesByName.set(name, new Set());
+          valuesByName.get(name).add(specs[name]);
+        });
+      });
+      if (valuesByName.size) {
+        return Array.from(valuesByName, ([name, values]) => ({ name, values: Array.from(values) }));
+      }
+      if (this.skuCatalog.length > 1) {
+        return [{ name: '规格', values: this.skuCatalog.map(sku => this.skuDescription(sku)) }];
+      }
+      return [];
+    },
     commentPages() {
-      return this._commentServerPages || Math.ceil(this.commentTotal / this.commentSize);
+      return this.commentServerPages || Math.ceil(this.commentTotal / this.commentSize);
     },
     commentPageNumbers() {
       const pages = [];
@@ -388,8 +481,8 @@ new Vue({
     }
   },
   created() {
-    this.itemId = util.getUrlParam('id');
-    if (this.itemId) {
+    this.itemId = new URLSearchParams(location.search).get('id');
+    if (this.itemId && this.itemId !== 'null') {
       this.loadItem();
       this.loadCoupons();
       this.loadComments(1);
@@ -397,22 +490,21 @@ new Vue({
       if (util.isLogin()) {
         this.checkWardrobe();
       }
-    }
+    } else { this.loading = false; this.loadFailed = true; this.loadErrorMessage = "缺少商品信息，请从商品列表进入"; }
   },
   methods: {
     loadItem() {
+      this.loading = true; this.loadFailed = false;
       axios.get('/items/' + this.itemId).then(res => {
         // axios 拦截器已返回 response.data，res 即后端响应体
         // 商品被物理删除时后端返回 null/空，显式判断避免后续属性访问抛错
         if (!res || !res.id) {
-          this.loadFailed = true;
+          this.loadFailed = true; this.loadErrorMessage = "商品暂不可用";
           return;
         }
         this.item = res;
-        // 加载默认 SKU（用于加购时透传 skuId）
-        axios.get('/skus/default-by-spu/' + this.itemId).then(sku => {
-          this.defaultSku = sku;
-        }).catch(() => { this.defaultSku = null; });
+        // 读取可售规格，详情、加购和立即购买统一使用当前 SKU。
+        this.loadDefaultSku();
         // 解析主图列表：优先 main_images，兼容旧版 image
         let imgs = [];
         if (res.mainImages) {
@@ -461,7 +553,7 @@ new Vue({
             viewDuration: 0
           }).catch(() => {});
         }
-      }).catch(() => { this.loadFailed = true; });
+      }).catch(() => { this.loadFailed = true; this.loadErrorMessage = '商品加载失败，请稍后重试'; }).finally(() => { this.loading = false; });
     },
     // 切换收藏状态（收藏联动衣橱：服装品类收藏时自动加入衣橱，取消收藏时同步移除）
     toggleFavorite() {
@@ -469,22 +561,27 @@ new Vue({
         location.href = './login.html';
         return;
       }
+      if (this.favoritePending) return;
+      this.favoritePending = true;
       if (this.isFavorite) {
         axios.delete('/favorites/' + this.itemId).then(() => {
           this.isFavorite = false;
-          // 服装品类：取消收藏时同步从衣橱移除该单品
-          if (this.isFashionCategory()) {
-            this.removeFromWardrobeByItemId();
-          }
-        }).catch(() => {});
+          this.syncFavoriteWardrobe();
+        }).catch(() => {}).finally(() => { this.favoritePending = false; });
       } else {
         axios.post('/favorites/' + this.itemId).then(() => {
           this.isFavorite = true;
-          // 服装品类：收藏时同步加入衣橱（衣橱专注服装品类，静默不弹提示）
-          if (this.isFashionCategory() && !this.inWardrobe) {
-            this.addToWardrobe(true);
-          }
-        }).catch(() => {});
+          this.syncFavoriteWardrobe();
+        }).catch(() => {}).finally(() => { this.favoritePending = false; });
+      }
+    },
+    // 将衣橱状态按最新收藏意图串行同步，避免延迟的加入／移除请求留下错误条目。
+    syncFavoriteWardrobe() {
+      if (!this.isFashionCategory()) return;
+      if (this.isFavorite) {
+        if (!this.inWardrobe || this.wardrobeOperationType === 'remove') this.addToWardrobe(true);
+      } else if (this.inWardrobe || this.wardrobeOperationType === 'add') {
+        this.removeFromWardrobeByItemId();
       }
     },
     // 判断商品是否为服装品类（衣橱专注服装：上衣/下装/全身套装/鞋/帽子/包/配饰）
@@ -494,15 +591,44 @@ new Vue({
     },
     // 从衣橱移除指定商品（取消收藏联动）
     removeFromWardrobeByItemId() {
-      axios.get('/wardrobe').then(res => {
+      if (this.wardrobePending && this.wardrobeOperationPromise) {
+        const pendingOperation = this.wardrobeOperationPromise;
+        if (this.wardrobeOperationType === 'add') {
+          return pendingOperation.then(
+            () => this.syncFavoriteWardrobe(),
+            () => this.syncFavoriteWardrobe()
+          );
+        }
+        return pendingOperation;
+      }
+      const stateVersion = ++this.wardrobeStateVersion;
+      this.wardrobePending = true;
+      this.wardrobeAction = 'removing';
+      const request = axios.get('/wardrobe').then(res => {
+        if (stateVersion !== this.wardrobeStateVersion) return;
         const list = Array.isArray(res) ? res : [];
         const entry = list.find(w => w.itemType === 1 && String(w.itemId) === String(this.itemId));
         if (entry && entry.id) {
-          axios.delete('/wardrobe/' + entry.id).then(() => {
+          return axios.delete('/wardrobe/' + entry.id).then(() => {
+            if (stateVersion !== this.wardrobeStateVersion) return;
+            this.wardrobeStateVersion += 1;
             this.inWardrobe = false;
           }).catch(() => {});
         }
       }).catch(() => {});
+      let operation;
+      operation = request.finally(() => {
+        if (stateVersion === this.wardrobeStateVersion) this.wardrobeStateVersion += 1;
+        this.wardrobePending = false;
+        this.wardrobeAction = '';
+        if (this.wardrobeOperationPromise === operation) {
+          this.wardrobeOperationPromise = null;
+          this.wardrobeOperationType = '';
+        }
+      });
+      this.wardrobeOperationPromise = operation;
+      this.wardrobeOperationType = 'remove';
+      return operation;
     },
     // 性别中文映射
     genderText(g) {
@@ -525,33 +651,72 @@ new Vue({
       }).catch(() => {});
     },
     toggleFollow() {
-      if (!this.shopInfo) return;
+      if (!this.shopInfo || this.followPending) return;
+      this.followPending = true;
       if (this.isFollowed) {
         axios.delete('/shop/follow/' + this.shopInfo.id).then(() => {
           this.isFollowed = false;
         }).catch(err => {
           alert((err.response && err.response.data && err.response.data.msg) || '取关失败');
-        });
+        }).finally(() => { this.followPending = false; });
       } else {
         axios.post('/shop/follow/' + this.shopInfo.id).then(() => {
           this.isFollowed = true;
         }).catch(err => {
           alert((err.response && err.response.data && err.response.data.msg) || '关注失败');
-        });
+        }).finally(() => { this.followPending = false; });
       }
     },
     loadCoupons() {
-      axios.get('/coupons/item/' + this.itemId).then(res => {
-        this.coupons = (res || []).map(c => { c._received = false; return c; });
+      return axios.get('/coupons/item/' + this.itemId).then(res => {
+        this.coupons = (res || []).map(c => { c._claimPending = false; c._receivedCount = null; return c; });
+        if (util.isLogin()) return this.loadReceivedCount();
+        this.receivedState = 'idle';
+        return this.coupons;
       }).catch(() => {});
+    },
+    loadReceivedCount() {
+      if (!util.isLogin()) {
+        this.receivedState = 'idle';
+        return Promise.resolve(null);
+      }
+      this.receivedState = 'loading';
+      return axios.get('/coupons/user/received-count').then(res => {
+        const countMap = res || {};
+        this.receivedState = 'ready';
+        this.coupons.forEach(c => {
+          const count = Number(countMap[String(c.id)] || 0);
+          c._receivedCount = Number.isSafeInteger(count) && count >= 0 ? count : null;
+        });
+        return countMap;
+      }).catch(() => {
+        this.receivedState = 'error';
+        return null;
+      });
+    },
+    freeCouponClaimReason(c) {
+      if (!c || c.couponType === 2 || Number(c.purchasePrice) > 0 || !util.isLogin()) return '';
+      if (this.receivedState === 'loading') return '正在确认已领取数量，请稍候。';
+      if (this.receivedState !== 'ready' || c._receivedCount == null) return '已领取数量暂无法确认，请重新查询。';
+      const limit = Number(c.perUserLimit);
+      if (!Number.isSafeInteger(limit) || limit < 1) return '每人限领数量暂无法确认，请稍后重试。';
+      return '';
+    },
+    couponClaimLimitReached(c) {
+      const limit = Number(c && c.perUserLimit);
+      return !!(c && c._receivedCount != null && Number.isSafeInteger(limit) && limit > 0 && c._receivedCount >= limit);
+    },
+    couponClaimLabel(c) {
+      return c && c._receivedCount > 0 ? '继续领取(' + c._receivedCount + '/' + c.perUserLimit + ')' : '领取';
     },
     loadComments(page) {
       this.commentPage = page;
+      this.commentsLoading = true; this.commentsError = false;
       axios.get('/comments/item/' + this.itemId, { params: { page, size: this.commentSize } }).then(res => {
         this.comments = res && res.list ? res.list : (Array.isArray(res) ? res : []);
         this.commentTotal = res && res.total ? res.total : this.comments.length;
-        this._commentServerPages = res && res.pages ? res.pages : 0;
-      }).catch(() => {});
+        this.commentServerPages = res && res.pages ? res.pages : 0;
+      }).catch(() => { this.commentsError = true; }).finally(() => { this.commentsLoading = false; });
     },
     goToCommentPage() {
       const p = parseInt(this.commentJumpPage);
@@ -575,37 +740,155 @@ new Vue({
       // 简单的图片预览：打开新窗口
       window.open(img, '_blank');
     },
+    loadDefaultSku() {
+      this.skuCatalog = [];
+      this.defaultSku = null;
+      this.selectedSpecValues = {};
+      this.defaultSkuLoading = true;
+      this.defaultSkuError = false;
+      this.defaultSkuErrorMessage = '';
+      return axios.get('/skus/by-spu/' + encodeURIComponent(this.itemId)).then(rows => {
+        if (!Array.isArray(rows)) throw new Error('SKU 列表格式错误');
+        this.skuCatalog = rows.filter(sku => sku && sku.id != null);
+        if (!this.skuCatalog.length) return null; // 兼容尚未配置 SKU 的旧商品
+        const serverDefault = this.skuCatalog.find(sku => Number(sku.isDefault) === 1 || Number(sku.is_default) === 1);
+        const soleSku = this.skuCatalog.length === 1 ? this.skuCatalog[0] : null;
+        const initial = serverDefault || soleSku;
+        if (initial) {
+          this.setSelectedSku(initial);
+          if (!this.isSkuPurchasable(initial)) {
+            this.defaultSkuError = true;
+            this.defaultSkuErrorMessage = Number(initial.status) === 0
+              ? '默认规格已下架，暂不能加入购物车。'
+              : initial.stock != null && Number(initial.stock) === 0
+                ? '默认规格已售罄，暂不能加入购物车。'
+                : '默认规格价格或库存暂无法确认，暂不能加入购物车。';
+          }
+        }
+        return initial;
+      }).catch(() => {
+        this.defaultSkuError = true;
+        this.defaultSkuErrorMessage = '暂时无法确认商品规格，暂不能加入购物车。';
+      }).finally(() => {
+        this.defaultSkuLoading = false;
+      });
+    },
+    skuSpecification(sku) {
+      if (!sku) return {};
+      const raw = sku.specJson != null ? sku.specJson : sku.spec_json;
+      let value = raw;
+      if (typeof raw === 'string') {
+        try { value = JSON.parse(raw); } catch (_) { return {}; }
+      }
+      if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
+      return Object.keys(value).reduce((specs, key) => {
+        if (value[key] != null && String(value[key]).trim()) specs[key] = String(value[key]).trim();
+        return specs;
+      }, {});
+    },
+    skuDescription(sku) {
+      if (!sku) return '';
+      const specs = this.skuSpecification(sku);
+      const values = Object.keys(specs).map(name => name + ' ' + specs[name]);
+      return values.length ? values.join(' / ') : (sku.name || sku.skuCode || sku.sku_code || ('规格 ' + sku.id));
+    },
+    isSkuPurchasable(sku) {
+      if (!sku || !sku.id || Number(sku.status) !== 1 || sku.price == null || sku.stock == null) return false;
+      const price = Number(sku.price), stock = Number(sku.stock);
+      return Number.isSafeInteger(price) && price >= 0 && Number.isSafeInteger(stock) && stock > 0;
+    },
+    setSelectedSku(sku) {
+      this.defaultSku = sku || null;
+      const specs = this.skuSpecification(sku);
+      const selected = {};
+      this.skuSpecGroups.forEach(group => {
+        selected[group.name] = group.name === '规格' && !Object.prototype.hasOwnProperty.call(specs, group.name)
+          ? this.skuDescription(sku)
+          : (specs[group.name] || '');
+      });
+      this.selectedSpecValues = selected;
+    },
+    skuOptionAvailable(groupName, value) {
+      const selections = this.selectedSpecValues || {};
+      return this.skuCatalog.some(sku => {
+        if (!this.isSkuPurchasable(sku)) return false;
+        const specs = this.skuSpecification(sku);
+        const skuValue = groupName === '规格' && !Object.prototype.hasOwnProperty.call(specs, groupName)
+          ? this.skuDescription(sku) : specs[groupName];
+        return skuValue === value;
+      });
+    },
+    selectSkuOption(groupName, value) {
+      if (!this.skuOptionAvailable(groupName, value)) return;
+      this.defaultSkuError = false;
+      this.defaultSkuErrorMessage = '';
+      const selected = Object.assign({}, this.selectedSpecValues, { [groupName]: value });
+      const groups = this.skuSpecGroups;
+      const hasMatchingSku = selections => this.skuCatalog.some(sku => this.isSkuPurchasable(sku) && groups.every(group => {
+        if (!selections[group.name]) return true;
+        const specs = this.skuSpecification(sku);
+        const skuValue = group.name === '规格' && !Object.prototype.hasOwnProperty.call(specs, group.name)
+          ? this.skuDescription(sku) : specs[group.name];
+        return skuValue === selections[group.name];
+      }));
+      // A sparse variant matrix must not trap the shopper in a stale combination.
+      groups.filter(group => group.name !== groupName && selected[group.name]).forEach(group => {
+        if (!hasMatchingSku(selected)) delete selected[group.name];
+      });
+      this.selectedSpecValues = selected;
+      if (!groups.length || groups.some(group => !selected[group.name])) {
+        this.defaultSku = null;
+        return;
+      }
+      const match = this.skuCatalog.find(sku => groups.every(group => {
+        const specs = this.skuSpecification(sku);
+        const skuValue = group.name === '规格' && !Object.prototype.hasOwnProperty.call(specs, group.name)
+          ? this.skuDescription(sku) : specs[group.name];
+        return skuValue === selected[group.name];
+      }));
+      this.defaultSku = match || null;
+    },
     buyNow() {
+      if (!this.canPurchase || this.defaultSkuLoading || this.defaultSkuError) return;
       if (!util.isLogin()) { location.href = '/login.html'; return; }
       // 立即购买不携带 AI 搭配上下文，清除残留的待下单标记（避免误标"已下单"）
       localStorage.removeItem("pendingOutfitOrder");
-      location.href = '/order-confirm.html?id=' + this.itemId;
+      location.href = '/order-confirm.html?id=' + encodeURIComponent(this.itemId) +
+        (this.defaultSku && this.defaultSku.id ? '&skuId=' + encodeURIComponent(this.defaultSku.id) : '');
     },
     addToCart() {
+      if (!this.canPurchase || this.cartPending || this.defaultSkuLoading || this.defaultSkuError) return;
       if (!util.isLogin()) { location.href = '/login.html'; return; }
+      this.cartPending = true; this.cartMessage = ''; this.cartError = false;
       const payload = { itemId: this.itemId, num: 1 };
-      if (this.defaultSku && this.defaultSku.id) {
+      if (this.skuCatalog.length && this.defaultSku && this.defaultSku.id) {
         payload.skuId = this.defaultSku.id;
       }
       axios.post('/carts', payload).then(() => {
-        alert('已加入购物车');
+        this.cartMessage = '已加入购物车';
       }).catch(err => {
-        alert((err.response && err.response.data && err.response.data.msg) || '添加购物车失败');
-      });
+        this.cartError = true;
+        this.cartMessage = (err.response && err.response.data && err.response.data.msg) || '添加购物车失败，请重试';
+      }).finally(() => { this.cartPending = false; });
     },
     openCouponModal(c) {
       this.currentCoupon = c;
       this.showCouponModal = true;
     },
     receiveCoupon(c) {
-      if (!util.isLogin()) { location.href = '/login.html'; return; }
-      axios.post('/coupons/' + c.id + '/receive').then(() => {
-        c._received = true;
+      if (!c || c._claimPending) return Promise.resolve(false);
+      if (!util.isLogin()) { location.href = '/login.html'; return Promise.resolve(false); }
+      if (this.freeCouponClaimReason(c) || this.couponClaimLimitReached(c)) return Promise.resolve(false);
+      c._claimPending = true;
+      return axios.post('/coupons/' + c.id + '/receive').then(() => {
+        if (Number.isSafeInteger(c._receivedCount)) c._receivedCount += 1;
         alert('领取成功！');
         this.showCouponModal = false;
+        return true;
       }).catch(err => {
         alert((err.response && err.response.data && err.response.data.msg) || '领取失败');
-      });
+        return false;
+      }).finally(() => { c._claimPending = false; });
     },
     purchaseCoupon(c) {
       if (!util.isLogin()) { location.href = '/login.html'; return; }
@@ -627,7 +910,10 @@ new Vue({
     },
     // v3.1：检查商品是否已在用户衣橱
     checkWardrobe() {
+      const stateVersion = this.wardrobeStateVersion;
+      const itemId = this.itemId;
       axios.get('/wardrobe/my-item-ids').then(res => {
+        if (stateVersion !== this.wardrobeStateVersion || String(itemId) !== String(this.itemId)) return;
         const ids = Array.isArray(res) ? res : [];
         this.inWardrobe = ids.map(String).indexOf(String(this.itemId)) >= 0;
       }).catch(() => {});
@@ -635,10 +921,26 @@ new Vue({
     // v3.1：加入衣橱（silent=true 时静默加入，用于收藏联动，不弹提示）
     addToWardrobe(silent) {
       if (!util.isLogin()) { location.href = '/login.html'; return; }
+      if (this.wardrobePending && this.wardrobeOperationPromise) {
+        const pendingOperation = this.wardrobeOperationPromise;
+        if (this.wardrobeOperationType === 'remove') {
+          const continueWithLatestIntent = () => silent
+            ? this.syncFavoriteWardrobe()
+            : this.addToWardrobe(silent);
+          return pendingOperation.then(
+            continueWithLatestIntent,
+            continueWithLatestIntent
+          );
+        }
+        return pendingOperation;
+      }
       if (this.inWardrobe) {
         if (!silent) util.toast('该商品已在衣橱中', 'info');
         return;
       }
+      const stateVersion = ++this.wardrobeStateVersion;
+      this.wardrobePending = true;
+      this.wardrobeAction = 'adding';
       const item = this.item || {};
       const payload = {
         itemType: 1,
@@ -647,7 +949,8 @@ new Vue({
         color: null,  // 商品本身无 color 字段，由用户后续在衣橱中标注
         styleTags: null,
       };
-      axios.post('/wardrobe', payload).then(() => {
+      const request = axios.post('/wardrobe', payload).then(() => {
+        if (stateVersion !== this.wardrobeStateVersion) return;
         this.inWardrobe = true;
         if (!silent) util.toast('已加入衣橱', 'success');
       }).catch(err => {
@@ -655,6 +958,19 @@ new Vue({
         const msg = (err.response && err.response.data && (err.response.data.msg || err.response.data.detail)) || '加入衣橱失败';
         util.toast(msg, 'error');
       });
+      let operation;
+      operation = request.finally(() => {
+        if (stateVersion === this.wardrobeStateVersion) this.wardrobeStateVersion += 1;
+        this.wardrobePending = false;
+        this.wardrobeAction = '';
+        if (this.wardrobeOperationPromise === operation) {
+          this.wardrobeOperationPromise = null;
+          this.wardrobeOperationType = '';
+        }
+      });
+      this.wardrobeOperationPromise = operation;
+      this.wardrobeOperationType = 'add';
+      return operation;
     },
   }
 });

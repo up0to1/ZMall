@@ -1,65 +1,69 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="zh-CN">
 
 <head>
   <meta charset="UTF-8">
-  <title>Michael杂货铺</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>选购服装 - ZMall</title>
   <link rel="stylesheet" type="text/css" href="./css/webbase.css" />
   <link rel="stylesheet" href="./css/index.css"/>
   <link rel="stylesheet" href="./css/banner.css"/>
-  <style>
-    .btn-follow-sm { padding: 1px 8px; border: 1px solid #e54346; color: #e54346; background: #fff; border-radius: 3px; font-size: 11px; cursor: pointer; margin-left: 4px; vertical-align: middle; }
-    .btn-follow-sm:hover { background: #e54346; color: #fff; }
-    .btn-follow-sm.followed { border-color: #ccc; color: #999; background: #f5f5f5; }
-  </style>
+  <link rel="stylesheet" href="./css/tokens.css"/>
+  <link rel="stylesheet" href="./css/theme.css"/>
+  <link rel="stylesheet" href="./css/commerce.css"/>
+  <script src="./js/studio.js" defer></script>
 </head>
 
-<body>
+<body class="zm-portal zm-page-search">
 <div id="app" >
 <!--head-->
 <top></top>
 <div class="content" @click="showOps=false">
-  <div style="width: 1210px;text-align: center;margin: auto;">
-    <div class="banner">
-      <a href="/">
-        <div class="logo">
-        </div>
-      </a>
-      <el-switch
-          v-model="isTest"
-          active-text="启用测试"
-          inactive-text="停用测试">
-      </el-switch>
-    </div>
+  <main id="zm-main" class="zm-search-page" tabindex="-1">
+    <div class="banner"><h1>发现服装</h1><p class="zm-page-intro">从品类、品牌与预算出发，找到适合你的新单品。</p></div>
     <!--关键字搜索-->
     <div class="search-bar">
       <div class="search-box">
-        <input title="输入关键字搜索商品" v-model="params.key" type="text" @click.stop="" @focus="showOps=true"
-               @keyup="handleKeyUp($event)">
+        <input aria-label="搜索服装、品类或品牌" title="输入关键字搜索商品" v-model="params.key" type="text" @click.stop="" @focus="showOps=true"
+               @keyup="handleKeyUp($event)" @input="getSuggestion">
         <button @click="handleSearch">搜索</button>
       </div>
       <div id="complete-box" v-show="showOps && ops.length > 0">
-        <div v-for="(item, i) in ops" :key="i" @click="handleSearch" @mouseover="opsIndex = i"
+        <button type="button" class="zm-suggestion" v-for="(item, i) in ops" :key="i" @click="opsIndex = i; params.key = item; handleSearch()" @mouseover="opsIndex = i"
              :style='{"background-color": opsIndex===i ? "#EEE" : "#fff"}'>{{item}}
-        </div>
+        </button>
       </div>
     </div>
+    <div class="commerce-search-layout">
+    <aside aria-label="商品筛选">
+    <details class="commerce-filters" :open="filtersOpen" @toggle="filtersOpen = $event.target.open">
+      <summary>分类与预算{{Object.keys(params.filters).length ? '（'+Object.keys(params.filters).length+'项）' : ''}} <span aria-hidden="true">＋</span></summary>
+      <button type="button" class="commerce-text-button" @click="clearFilters">清除全部筛选</button>
+      <div class="filter-box">
+        <div class="f-key"><strong>服装分类</strong></div>
+        <div class="filter-items">
+          <button type="button" class="commerce-filter" v-for="category in availableCategories" :key="category" :aria-pressed="params.filters.category === category ? 'true' : 'false'" @click="clickFilter('category', category)">{{category}}</button>
+        </div>
+      </div>
     <!-- 已选择过滤项 -->
     <div class="selected-ops">
       <div class="open">全部结果：</div>
-      <div class="selected-op" v-for="(v, k) in params.filters" :key="k" @click="deleteFilter(k)">
-        {{filterNames[k]}}：<span>{{v.label || v}} <span class='close'>×</span></span>
-      </div>
+      <button type="button" class="selected-op" v-for="(v, k) in params.filters" :key="k" :aria-label="'清除筛选：' + filterNames[k]" @click="deleteFilter(k)">
+        {{filterNames[k]}}：<span>{{v.label || v}} <span class='close' aria-hidden="true">×</span></span>
+      </button>
     </div>
     <!--过滤项-->
+    <div v-if="filterError" class="filter-recovery">
+      <p class="form-hint" role="status">{{filterRecoveryError ? '筛选选项暂不可用；你仍可使用分类、价格筛选或关键词搜索。' : '平台筛选选项暂不可用；分类与价格筛选仍可使用。'}}</p>
+      <button type="button" class="commerce-text-button" @click="getFilter">重试筛选项</button>
+    </div>
     <div class="filter-list">
       <div v-for="(v, k) in remainFilter" :key="k">
         <div class="filter-box">
           <div class="f-key"><strong>{{filterNames[k]}}</strong></div>
           <div class="column-divider"></div>
           <div class="filter-items">
-            <div class="filter-item" @click="clickFilter(k, o)" v-for="(o, j) in v" :key="j"><a href="javascript:void(0)">
-              {{o}}</a></div>
+            <button type="button" class="commerce-filter" @click="clickFilter(k, o)" v-for="(o, j) in v" :key="j">{{o}}</button>
           </div>
         </div>
         <div class="row-divider"></div>
@@ -68,84 +72,87 @@
         <div class="f-key"><strong>价格</strong></div>
         <div class="column-divider"></div>
         <div class="filter-items">
-          <div class="filter-item" v-for="(p,j) in prices" :key="j" @click="clickFilter('price',p)">
-            <a href="javascript:void(0)">{{p.label}}</a>
-          </div>
+          <button type="button" class="commerce-filter" v-for="(p,j) in prices" :key="j" :aria-pressed="params.filters.price && params.filters.price.value === p.value ? 'true' : 'false'" @click="clickFilter('price',p)">{{p.label}}</button>
         </div>
       </div>
     </div>
+    </details>
+    </aside>
+    <section aria-label="商品结果" :aria-busy="loading ? 'true' : 'false'">
     <!-- 排序 -->
     <div class="top-ban">
       <!--排序条件-->
       <div class="sort-items">
         <div class="sort-item" v-for="(item, i) in sortItems" :key="i">
-          <a :class="{selected: selectedSortItem===i}" @click.prevent="handleSort(i)"
-             href="javascript:void(0)">{{item.text}}</a>
-             <span v-if="item.key">
-              <span v-show="!item.desc">△</span>
-              <span v-show="item.desc">▽</span>
-             </span>
-          |
+          <button type="button" class="commerce-sort" :aria-pressed="selectedSortItem===i ? 'true' : 'false'" @click="handleSort(i)">{{item.text}} <span v-if="item.key">{{item.desc ? '↓' : '↑'}}</span></button>
         </div>
       </div>
 
       <!--分页条-->
-      <div class="top-pagination">
+      <div class="top-pagination" v-if="!loading && !loadError && totalPage > 0">
         <span>共 <i style="color: #222;">{{total}}</i> 件商品</span>
-        <span><i style="color: red;">{{params.pageNo}}</i>/{{totalPage}}</span>
-        <a class="btn-arrow" href="#" style="display: inline-block" :style="{opacity: params.pageNo<=1?0.4:1, pointerEvents: params.pageNo<=1?'none':'auto'}" @click.prevent="prePage">&lt;</a>
-        <a class="btn-arrow" href="#" style="display: inline-block" :style="{opacity: params.pageNo>=totalPage?0.4:1, pointerEvents: params.pageNo>=totalPage?'none':'auto'}" @click.prevent="nextPage">&gt;</a>
+        <span><i style="color: #171717;">{{params.pageNo}}</i>/{{totalPage}}</span>
+        <button type="button" class="commerce-page-arrow" aria-label="上一页" :disabled="params.pageNo<=1" @click="prePage">‹</button>
+        <button type="button" class="commerce-page-arrow" aria-label="下一页" :disabled="params.pageNo>=totalPage" @click="nextPage">›</button>
         <span style="margin-left:8px;">跳至</span>
-        <input type="number" v-model.number="jumpPage" min="1" :max="totalPage" style="width:40px;text-align:center;border:1px solid #ccc;border-radius:3px;padding:1px 4px;" @keyup.enter="goToPage">
+        <input aria-label="跳转页码" type="number" v-model.number="jumpPage" min="1" :max="totalPage" :aria-invalid="pageJumpError ? 'true' : 'false'" :aria-describedby="pageJumpError ? 'page-jump-error' : null" style="width:54px;text-align:center;border:1px solid #ccc;border-radius:3px;padding:1px 4px;" @input="pageJumpError = ''" @keyup.enter="goToPage">
         <span>页</span>
-        <a href="#" style="display:inline-block;margin-left:4px;padding:1px 8px;border:1px solid #ccc;border-radius:3px;font-size:12px;text-decoration:none;color:#333;" @click.prevent="goToPage">确定</a>
+        <button type="button" class="commerce-secondary" @click="goToPage">确定</button>
       </div>
     </div>
+    <p v-if="pageJumpError" id="page-jump-error" class="commerce-error" role="alert">{{pageJumpError}}</p>
     <div class="row-divider" style="margin-bottom: 5px; width: 100%"></div>
+    <div v-if="loading" role="status"><p>正在查找商品，请稍候…</p><div class="commerce-skeletons" aria-hidden="true"><div class="commerce-skeleton" v-for="n in 4" :key="n"></div></div></div>
+    <div v-else-if="loadError" class="zm-state zm-state-error" role="alert"><h2>商品加载失败</h2><p>暂时无法连接商品服务。筛选条件已保留，请重试。</p><button class="zm-button" @click="search">重新加载</button></div>
+    <div v-else-if="items.length===0" class="zm-state"><h2>没有找到相关商品</h2><p>试试其他关键词，或调整分类与价格条件。</p><a class="zm-button zm-button-secondary" href="/search.html">重新选购</a></div>
     <!--商品列表-->
-    <div class="item-list">
-      <div class="item-box" v-for="item in items">
+    <div class="item-list" v-if="!loading && !loadError && items.length">
+      <article class="item-box" v-for="item in items" :key="item.id">
         <div class="ad-mark" v-if="item.isAD">
           <img src="./img/ad.png" width="25"/>
         </div>
         <a :href="'/item-detail.html?id=' + item.id" style="display:block;text-decoration:none;color:inherit;">
-          <img :src="item.image" alt="item.name" width="100%"/>
+          <img :src="item.image" :alt="item.name" loading="lazy" width="100%"/>
         </a>
         <div>
-          <span style="color: #e4393c; font-weight: bold; font-pageSize: 16px">￥</span>
+          <span style="color: #333333; font-weight: bold; font-pageSize: 16px">￥</span>
           <span class="item-price" v-text="util.formatPrice(item.price)"></span>
         </div>
         <a :href="'/item-detail.html?id=' + item.id" style="text-decoration:none;color:inherit;">
           <div class="item-name" v-html="sanitizeName(item.name)"></div>
         </a>
-        <div v-if="shopMap[item.creater]" style="margin:4px 0;">
-          <a :href="'/item-detail.html?id=' + item.id" style="text-decoration:none;color:#e54346;font-size:12px;">
-            <span style="background:#fef0f0;padding:1px 6px;border-radius:3px;">{{shopMap[item.creater].shopName}}</span>
+        <div v-if="shopMap[item.creater]" class="shop-meta">
+          <a :href="'/item-detail.html?id=' + item.id" class="shop-link" :title="shopMap[item.creater].shopName">
+            <span class="shop-label">店铺</span>
+            <span class="shop-name">{{shopMap[item.creater].shopName}}</span>
           </a>
-          <button v-if="util.isLogin()" class="btn-follow-sm" :class="{followed: shopMap[item.creater]._followed}" @click.stop="toggleFollow(item.creater)">
-            {{shopMap[item.creater]._followed ? '已关注' : '+ 关注'}}
+          <button v-if="util.isLogin()" type="button" class="btn-follow-sm" :class="{followed: shopMap[item.creater]._followed}" :title="shopMap[item.creater]._followed ? '点击取消关注' : '关注该店铺'" :aria-label="(shopMap[item.creater]._followed ? '取消关注 ' : '关注 ') + shopMap[item.creater].shopName" @click.stop="toggleFollow(item.creater)">
+            {{shopMap[item.creater]._followed ? '已关注' : '关注'}}
           </button>
         </div>
-        <div >
+        <div v-if="item.commentCount != null">
           <span class="item-comment" v-text="comment(item.commentCount)"></span> <span class="item-gray">条评价</span>
         </div>
-        <div >
-          <span class="item-gray">最近1个月销量 :</span> <span class="item-sold" v-text="comment(item.sold)"></span>
+        <div v-if="item.sold != null">
+          <span class="item-gray">销量：</span> <span class="item-sold" v-text="comment(item.sold)"></span>
         </div>
         <div class="buy-btn-box">
           <template v-if="item.stock > 0">
-            <div class="buy-btn" @click="toOrderConfirm(item.id)">
+            <button type="button" class="buy-btn" @click="toOrderConfirm(item.id)">
               <span>立刻购买</span>
-            </div>
-            <div class="buy-btn" @click="add2Cart(item)">
-              <span>加入购物车</span>
-            </div>
+            </button>
+            <button type="button" class="buy-btn" :disabled="cartPending" @click="add2Cart(item)">
+              <span>{{cartPending ? '正在加入…' : '加入购物车'}}</span>
+            </button>
           </template>
-          <span v-else style="color:#999;font-size:13px;">暂时缺货</span>
+          <span v-else style="color:#666666;font-size:13px;">暂时缺货</span>
         </div>
-      </div>
+      </article>
     </div>
-  </div>
+    <nav class="commerce-pagination" aria-label="商品分页" v-if="!loading && !loadError && totalPage > 1"><button type="button" class="commerce-secondary" :disabled="params.pageNo <= 1" @click="prePage">上一页</button><span>{{params.pageNo}} / {{totalPage}}</span><button type="button" class="commerce-secondary" :disabled="params.pageNo >= totalPage" @click="nextPage">下一页</button></nav>
+    </section>
+    </div>
+  </main>
 </div>
 </div>
 <script src="./js/vue.js"></script>
@@ -158,28 +165,37 @@
   let app = new Vue({
     el: "#app",
     data: {
-      isTest: true,
+      loading: false,
+      cartPending: false,
+      filtersOpen: !window.matchMedia('(max-width: 760px)').matches,
+      loadError: false,
+      filterError: false,
+      filterRecoveryError: false,
+      requestVersion: 0,
+      filterRequestVersion: 0,
+      suggestionRequestVersion: 0,
       filterNames: {
         category: "分类",
         brand: "品牌",
         price: "价格",
       },
       prices:[
-        {value: '0-100', label: '100以下'},
-        {value: '100-299', label: '100~299元'},
-        {value: '300-599', label: '300~599元'},
-        {value: '600-899', label: '600~899元'},
-        {value: '900-1599', label: '900~1599元'},
-        {value: '1600-0', label: '1600以上元'},
+        {value: '0-100', label: '低于100元', min: 0, max: 9999},
+        {value: '100-299', label: '100至不足300元', min: 10000, max: 29999},
+        {value: '300-599', label: '300至不足600元', min: 30000, max: 59999},
+        {value: '600-899', label: '600至不足900元', min: 60000, max: 89999},
+        {value: '900-1599', label: '900至不足1600元', min: 90000, max: 159999},
+        {value: '1600-0', label: '1600元及以上', min: 160000, max: 2147483647},
       ], // 价格过滤范围
-      filterList: {},// 过滤项的假数据
+      filterList: {}, // API 返回的筛选项
+      fashionCategories: ['上衣', '下装', '全身套装', '鞋', '帽子', '包', '配饰'],
       selectedSortItem: 0, // 选中的排序项
       sortItems: [
         { key: "", text: "默认",desc: true},
         { key: "sold", text: "销量", desc: true},
         { key: "price", text: "价格",desc: true}
-      ],// 排序字段的假数据
-      items: [],// 酒店数据
+      ],// 排序字段
+      items: [],// 实时商品
       total: 0, // 总条数
       totalPage: 0, // 总页数
       params: {
@@ -190,38 +206,19 @@
         isAsc: true,
         filters: {}, // 过滤字段
       },
-      currentHotel: {},
       ops: [],
       showOps: false,
       opsIndex: -1,
-      testFilterData: { // 测试过滤项
-        "category": ["手机", "曲面电视", "拉杆箱", "休闲鞋", "硬盘", "真皮包"],
-        "brand": ["希捷", "小米", "华为", "oppo", "尤妮佳", "莎米特", "意尔康", "新秀丽", "Apple","锤子"]
-      },
-      testItems: [  // 测试商品数据
-        { "id": 100000003145, "name": "vivo X23 8GB+128GB 幻夜蓝 水滴屏全面屏 <em>游戏手机</em>移动联通电信全网通4G手机", "price": 95900, "num": 10000, "image": "https://m.360buyimg.com/mobilecms/s720x720_jfs/t1/4612/28/6223/298257/5ba22d66Ef665222f/d97ed0b25cbe8c6e.jpg!q70.jpg.webp", "category": "手机", "brand": "vivo", "sold": 11212, "commentCount": 1231312, "isAD": true}, {"id": 100000004580, "name": "薇妮(viney)女士单肩包 时尚牛皮女包百搭斜挎包女士手提大包(经典黑)", "price": 87900, "num": 10000, "image": "https://m.360buyimg.com/mobilecms/s720x720_jfs/t5590/64/5811657380/234462/5398e856/5965e173N34179777.jpg!q70.jpg.webp", "category": "真皮包", "brand": "viney", "spec": "{\"颜色\": \"黑色\"}", "sold": 22233, "commentCount": 2223232, "isAD": false}, {"id": 100000006163, "name": "巴布豆(BOBDOG)柔薄悦动婴儿拉拉裤XXL码80片(15kg以上)", "price": 67100, "num": 10000, "image": "https://m.360buyimg.com/mobilecms/s720x720_jfs/t23998/350/2363990466/222391/a6e9581d/5b7cba5bN0c18fb4f.jpg!q70.jpg.webp", "category": "拉拉裤", "brand": "巴布豆", "spec": "{}", "sold": 11, "commentCount": 33343434, "isAD": false}, {"id": 100000011113, "name": "莎米特SUMMIT拉杆箱22英寸PC材质万向轮旅行箱行李箱PC154T4A可扩容 法拉利红", "price": 78900, "num": 10000, "image": "https://m.360buyimg.com/mobilecms/s720x720_jfs/t1/25363/12/2929/274060/5c21df3aE1789bda7/030af31afd116ae0.jpg!q70.jpg.webp", "category": "拉杆箱", "brand": "莎米特", "spec": "{\"颜色\": \"红色\"}", "sold": 435, "commentCount": 334434, "isAD": false}, {"id": 100000011127, "name": "莎米特SUMMIT拉杆箱22英寸PC材质万向轮旅行箱行李箱PC154T4A可扩容 米白", "price": 26600, "num": 10000, "image": "https://m.360buyimg.com/mobilecms/s720x720_jfs/t1/25363/12/2929/274060/5c21df3aE1789bda7/030af31afd116ae0.jpg!q70.jpg.webp", "category": "拉杆箱", "brand": "莎米特", "spec": "{\"颜色\": \"米色\"}", "sold": 45454, "commentCount": 233324, "isAD": false}
-      ],
       util,
       user: 0,
       shopMap: {},
       jumpPage: 1,
+      pageJumpError: '',
     },
     watch: {
       "params.sortBy"() {
         // 每当page改变，当前代码就会执行。搜索一下
         this.search();
-      },
-      "params.pageNo"() {
-        // 每当page改变，当前代码就会执行。搜索一下
-        this.search();
-      },
-      "params.filters": {
-        deep: true,
-        handler() {
-          this.search();
-          // 获取过滤项
-          this.getFilter();
-        }
       },
       opsIndex() {
         if (this.opsIndex !== -1) {
@@ -232,12 +229,38 @@
     created() {
       util.store.set("return-url", location.href);
       this.user = util.store.get("user-info")
-      let key = util.getUrlParam("key");
-      if(key !== "null"){
-        this.params.key = key
-      }
+      const query = new URLSearchParams(location.search);
+      this.params.key = query.get('key') || '';
+      if (query.get('category')) this.params.filters.category = query.get('category');
+      if (query.get('brand')) this.params.filters.brand = query.get('brand');
+      const price = this.prices.find(p => p.value === query.get('price'));
+      if (price) this.params.filters.price = price;
+      this.params.pageNo = Math.max(1, parseInt(query.get('pageNo'), 10) || 1);
+      const sort = this.sortItems.findIndex(s => s.key === query.get('sortBy'));
+      if (sort >= 0) { this.selectedSortItem = sort; this.sortItems[sort].desc = query.get('isAsc') !== 'true'; }
+      this.jumpPage = this.params.pageNo;
+      window.addEventListener('popstate', () => {
+        const restored = new URLSearchParams(location.search);
+        this.params.key = restored.get('key') || '';
+        this.params.filters = {};
+        if (restored.get('category')) this.params.filters.category = restored.get('category');
+        if (restored.get('brand')) this.params.filters.brand = restored.get('brand');
+        const restoredPrice = this.prices.find(p => p.value === restored.get('price'));
+        if (restoredPrice) this.params.filters.price = restoredPrice;
+        this.params.pageNo = Math.max(1, parseInt(restored.get('pageNo'), 10) || 1);
+        this.sortItems.forEach(item => { item.desc = true; });
+        this.selectedSortItem = 0;
+        const restoredSort = this.sortItems.findIndex(item => item.key === restored.get('sortBy'));
+        if (restoredSort >= 0) {
+          this.selectedSortItem = restoredSort;
+          this.sortItems[restoredSort].desc = restored.get('isAsc') !== 'true';
+        }
+        this.jumpPage = this.params.pageNo;
+        this.search(false);
+        this.getFilter();
+      });
       // 页面加载时，先搜索一下
-      this.search();
+      this.search('replace');
       // 获取过滤项
       this.getFilter();
     },
@@ -249,6 +272,7 @@
         return escaped.replace(/&lt;em&gt;/g, '<em>').replace(/&lt;\/em&gt;/g, '</em>');
       },
       handleSort(i){
+        this.params.pageNo = 1;
         if(i === this.selectedSortItem){
           // 重复点击同一个排序项，则改变排序方式
           this.sortItems[i].desc = !this.sortItems[i].desc;
@@ -261,30 +285,31 @@
       handleKeyUp(e) {
         if (e.keyCode === 13) {
           // 用户按回车，需要搜索
-          this.search();
-          this.getFilter();
+          this.handleSearch();
         }
       },
       handleSearch(){
+        this.params.pageNo = 1;
+        this.showOps = false;
         this.search();
         this.getFilter();
       },
       getSuggestion() { // 查询自动补全
+        const version = ++this.suggestionRequestVersion;
         if (!this.params.key) {
           // key没有值，不去搜索了
           this.ops = [];
           return;
         }
-        axios.get("/search/suggestion?key=" + this.params.key)
+        this.ops = [];
+        axios.get("/search/suggestion?key=" + encodeURIComponent(this.params.key))
           .then(resp => {
+            if (version !== this.suggestionRequestVersion) return;
             this.ops = resp;
           })
           .catch(e => {
-            if(this.isTest){
-              this.ops = ["oppo", "小米", "华为"]
-            }else{
-              this.ops = []
-            }
+            if (version !== this.suggestionRequestVersion) return;
+            this.ops = [];
             console.log(e);
           })
       },
@@ -296,10 +321,8 @@
         }
         // 处理价格
         if(ps){
-          let pArr = ps.value.split("-");
-          params.minPrice = parseInt(pArr[0]) * 100;
-          let max = parseInt(pArr[1]) * 100;
-          params.maxPrice = max === 0 ? 999999 : max;
+          params.minPrice = ps.min;
+          params.maxPrice = ps.max;
         }
         let sortItem = this.sortItems[this.selectedSortItem];
         params.isAsc =  !sortItem.desc;
@@ -307,35 +330,59 @@
         return params;
       },
       getFilter() {
-        if(this.isTest){
-          this.filterList = this.testFilterData;
-          return;
-        }
+        const version = ++this.filterRequestVersion;
+        this.filterError = false;
+        this.filterRecoveryError = false;
         axios.post("/search/filters", this.getParams())
           .then(resp => {
-            this.filterList = resp;
+            if (version !== this.filterRequestVersion) return;
+            this.filterList = resp || {};
           })
-          .catch(err => {
-            console.log(err);
-            this.filterList = this.testFilterData;
-          })
+          .catch(() => {
+            if (version !== this.filterRequestVersion) return;
+            this.filterList = {}; this.filterError = true;
+            axios.get("/categories").then(categories => {
+              if (version !== this.filterRequestVersion) return;
+              if (!Array.isArray(categories)) {
+                this.filterRecoveryError = true;
+                return;
+              }
+
+              const names = categories.map(c => c.name).filter(Boolean);
+              this.$set(this.filterList, "category", Array.from(new Set(names)));
+            }).catch(() => {
+              if (version !== this.filterRequestVersion) return;
+              this.filterRecoveryError = true;
+            });
+          });
       },
-      search() {
-        // 发送ajax
+      search(historyMode = 'push') {
+        this.params.key = String(this.params.key || '').trim();
+        const query = new URLSearchParams();
+        if (this.params.key) query.set('key', this.params.key);
+        Object.keys(this.params.filters).forEach(k => query.set(k, k === 'price' ? this.params.filters[k].value : this.params.filters[k]));
+        query.set('pageNo', this.params.pageNo);
+        const sort = this.sortItems[this.selectedSortItem];
+        if (sort.key) { query.set('sortBy', sort.key); query.set('isAsc', !sort.desc); }
+        const nextUrl = location.pathname + '?' + query.toString();
+        if (historyMode === 'replace') history.replaceState(null, '', nextUrl);
+        else if (historyMode !== false && nextUrl !== location.pathname + location.search) history.pushState(null, '', nextUrl);
+        const version = ++this.requestVersion;
+        this.loading = true; this.loadError = false;
         axios.get("/search/list", {params:this.getParams()})
           .then(resp => {
+            if (version !== this.requestVersion) return;
+            if (!resp || !Array.isArray(resp.list)) throw new Error("invalid search response");
             this.items = resp.list;
             this.total = resp.total;
             this.totalPage = resp.pages || Math.ceil(this.total / this.params.pageSize);
             this.loadShopInfoForItems();
           })
-          .catch(err => {
-            console.log(err)
-            this.items = this.testItems;
-            this.total = 1294;
-            this.totalPage = Math.ceil(this.total / this.params.pageSize);
+          .catch(() => {
+            if (version !== this.requestVersion) return;
+            this.items = []; this.total = 0; this.totalPage = 0; this.loadError = true;
           })
-
+          .finally(() => { if (version === this.requestVersion) this.loading = false; });
       },
       loadShopInfoForItems() {
         // 收集所有不重复的creater ID，批量加载商家信息
@@ -375,32 +422,50 @@
       prePage() {
         if (this.params.pageNo > 1) {
           this.params.pageNo--
+          this.search();
         }
       },
       nextPage() {
         if (this.params.pageNo < this.totalPage) {
           this.params.pageNo++
+          this.search();
         }
       },
       goToPage() {
-        const p = parseInt(this.jumpPage);
-        if (p >= 1 && p <= this.totalPage) {
-          this.params.pageNo = p;
+        const p = Number(this.jumpPage);
+        if (!Number.isInteger(p) || p < 1 || p > this.totalPage) {
+          this.pageJumpError = '请输入有效的整数页码';
+          return;
         }
+        this.pageJumpError = '';
+        this.params.pageNo = p;
+        this.search();
       },
       clickPrice(min, max) {
         this.params.minPrice = min;
         this.params.maxPrice = max;
       },
       clickFilter(key, option) {
+        this.params.pageNo = 1;
         const {...obj} = this.params.filters;
         obj[key] = option;
         this.params.filters = obj;
+        this.search();
+        this.getFilter();
       },
       deleteFilter(k) {
+        this.params.pageNo = 1;
         const {...obj} = this.params.filters;
         delete obj[k];
         this.params.filters = obj;
+        this.search();
+        this.getFilter();
+      },
+      clearFilters() {
+        this.params.pageNo = 1;
+        this.params.filters = {};
+        this.search();
+        this.getFilter();
       },
       comment(count){
         if(count < 10000){
@@ -410,34 +475,43 @@
         }
       },
       toOrderConfirm(id) {
+        localStorage.removeItem('pendingOutfitOrder');
         location.href = "/order-confirm.html?id=" + id
       },
       add2Cart(item) {
+        if (this.cartPending) return;
         let { id, ... param} = item;
         param.itemId = id;
         param.num = 1;
         if(!util.isLogin()){
           // 未登录，跳转去登录页
-          location.href = "/login.html"
+          location.href = "/login.html";
+          return;
         }
         // 已登录
-        axios.post("/carts", param)
+        this.cartPending = true;
+        return axios.post("/carts", param)
           .then(resp => {
             location.href = "/cart.html"
           })
           .catch(err => {
-            console.log(err.response.data);
-            alert(err.response.data.msg || "添加购物车失败")
+            const data = err && err.response && err.response.data;
+            console.log(data || err);
+            alert((data && data.msg) || "添加购物车失败")
           })
+          .finally(() => { this.cartPending = false; });
 
       }
     },
     computed: {
+      availableCategories() {
+        return Array.isArray(this.filterList.category) ? this.filterList.category : this.fashionCategories;
+      },
       remainFilter() {
         let keys = Object.keys(this.params.filters);
         let obj = {};
         Object.keys(this.filterList).forEach(key => {
-          if (!keys.includes(key) && this.filterList[key].length > 1) {
+          if (key !== 'category' && !keys.includes(key) && Array.isArray(this.filterList[key]) && this.filterList[key].length > 0) {
             obj[key] = this.filterList[key];
           }
         })

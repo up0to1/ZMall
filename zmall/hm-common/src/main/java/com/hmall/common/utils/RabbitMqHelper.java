@@ -33,6 +33,25 @@ public class RabbitMqHelper {
         doSendWithConfirm(exchange, routingKey, msg, delay, maxRetries, 0);
     }
 
+    /** A listener may ACK the original only after RabbitMQ has accepted its delayed replacement. */
+    public void sendConfirmedDelay(String exchange, String key, Object payload, int delay) {
+        CorrelationData receipt = new CorrelationData();
+        rabbitTemplate.convertAndSend(exchange, key, payload, message -> {
+            message.getMessageProperties().setDelay(delay);
+            return message;
+        }, receipt);
+        try {
+            if (!receipt.getFuture().get(5, java.util.concurrent.TimeUnit.SECONDS).isAck()) {
+                throw new IllegalStateException("RabbitMQ 拒绝延迟消息");
+            }
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("等待延迟消息确认被中断", interrupted);
+        } catch (java.util.concurrent.ExecutionException | java.util.concurrent.TimeoutException uncertain) {
+            throw new IllegalStateException("延迟消息尚未确认", uncertain);
+        }
+    }
+
     private void doSendWithConfirm(String exchange, String routingKey, Object msg, Integer delay, int maxRetries, int retryCount) {
         String msgId = UUID.randomUUID().toString(true);
         log.debug("准备发送消息，exchange:{}, routingKey:{}, msgId:{}, msg:{}", exchange, routingKey, msgId, msg);

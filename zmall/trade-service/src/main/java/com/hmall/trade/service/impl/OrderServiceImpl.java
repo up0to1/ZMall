@@ -1,5 +1,6 @@
 package com.hmall.trade.service.impl;
 
+import com.hmall.api.client.CartClient;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
@@ -9,11 +10,24 @@ import com.hmall.api.vo.MerchantOrderVO;
 import com.hmall.common.domain.PageDTO;
 import com.hmall.api.client.ItemClient;
 import com.hmall.api.client.UserClient;
+import com.hmall.api.client.SkuClient;
+import com.hmall.api.client.PayClient;
+import com.hmall.trade.service.InventoryRecoveryService;
+import com.hmall.trade.service.InventoryReturnReceiptService;
+import com.hmall.trade.service.MerchantOrderProfit;
+import com.hmall.trade.service.SalesFactLedger;
+import com.hmall.trade.service.WalletOrderRefundService;
+import com.hmall.trade.service.SkuOrderAssembler;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.beans.factory.ObjectProvider;
 import com.hmall.api.dto.*;
 import com.hmall.common.config.RedisConstants;
 import com.hmall.common.constants.MqConstants;
 import com.hmall.common.exception.BadRequestException;
 import com.hmall.common.exception.BizIllegalException;
+import com.hmall.common.exception.CommonException;
+import com.hmall.common.exception.ForbiddenException;
 import com.hmall.common.utils.CollUtils;
 import com.hmall.common.utils.RabbitMqHelper;
 import com.hmall.common.utils.UserContext;
@@ -42,6 +56,8 @@ import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
 import java.util.concurrent.TimeUnit;
@@ -64,8 +80,86 @@ public class OrderServiceImpl extends ServiceImpl<OrderMapper, Order> implements
     private final IOrderLogisticsService orderLogisticsService;
     private final StringRedisTemplate stringRedisTemplate;
 
+    @Autowired
+    private com.hmall.trade.service.StorePackageService storePackages;
+    @Autowired
+    private com.hmall.trade.service.TradeStoreOperatingGuard storeOperatingGuard;
+
+
+    @Value("${zmall.seckill-order-timeout-ms:1800000}")
+    private int seckillOrderTimeoutMs;
+    @Autowired
+    private SkuClient skuClient;
+    @Autowired(required = false)
+    private InventoryRecoveryService inventoryRecovery;
+
+    @Autowired
+    private com.hmall.trade.service.LegacyStockReleaseService legacyStockRelease;
+    @Autowired(required = false)
+    private InventoryReturnReceiptService inventoryReturns;
+    @Autowired(required = false)
+    private SalesFactLedger salesFactLedger;
+    @Autowired
+    private ObjectProvider<IOrderService> transactionalOrders;
+    @Autowired
+    private PayClient payClient;
+    @Autowired
+    private CartClient cartClient;
+    @Autowired
+    private WalletOrderRefundService walletOrderRefundService;
+    @Autowired
+    private com.hmall.trade.service.BuyerQuoteProof buyerQuotes;
+
+    private void requireBuyerForm(OrderFormDTO form) {
+        if (!Integer.valueOf(3).equals(form.getPaymentType()) || form.getCouponId()!=null ||
+                form.getOutfitRecordId()!=null || form.getOutfitTaskId()!=null || form.getOutfitIndex()!=null)
+            throw new BadRequestException("此入口仅支持普通余额待付款订单");
+    }
+
+    @Override
+    @Transactional
+    public Map<String,Object> previewBuyerOrder(OrderFormDTO form) {
+        Long buyer = UserContext.getUser();
+        if (buyer == null || buyer <= 0) throw new ForbiddenException("需要买家登录");
+        if (form == null || form.getAddressId() == null || form.getAddressId() <= 0 ||
+                form.getCouponId() != null || form.getDetails() == null || form.getDetails().isEmpty() ||
+                form.getDetails().size() > 100) throw new BadRequestException("仅支持本人地址与普通商品结算");
+        AddressDTO address = userClient.findAddressById(form.getAddressId());
+        requireBuyerForm(form);
+        if (address == null || !buyer.equals(address.getUserId()) || !form.getAddressId().equals(address.getId()))
+            throw new BadRequestException("收货地址不可用");
+        Map<Long,Integer> quantities = new LinkedHashMap<>();
+        for (OrderDetailDTO line : form.getDetails()) {
+            if (line == null || line.getItemId() == null || line.getItemId() <= 0 || line.getSkuId() == null ||
+                    line.getSkuId() <= 0 || line.getNum() == null || line.getNum() <= 0 || line.getNum() > 10000)
+                throw new BadRequestException("请核对商品、规格和数量");
+            quantities.merge(line.getItemId(), line.getNum(), Math::addExact);
+        }
+        List<ItemDTO> items = itemClient.queryItemByIds(quantities.keySet());
+        if (items == null || items.size() != quantities.size()) throw new BadRequestException("商品不可用");
+        for (ItemDTO item : items) {
+            if (item == null || !quantities.containsKey(item.getId()) || Integer.valueOf(2).equals(item.getItemType()))
+                throw new BadRequestException("商品不支持普通结算");
+            storeOperatingGuard.requireActive(item.getCreater());
+        }
+        SkuOrderAssembler assembler = new SkuOrderAssembler();
+        List<OrderDetail> details = assembler.prepare(form.getDetails(), items, skuClient);
+        List<Map<String,Object>> lines = new ArrayList<>();
+        for (OrderDetail row : details) {
+            lines.add(Map.of("item_id",row.getItemId().toString(),"sku_id",row.getSkuId().toString(),
+                    "quantity",row.getNum(),"unit_price_minor",row.getPrice(),"revision",row.getSkuRevision().toString()));
+        }
+        int amount = assembler.total(details);
+        int shipping = calculateShippingFee(address,items,quantities);
+        return Map.of("lines",lines,"address_id",address.getId().toString(),"currency","CNY",
+                "buyer_quote_proof",buyerQuotes.issue(buyer,address,details,amount,shipping),
+                "merchandise_minor",amount,"shipping_minor",shipping,
+                "payable_minor",amount);
+    }
+
     @Override
     @GlobalTransactional
+    @Transactional(rollbackFor = Exception.class)
     public Long createOrder(OrderFormDTO orderFormDTO) {
         Long userId = UserContext.getUser();
 
@@ -74,25 +168,34 @@ public class OrderServiceImpl extends ServiceImpl<OrderMapper, Order> implements
         // 1.1.查询商品
         List<OrderDetailDTO> detailDTOS = orderFormDTO.getDetails();
         // 1.2.获取商品id和数量的Map
-        Map<Long, Integer> itemNumMap = detailDTOS.stream()
-                .collect(Collectors.toMap(OrderDetailDTO::getItemId, OrderDetailDTO::getNum));
+        if (detailDTOS == null || detailDTOS.isEmpty() || detailDTOS.size() > 100
+                || detailDTOS.stream().anyMatch(d -> d == null || d.getItemId() == null || d.getItemId() <= 0
+                        || d.getNum() == null || d.getNum() <= 0)) {
+            throw new BadRequestException("订单需要 1–100 条有效规格及正整数数量");
+        }
+        Map<Long, Integer> itemNumMap;
+        try {
+            itemNumMap = detailDTOS.stream().collect(Collectors.toMap(
+                    OrderDetailDTO::getItemId, OrderDetailDTO::getNum, Math::addExact));
+        } catch (ArithmeticException error) { throw new BadRequestException("订单数量超过支持范围", error); }
         Set<Long> itemIds = itemNumMap.keySet();
         // 1.3.查询商品
         List<ItemDTO> items = itemClient.queryItemByIds(itemIds);
         if (items == null || items.size() < itemIds.size()) {
             throw new BadRequestException("商品不存在");
         }
-        // 1.4.基于商品价格、购买数量计算商品总价
-        int total = 0;
-        for (ItemDTO item : items) {
-            total += item.getPrice() * itemNumMap.get(item.getId());
-        }
+        items.forEach(item -> storeOperatingGuard.requireActive(item.getCreater()));
+        // 商品计价和明细始终使用服务端校验后的规格。库存模式只决定库存写入路径。
+        SkuOrderAssembler assembler = new SkuOrderAssembler();
+        List<OrderDetail> details = assembler.prepare(detailDTOS, items, skuClient);
+        Map<Long, Integer> productSubtotals = assembler.subtotalsByProduct(details);
+        int total = assembler.total(details);
 
         // 2.优惠券计算
         int discountAmount = 0;
         Long couponId = orderFormDTO.getCouponId();
         if (couponId != null) {
-            discountAmount = calculateDiscount(couponId, userId, total, items, itemNumMap);
+            discountAmount = calculateDiscount(couponId, userId, total, productSubtotals);
         }
         int actualFee = Math.max(0, total - discountAmount);
 
@@ -112,6 +215,7 @@ public class OrderServiceImpl extends ServiceImpl<OrderMapper, Order> implements
             throw new BadRequestException("秒杀商品请通过秒杀通道下单");
         }
         order.setOrderType(1); // 普通商品订单
+        order.setInventoryMode("SKU");
         order.setStatus(1);
         // 查询收货地址（一次查询，运费计算和物流记录共用）
         com.hmall.api.dto.AddressDTO addressDTO = null;
@@ -124,6 +228,10 @@ public class OrderServiceImpl extends ServiceImpl<OrderMapper, Order> implements
         }
         // 计算运费：根据收货地址和商品重量估算（国内默认 800 分=8元，跨境 5000 分=50元）
         int postFee = calculateShippingFee(addressDTO, items, itemNumMap);
+        if (orderFormDTO.getBuyerQuoteProof()!=null) {
+            requireBuyerForm(orderFormDTO);
+            buyerQuotes.verify(orderFormDTO.getBuyerQuoteProof(),userId,addressDTO,details,actualFee,postFee);
+        }
         order.setPostFee(postFee);
         // 1.6.将Order写入数据库order表中
         save(order);
@@ -132,26 +240,41 @@ public class OrderServiceImpl extends ServiceImpl<OrderMapper, Order> implements
         saveOrderLogistics(order.getId(), addressDTO, postFee, items, itemNumMap);
 
         // 3.保存订单详情
-        List<OrderDetail> details = buildDetails(order.getId(), items, itemNumMap, detailDTOS);
+        for (OrderDetail row : details) row.setOrderId(order.getId());
         detailService.saveBatch(details);
 
         // P1-6 修复：ORDER_PLACE 用户行为事件原在事务内发送，若后续 deductStock 失败回滚，
         // MQ 消息已发无法回滚。现移到 deductStock 之后，并通过 afterCommit 回调发送。
         // 详见下方 5.1 节。
 
-        // 4.发送消息通知购物车服务清理商品
-        try {
-            CartClearMessageDTO message = new CartClearMessageDTO(order.getId(), userId, itemIds);
-            rabbitMqHelper.sendMessageWithConfirm(MqConstants.TRADE_TOPIC_EXCHANGE, MqConstants.ORDER_CREATE_KEY, message, 3);
-        } catch (Exception e) {
-            log.error("发送清理购物车消息失败", e);
+        List<OrderDetailDTO> cartRows = detailDTOS.stream().filter(row -> row.getCartRowId() != null)
+                .collect(Collectors.toList());
+        if (!cartRows.isEmpty()) {
+            cartClient.checkoutRows(cartRows);
         }
 
         // 5.扣减库存
         try {
-            itemClient.deductStock(detailDTOS);
+            InventoryCommandDTO command = new InventoryCommandDTO();
+            command.setOperationKey("order:" + order.getId()); command.setOperationType("DEDUCT");
+            List<InventoryCommandLineDTO> lines = new ArrayList<>();
+            Map<String,Long> quoteRevisions=new java.util.TreeMap<>();
+            for (OrderDetail row : details) {
+                if(row.getSkuRevision()==null||row.getSkuRevision()<0) throw new BizIllegalException("规格报价缺少版本");
+                quoteRevisions.put(row.getSkuId().toString(),row.getSkuRevision());
+                InventoryCommandLineDTO line = new InventoryCommandLineDTO();
+                line.setOrderLineRef(order.getId() + ":" + row.getSkuId()); line.setItemId(row.getItemId());
+                line.setSkuId(row.getSkuId()); line.setNum(row.getNum()); lines.add(line);
+            }
+            command.setLines(lines);
+            command.setExpectedRevisions(quoteRevisions);
+            inventoryRecovery.recordDeduction(order.getId(), command);
+            InventoryCommandResultDTO result = itemClient.executeInventory(command);
+            if (result == null || !"SUCCEEDED".equals(result.getStatus()) || result.getOperationId() == null) {
+                throw new BizIllegalException("规格库存扣减未确认");
+            }
         } catch (Exception e) {
-            throw new BizIllegalException("库存不足！");
+            throw new BizIllegalException("库存扣减失败或结果未确认", e);
         }
 
         // 5.1 发送 ORDER_PLACE 用户行为事件到 user.behavior.exchange（Phase 2.5 个性化推荐画像）
@@ -182,16 +305,8 @@ public class OrderServiceImpl extends ServiceImpl<OrderMapper, Order> implements
         }
 
         // 7.发送延迟消息，用于超时未支付取消订单
-        try {
-            rabbitMqHelper.sendDelayMessageWithConfirm(
-                    MqConstants.DELAY_EXCHANGE_NAME,
-                    MqConstants.DELAY_ORDER_KEY,
-                    order.getId(),
-                    30 * 60 * 1000,
-                    3);
-        } catch (Exception e) {
-            log.error("发送延迟消息失败", e);
-        }
+        rabbitMqHelper.sendConfirmedDelay(MqConstants.DELAY_EXCHANGE_NAME,
+                MqConstants.DELAY_ORDER_KEY, order.getId(), 30 * 60 * 1000);
 
         return order.getId();
     }
@@ -318,7 +433,7 @@ public class OrderServiceImpl extends ServiceImpl<OrderMapper, Order> implements
                 vo.setOrderDetails(detailVOList);
             }
         }
-        return vo;
+        return attachPackages(vo, false);
     }
 
     /**
@@ -331,6 +446,7 @@ public class OrderServiceImpl extends ServiceImpl<OrderMapper, Order> implements
         if (coupon == null || coupon.getPurchasePrice() == null || coupon.getPurchasePrice() <= 0) {
             throw new BadRequestException("优惠券不可购买");
         }
+        storeOperatingGuard.requireActive(coupon.getCreater());
         // 校验优惠券状态和库存
         if (coupon.getStatus() != 1) {
             throw new BadRequestException("优惠券已下架");
@@ -358,12 +474,13 @@ public class OrderServiceImpl extends ServiceImpl<OrderMapper, Order> implements
         save(order);
 
         // 发送30分钟超时取消消息
+        boolean seckillCoupon = Integer.valueOf(2).equals(coupon.getCouponType());
         try {
             rabbitMqHelper.sendDelayMessageWithConfirm(
                     MqConstants.DELAY_EXCHANGE_NAME,
-                    MqConstants.DELAY_ORDER_KEY,
+                    seckillCoupon ? MqConstants.SECKILL_ORDER_TIMEOUT_KEY : MqConstants.DELAY_ORDER_KEY,
                     order.getId(),
-                    30 * 60 * 1000,
+                    seckillCoupon ? seckillOrderTimeoutMs : 30 * 60 * 1000,
                     3);
         } catch (Exception e) {
             log.error("发送优惠券购买延迟消息失败", e);
@@ -380,12 +497,14 @@ public class OrderServiceImpl extends ServiceImpl<OrderMapper, Order> implements
     @Override
     @Transactional(rollbackFor = Exception.class)
     public Long createSeckillOrder(Long orderId, Long userId, Long itemId, int num, int seckillPrice, Long couponId) {
+        if (getById(orderId) != null) return orderId;
         // 查询商品信息
         ItemDTO item = itemClient.queryItemById(itemId);
         if (item == null) {
             throw new BadRequestException("商品不存在");
         }
 
+        storeOperatingGuard.requireActive(item.getCreater());
         // 优惠券计算
         int discountAmount = 0;
         if (couponId != null) {
@@ -441,9 +560,9 @@ public class OrderServiceImpl extends ServiceImpl<OrderMapper, Order> implements
         try {
             rabbitMqHelper.sendDelayMessageWithConfirm(
                     MqConstants.DELAY_EXCHANGE_NAME,
-                    MqConstants.DELAY_ORDER_KEY,
+                    MqConstants.SECKILL_ORDER_TIMEOUT_KEY,
                     orderId,
-                    30 * 60 * 1000, // 30分钟超时
+                    seckillOrderTimeoutMs,
                     3);
         } catch (Exception e) {
             log.error("发送秒杀订单延迟消息失败", e);
@@ -507,7 +626,7 @@ public class OrderServiceImpl extends ServiceImpl<OrderMapper, Order> implements
     /**
      * 计算优惠券优惠金额（增加适用范围校验）
      */
-    private int calculateDiscount(Long couponId, Long userId, int totalFee, List<ItemDTO> items, Map<Long, Integer> itemNumMap) {
+    private int calculateDiscount(Long couponId, Long userId, int totalFee, Map<Long, Integer> productSubtotals) {
         // 查询user_coupon记录，确认用户已领取且未使用
         UserCoupon userCoupon = userCouponMapper.selectOne(
                 new LambdaQueryWrapper<UserCoupon>()
@@ -534,14 +653,14 @@ public class OrderServiceImpl extends ServiceImpl<OrderMapper, Order> implements
             // 部分商品适用：通过coupon_item关系表查询适用商品
             List<Long> scopeItemIds = couponService.getCouponItemIds(couponId);
             Set<Long> scopeItemIdSet = new HashSet<>(scopeItemIds);
-            boolean anyMatch = items.stream().anyMatch(item -> scopeItemIdSet.contains(item.getId()));
+            boolean anyMatch = productSubtotals.keySet().stream().anyMatch(scopeItemIdSet::contains);
             if (!anyMatch) {
                 throw new BadRequestException("优惠券不适用于当前商品");
             }
             // 只计算适用范围内商品的金额作为门槛
-            scopeTotal = items.stream()
-                    .filter(item -> scopeItemIdSet.contains(item.getId()))
-                    .mapToInt(item -> item.getPrice() * itemNumMap.getOrDefault(item.getId(), 1))
+            scopeTotal = productSubtotals.entrySet().stream()
+                    .filter(item -> scopeItemIdSet.contains(item.getKey()))
+                    .mapToInt(Map.Entry::getValue)
                     .sum();
             if (scopeTotal < coupon.getThresholdAmount()) {
                 throw new BadRequestException("适用商品未达到优惠券使用门槛");
@@ -569,13 +688,14 @@ public class OrderServiceImpl extends ServiceImpl<OrderMapper, Order> implements
             return coupon.getDiscountValue();
         } else if (coupon.getType() == 2) {
             // 折扣券：按折扣率计算，基于适用范围内商品金额
-            int discount = scopeTotal * (100 - coupon.getDiscountValue()) / 100;
+            int discount = Math.toIntExact((long) scopeTotal * (100 - coupon.getDiscountValue()) / 100);
             return discount;
         }
         return 0;
     }
 
     @Override
+    @Transactional(rollbackFor = Exception.class)
     public void markOrderPaySuccess(Long orderId) {
         Order order = getById(orderId);
         if (order == null) {
@@ -627,41 +747,12 @@ public class OrderServiceImpl extends ServiceImpl<OrderMapper, Order> implements
             return;
         }
 
+        if (order.usesSkuInventory() && salesFactLedger != null) salesFactLedger.recordPayment(orderId);
+
         // 支付成功后，更新优惠券状态为"已支付"
         if (order.getCouponId() != null) {
             markCouponPaid(order.getCouponId(), order.getUserId(), order.getId());
         }
-    }
-
-    private List<OrderDetail> buildDetails(Long orderId, List<ItemDTO> items, Map<Long, Integer> numMap,
-                                           List<OrderDetailDTO> detailDTOS) {
-        // 按 itemId 索引 skuId（同一 item 多 sku 的场景当前架构暂未支持，取第一条匹配）
-        Map<Long, Long> itemSkuMap = new java.util.HashMap<>();
-        if (detailDTOS != null) {
-            for (OrderDetailDTO d : detailDTOS) {
-                if (d.getItemId() != null && d.getSkuId() != null) {
-                    itemSkuMap.putIfAbsent(d.getItemId(), d.getSkuId());
-                }
-            }
-        }
-        List<OrderDetail> details = new ArrayList<>(items.size());
-        for (ItemDTO item : items) {
-            OrderDetail detail = new OrderDetail();
-            detail.setName(item.getName());
-            detail.setPrice(item.getPrice());
-            // 成本价快照：下单时从 item 表拷贝，保证历史利润统计准确
-            detail.setCostPrice(item.getCostPrice() != null ? item.getCostPrice() : 0);
-            detail.setNum(numMap.get(item.getId()));
-            detail.setItemId(item.getId());
-            // 透传 skuId（前端下单时传入，用于多 SKU 商品的具体规格记录）
-            detail.setSkuId(itemSkuMap.get(item.getId()));
-            detail.setImage(item.getImage());
-            // 商家ID快照：下单时从 item.creater 拷贝，商品物理删除后仍能按商家查询订单
-            detail.setMerchantId(item.getCreater());
-            detail.setOrderId(orderId);
-            details.add(detail);
-        }
-        return details;
     }
 
     /**
@@ -737,10 +828,16 @@ public class OrderServiceImpl extends ServiceImpl<OrderMapper, Order> implements
     }
 
     @Override
+    @Transactional(rollbackFor = Exception.class)
     public void cancelOrder(Long orderId) {
+        if (storePackages != null) storePackages.rejectPackageCancellation(orderId);
         Order order = getById(orderId);
         if (order == null) {
             return;
+        }
+        Long currentUserId = UserContext.getUser();
+        if (currentUserId != null && !currentUserId.equals(order.getUserId())) {
+            throw new BizIllegalException("无权取消其他用户订单");
         }
 
         // 优惠券购买订单取消
@@ -863,26 +960,14 @@ public class OrderServiceImpl extends ServiceImpl<OrderMapper, Order> implements
             log.debug("订单取消跳过，订单状态已变更: orderId={}", orderId);
             return;
         }
+        if (order.usesSkuInventory()) inventoryRecovery.enqueue(orderId, "UNPAID_CANCEL");
+        else legacyStockRelease.release(order, null, null);
         // AI 随心搭联动：回退搭配记录"已下单"状态（恢复下单前状态，失败不阻塞取消主流程）
         try {
             itemClient.revertOutfitOrder(orderId, order.getUserId());
             log.info("搭配记录已下单状态回退已回调: orderId={}", orderId);
         } catch (Exception e) {
             log.warn("回退搭配记录已下单状态失败（不影响取消）: orderId={}, err={}", orderId, e.getMessage());
-        }
-        // 恢复库存
-        List<OrderDetail> details = detailService.lambdaQuery()
-                .eq(OrderDetail::getOrderId, orderId)
-                .list();
-        List<OrderDetailDTO> detailDTOS = details.stream()
-                .map(d -> new OrderDetailDTO()
-                        .setItemId(d.getItemId())
-                        .setNum(d.getNum()))
-                .collect(Collectors.toList());
-        try {
-            itemClient.restoreStock(detailDTOS);
-        } catch (Exception e) {
-            log.error("恢复库存失败，订单id：{}，需人工补偿", orderId, e);
         }
 
         // 取消订单时，恢复优惠券状态（含秒杀券Redis库存回退）
@@ -903,7 +988,8 @@ public class OrderServiceImpl extends ServiceImpl<OrderMapper, Order> implements
         }
         Long merchantId = UserContext.getUser();
         if (merchantId == null) {
-            return; // 未登录交给上层处理
+            throw new BizIllegalException("需要商家身份");
+
         }
         Order order = getById(orderId);
         if (order == null) {
@@ -929,33 +1015,66 @@ public class OrderServiceImpl extends ServiceImpl<OrderMapper, Order> implements
         if (count == null || count == 0) {
             throw new BizIllegalException("无权操作他人订单");
         }
+        if (order.getOrderType()==null || order.getOrderType()==1) {
+            long total = detailService.lambdaQuery().eq(OrderDetail::getOrderId,orderId).count();
+            if (count != total) throw new BizIllegalException("跨商家订单需拆分处理，不能操作其他商家订单行");
+        }
+    }
+
+    private void checkMerchantRefundOwnership(Order order) {
+        Long merchantId = UserContext.getUser();
+        if (merchantId == null) {
+            throw new BizIllegalException("需要商家身份");
+        }
+        if (Integer.valueOf(2).equals(order.getOrderType())) {
+            checkMerchantOrderOwnership(order.getId());
+            return;
+        }
+        List<OrderDetail> details = detailService.lambdaQuery()
+                .select(OrderDetail::getMerchantId)
+                .eq(OrderDetail::getOrderId, order.getId()).list();
+        if (details.isEmpty() || details.stream().anyMatch(detail -> !merchantId.equals(detail.getMerchantId()))) {
+            throw new BizIllegalException("整单退款或退货只能由拥有全部订单明细的商家处理");
+        }
     }
 
     @Override
-    public PageDTO<MerchantOrderVO> queryMerchantOrderPage(int page, int size, Integer status, String beginTime, String endTime) {
-        // 按 order_detail.merchant_id 直接查询（商品物理删除后仍可查到订单）
+    public PageDTO<MerchantOrderVO> queryMerchantOrderPage(int page, int size, Integer status,
+                                                          String beginTime, String endTime, String orderId) {
         Long merchantId = UserContext.getUser();
-        List<OrderDetail> merchantDetails = detailService.lambdaQuery()
-                .eq(OrderDetail::getMerchantId, merchantId).list();
-        List<Long> merchantOrderIds = merchantDetails.stream()
-                .map(OrderDetail::getOrderId).distinct().collect(Collectors.toList());
-        if (merchantOrderIds.isEmpty()) {
-            return PageDTO.of(0L, 1, Collections.emptyList());
+        if (merchantId == null) {
+            return PageDTO.empty(0L, 0L);
         }
-
-        LambdaQueryWrapper<Order> wrapper = new LambdaQueryWrapper<>();
-        wrapper.in(Order::getId, merchantOrderIds);
-        if (status != null) {
-            wrapper.eq(Order::getStatus, status);
-        }
-        if (beginTime != null && !beginTime.isEmpty()) {
-            wrapper.ge(Order::getCreateTime, beginTime);
-        }
-        if (endTime != null && !endTime.isEmpty()) {
-            wrapper.le(Order::getCreateTime, endTime);
-        }
-        wrapper.orderByDesc(Order::getCreateTime);
+        LambdaQueryWrapper<Order> wrapper = new LambdaQueryWrapper<Order>()
+                .and(scope -> scope
+                        .apply("(order_type IS NULL OR order_type <> 2) AND EXISTS "
+                                + "(SELECT 1 FROM order_detail d WHERE d.order_id = `order`.id AND d.merchant_id = {0})", merchantId)
+                        .or()
+                        .apply("order_type = 2 AND EXISTS "
+                                + "(SELECT 1 FROM coupon c WHERE c.id = `order`.coupon_id AND c.creater = {0})", merchantId))
+                .eq(status != null, Order::getStatus, status)
+                .ge(beginTime != null && !beginTime.isEmpty(), Order::getCreateTime, beginTime)
+                .le(endTime != null && !endTime.isEmpty(), Order::getCreateTime, endTime)
+                .apply(orderId != null && !orderId.isBlank(), "LOCATE({0}, id) > 0", orderId)
+                .orderByDesc(Order::getCreateTime, Order::getId);
         Page<Order> orderPage = page(new Page<>(page, size), wrapper);
+        List<Long> itemOrderIds = orderPage.getRecords().stream()
+                .filter(order -> !Integer.valueOf(2).equals(order.getOrderType()))
+                .map(Order::getId).collect(Collectors.toList());
+        Map<Long, List<OrderDetail>> detailsByOrder = itemOrderIds.isEmpty() ? Collections.emptyMap() :
+                detailService.lambdaQuery()
+                        .eq(OrderDetail::getMerchantId, merchantId)
+                        .in(OrderDetail::getOrderId, itemOrderIds)
+                        .orderByAsc(OrderDetail::getId)
+                        .list().stream().collect(Collectors.groupingBy(OrderDetail::getOrderId));
+        List<Long> pendingShipIds = orderPage.getRecords().stream()
+                .filter(order -> Integer.valueOf(2).equals(order.getStatus()) && !Integer.valueOf(2).equals(order.getOrderType()))
+                .map(Order::getId).collect(Collectors.toList());
+        Set<Long> crossShopOrders = pendingShipIds.isEmpty() ? Collections.emptySet() :
+                detailService.lambdaQuery().select(OrderDetail::getOrderId)
+                        .in(OrderDetail::getOrderId, pendingShipIds)
+                        .and(scope -> scope.ne(OrderDetail::getMerchantId, merchantId).or().isNull(OrderDetail::getMerchantId))
+                        .list().stream().map(OrderDetail::getOrderId).collect(Collectors.toSet());
 
         DateTimeFormatter formatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
         List<MerchantOrderVO> list = orderPage.getRecords().stream().map(order -> {
@@ -967,44 +1086,55 @@ public class OrderServiceImpl extends ServiceImpl<OrderMapper, Order> implements
                     .setStatus(order.getStatus())
                     .setStatusText(getStatusText(order.getStatus()))
                     .setOrderType(order.getOrderType() != null ? order.getOrderType() : 1)
+                    .setCrossShopOrder(crossShopOrders.contains(order.getId()))
                     .setCreateTime(order.getCreateTime() != null ? order.getCreateTime().format(formatter) : null)
                     .setPayTime(order.getPayTime() != null ? order.getPayTime().format(formatter) : null)
                     .setConsignTime(order.getConsignTime() != null ? order.getConsignTime().format(formatter) : null);
-            // 优惠券购买订单特殊处理
-            if (order.getOrderType() != null && order.getOrderType() == 2) {
+            if (Integer.valueOf(2).equals(order.getOrderType())) {
                 vo.setItemName("优惠券购买订单");
                 vo.setItemCount(1);
-            } else if (order.getOrderType() != null && order.getOrderType() == 3) {
-                // 秒杀商品订单：显示真实商品名 + [秒杀] 前缀提示
-                List<OrderDetail> details = detailService.lambdaQuery()
-                        .eq(OrderDetail::getOrderId, order.getId()).list();
-                if (details != null && !details.isEmpty()) {
-                    vo.setItemName("[秒杀] " + details.get(0).getName());
+            } else {
+                List<OrderDetail> details = detailsByOrder.getOrDefault(order.getId(), Collections.emptyList());
+                boolean seckill = Integer.valueOf(3).equals(order.getOrderType());
+                if (!details.isEmpty()) {
+                    vo.setItemName((seckill ? "[秒杀] " : "") + details.get(0).getName());
                     vo.setItemCount(details.stream().mapToInt(OrderDetail::getNum).sum());
-                } else {
+                } else if (seckill) {
                     vo.setItemName("[秒杀] 秒杀商品订单");
                     vo.setItemCount(1);
                 }
-            } else {
-                List<OrderDetail> details = detailService.lambdaQuery()
-                        .eq(OrderDetail::getOrderId, order.getId()).list();
-                if (details != null && !details.isEmpty()) {
-                    vo.setItemName(details.get(0).getName());
-                    vo.setItemCount(details.stream().mapToInt(OrderDetail::getNum).sum());
-                }
             }
-            return vo;
+            return attachPackages(vo, true);
         }).collect(Collectors.toList());
         return PageDTO.of(orderPage.getTotal(), orderPage.getPages(), list);
     }
 
     @Override
     public MerchantOrderVO queryMerchantOrderDetail(Long orderId) {
-        // 商家订单所有权校验：只能查看包含自己商品的订单（或自己创建的优惠券订单）
-        checkMerchantOrderOwnership(orderId);
+        Long merchantId = UserContext.getUser();
+        if (merchantId == null) {
+            throw new ForbiddenException("缺少商家身份");
+        }
         Order order = getById(orderId);
         if (order == null) {
             return null;
+        }
+        boolean couponPurchase = Integer.valueOf(2).equals(order.getOrderType());
+        List<OrderDetail> details = Collections.emptyList();
+        if (couponPurchase) {
+            Coupon coupon = order.getCouponId() == null ? null : couponMapper.selectById(order.getCouponId());
+            if (coupon == null || !merchantId.equals(coupon.getCreater())) {
+                throw new ForbiddenException("无权查看该订单");
+            }
+        } else {
+            details = detailService.lambdaQuery()
+                    .eq(OrderDetail::getOrderId, orderId)
+                    .eq(OrderDetail::getMerchantId, merchantId)
+                    .orderByAsc(OrderDetail::getId)
+                    .list();
+            if (details.isEmpty()) {
+                throw new ForbiddenException("无权查看该订单");
+            }
         }
         DateTimeFormatter formatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
         MerchantOrderVO vo = new MerchantOrderVO()
@@ -1022,32 +1152,32 @@ public class OrderServiceImpl extends ServiceImpl<OrderMapper, Order> implements
                 .setEndTime(order.getEndTime() != null ? order.getEndTime().format(formatter) : null)
                 .setCloseTime(order.getCloseTime() != null ? order.getCloseTime().format(formatter) : null)
                 .setCommentTime(order.getCommentTime() != null ? order.getCommentTime().format(formatter) : null);
-        if (order.getOrderType() != null && order.getOrderType() == 2) {
+        if (couponPurchase) {
             vo.setItemName("优惠券购买订单");
             vo.setItemCount(1);
         } else {
-            List<OrderDetail> details = detailService.lambdaQuery()
-                    .eq(OrderDetail::getOrderId, orderId).list();
-            if (details != null && !details.isEmpty()) {
-                // 秒杀订单商品名加 [秒杀] 前缀，与列表页展示一致
-                String namePrefix = (order.getOrderType() != null && order.getOrderType() == 3) ? "[秒杀] " : "";
-                vo.setItemName(namePrefix + details.get(0).getName());
-                vo.setItemCount(details.stream().mapToInt(OrderDetail::getNum).sum());
-                List<MerchantOrderVO.OrderDetailVO> detailVOList = details.stream().map(d -> {
-                    MerchantOrderVO.OrderDetailVO dvo = new MerchantOrderVO.OrderDetailVO();
-                    dvo.setItemId(d.getItemId());
-                    dvo.setSkuId(d.getSkuId());
-                    dvo.setName(d.getName());
-                    dvo.setPrice(d.getPrice());
-                    dvo.setCostPrice(d.getCostPrice());
-                    dvo.setNum(d.getNum());
-                    dvo.setImage(d.getImage());
-                    return dvo;
-                }).collect(Collectors.toList());
-                vo.setOrderDetails(detailVOList);
-            }
+            String namePrefix = Integer.valueOf(3).equals(order.getOrderType()) ? "[秒杀] " : "";
+            vo.setItemName(namePrefix + details.get(0).getName());
+            vo.setItemCount(details.stream().mapToInt(OrderDetail::getNum).sum());
+            List<MerchantOrderVO.OrderDetailVO> detailVOList = details.stream().map(d -> {
+                MerchantOrderVO.OrderDetailVO dvo = new MerchantOrderVO.OrderDetailVO();
+                dvo.setItemId(d.getItemId());
+                dvo.setSkuId(d.getSkuId());
+                dvo.setName(d.getName());
+                dvo.setPrice(d.getPrice());
+                dvo.setCostPrice(d.getCostPrice());
+                dvo.setNum(d.getNum());
+                dvo.setImage(d.getImage());
+                return dvo;
+            }).collect(Collectors.toList());
+            vo.setOrderDetails(detailVOList);
         }
         // 填充物流信息（含运费，供商家后台统计/详情查看；前台用户接口不会走到这里）
+        if (order.usesSkuInventory() && order.getConsignTime() != null
+                && (order.getOrderType() == null || order.getOrderType() == 1)) {
+            // Receipt authorization is scoped to this merchant, even while other packages are open.
+            vo.setReturnReceiptLines(inventoryReturns.preview(orderId, merchantId));
+        }
         OrderLogistics logistics = orderLogisticsService.getById(orderId);
         if (logistics != null) {
             MerchantOrderVO.LogisticsVO lvo = new MerchantOrderVO.LogisticsVO();
@@ -1066,27 +1196,39 @@ public class OrderServiceImpl extends ServiceImpl<OrderMapper, Order> implements
             lvo.setShippingFee(logistics.getShippingFee());
             vo.setLogistics(lvo);
         }
-        return vo;
+        return attachPackages(vo, true);
     }
 
     /**
      * 发货（模拟：点击发货后商品立即变成到货状态）
      */
     @Override
+    @Transactional(rollbackFor = Exception.class)
     public void shipOrder(Long orderId, ShipOrderDTO shipDTO) {
-        // 商家订单所有权校验：只能发货包含自己商品的订单
-        checkMerchantOrderOwnership(orderId);
+        if (storePackages != null && storePackages.routeLegacy(orderId, true, "ship", shipDTO)) return;
+        Long merchantId = UserContext.getUser();
+        if (merchantId == null) {
+            throw new ForbiddenException("缺少商家身份");
+        }
         Order order = getById(orderId);
         if (order == null) {
             throw new BizIllegalException("订单不存在");
         }
-        // 优惠券购买订单无需发货
-        if (order.getOrderType() != null && order.getOrderType() == 2) {
-            throw new BizIllegalException("优惠券购买订单无需发货");
+        if (Integer.valueOf(2).equals(order.getOrderType())) {
+            checkMerchantOrderOwnership(orderId);
+            throw new CommonException("优惠券购买订单无需发货", 409);
         }
-        if (order.getStatus() != 2) {
-            throw new BizIllegalException("订单状态不允许发货");
+        List<OrderDetail> lines = detailService.lambdaQuery().select(OrderDetail::getMerchantId)
+                .eq(OrderDetail::getOrderId, orderId).list();
+        if (lines.stream().noneMatch(line -> merchantId.equals(line.getMerchantId()))) {
+            throw new ForbiddenException("无权发货该订单");
         }
+        if (lines.stream().anyMatch(line -> !merchantId.equals(line.getMerchantId()))) {
+            throw new CommonException("跨店订单暂不支持发货", 409);
+        }
+        boolean changed = lambdaUpdate().set(Order::getStatus, 3).set(Order::getConsignTime, LocalDateTime.now())
+                .eq(Order::getId, orderId).eq(Order::getStatus, 2).isNull(Order::getConsignTime).update();
+        if (!changed) throw new CommonException("订单状态不允许发货", 409);
         // 更新物流记录（物流公司/单号等），下单时已创建 order_logistics
         OrderLogistics logistics = orderLogisticsService.getById(orderId);
         if (logistics != null && shipDTO != null) {
@@ -1112,10 +1254,6 @@ public class OrderServiceImpl extends ServiceImpl<OrderMapper, Order> implements
                 orderLogisticsService.updateById(logistics);
             }
         }
-        // 模拟发货：直接从"已付款未发货"变为"已到货待确认"
-        order.setStatus(3); // 已发货（模拟场景下相当于到货）
-        order.setConsignTime(LocalDateTime.now());
-        updateById(order);
         log.info("订单发货成功（模拟到货）: orderId={}, 物流单号={}", orderId,
                 logistics != null ? logistics.getLogisticsNumber() : null);
     }
@@ -1124,22 +1262,25 @@ public class OrderServiceImpl extends ServiceImpl<OrderMapper, Order> implements
      * 退款（商家后台操作，商品订单和优惠券订单通用）
      */
     @Override
+    @Transactional(rollbackFor = Exception.class)
     public void refundOrder(Long orderId) {
-        // 商家订单所有权校验：只能退款包含自己商品的订单（或自己创建的优惠券订单）
-        checkMerchantOrderOwnership(orderId);
+        if (storePackages != null && storePackages.routeLegacy(orderId, true, "refund", null)) return;
         Order order = getById(orderId);
         if (order == null) {
             throw new BizIllegalException("订单不存在");
         }
+        checkMerchantRefundOwnership(order);
 
-        // 优惠券购买订单退款：自动退，删除user_coupon
-        if (order.getOrderType() != null && order.getOrderType() == 2) {
-            if (order.getStatus() != 4) {
-                throw new BizIllegalException("优惠券订单状态不允许退款");
-            }
-            order.setStatus(5);
-            order.setCloseTime(LocalDateTime.now());
-            updateById(order);
+        boolean couponPurchase = Integer.valueOf(2).equals(order.getOrderType());
+        if (couponPurchase ? order.getStatus() != 4
+                : order.getStatus() != 2 && order.getStatus() != 3 && order.getStatus() != 4) {
+            throw new BizIllegalException("订单状态不允许退款");
+        }
+        closeOrderForRefund(order, false);
+        refundBalance(order);
+
+        // 优惠券购买订单退款：删除领取记录
+        if (couponPurchase) {
             // 自动退款：删除user_coupon
             couponService.refundCouponOrder(orderId, order.getUserId(), order.getCouponId());
             log.info("优惠券购买订单退款成功: orderId={}", orderId);
@@ -1148,12 +1289,6 @@ public class OrderServiceImpl extends ServiceImpl<OrderMapper, Order> implements
 
         // 秒杀商品订单退款：回退Redis库存
         if (order.getOrderType() != null && order.getOrderType() == 3) {
-            if (order.getStatus() != 2 && order.getStatus() != 3 && order.getStatus() != 4) {
-                throw new BizIllegalException("订单状态不允许退款");
-            }
-            order.setStatus(5);
-            order.setCloseTime(LocalDateTime.now());
-            updateById(order);
             // 回退秒杀商品Redis库存
             List<OrderDetail> seckillDetails = detailService.lambdaQuery()
                     .eq(OrderDetail::getOrderId, orderId).list();
@@ -1190,24 +1325,15 @@ public class OrderServiceImpl extends ServiceImpl<OrderMapper, Order> implements
         }
 
         // 商品订单退款
-        if (order.getStatus() != 2 && order.getStatus() != 3 && order.getStatus() != 4) {
-            throw new BizIllegalException("订单状态不允许退款");
+        if (order.usesSkuInventory()) {
+            boolean unshipped = order.getStatus() == 2 && order.getConsignTime() == null;
+            if (unshipped) inventoryRecovery.enqueue(orderId, "UNSHIPPED_REFUND");
+            else inventoryReturns.authorize(orderId,UserContext.getUser());
+            // Shipped goods remain deducted until a verified physical return receipt exists.
+            if (order.getCouponId() != null) revertCouponToUnused(order.getCouponId(), order.getUserId(), orderId);
+            return;
         }
-        order.setStatus(5);
-        order.setCloseTime(LocalDateTime.now());
-        updateById(order);
-        List<OrderDetail> details = detailService.lambdaQuery()
-                .eq(OrderDetail::getOrderId, orderId).list();
-        List<OrderDetailDTO> detailDTOS = details.stream()
-                .map(d -> new OrderDetailDTO()
-                        .setItemId(d.getItemId())
-                        .setNum(d.getNum()))
-                .collect(Collectors.toList());
-        try {
-            itemClient.restoreStock(detailDTOS);
-        } catch (Exception e) {
-            log.error("退款恢复库存失败，订单id：{}", orderId, e);
-        }
+        legacyStockRelease.release(order, null, null);
         // 退款时恢复优惠券状态（含秒杀券Redis库存回退）
         if (order.getCouponId() != null) {
             revertCouponToUnused(order.getCouponId(), order.getUserId(), order.getId());
@@ -1217,28 +1343,33 @@ public class OrderServiceImpl extends ServiceImpl<OrderMapper, Order> implements
 
     @Override
     public OrderStatsDTO getMerchantOrderStats() {
-        // 按 order_detail.merchant_id 直接查询（商品物理删除后仍可查到订单）
         Long merchantId = UserContext.getUser();
-        List<OrderDetail> merchantDetails = detailService.lambdaQuery()
-                .eq(OrderDetail::getMerchantId, merchantId).list();
-        List<Long> merchantOrderIds = merchantDetails.stream()
-                .map(OrderDetail::getOrderId).distinct().collect(Collectors.toList());
+        List<Long> merchantOrderIds = findMerchantOrderIds(merchantId);
         if (merchantOrderIds.isEmpty()) {
             OrderStatsDTO empty = new OrderStatsDTO();
             empty.setTodayNew(0L); empty.setPendingShip(0L); empty.setShipped(0L);
             empty.setRefunding(0L); empty.setTodaySales(0L);
+            empty.setStatusDistribution(Collections.emptyMap());
             return empty;
         }
 
-        LocalDateTime todayStart = LocalDateTime.of(LocalDate.now(), LocalTime.MIN);
-        LocalDateTime todayEnd = LocalDateTime.of(LocalDate.now(), LocalTime.MAX);
+        LocalDate today = LocalDate.now();
+        List<Order> todayOrders = lambdaQuery()
+                .select(Order::getId, Order::getStatus, Order::getCreateTime, Order::getTotalFee, Order::getDiscountAmount)
+                .in(Order::getId, merchantOrderIds)
+                .ge(Order::getCreateTime, merchantDayBoundaryUtc(today))
+                .lt(Order::getCreateTime, merchantDayBoundaryUtc(today.plusDays(1)))
+                .list();
+        Map<Integer, Long> distribution = new TreeMap<>();
+        for (Order order : todayOrders) {
+            Integer status = order.getStatus();
+            int key = status != null && status >= 1 && status <= 8 ? status : 0;
+            distribution.merge(key, 1L, Long::sum);
+        }
 
         OrderStatsDTO stats = new OrderStatsDTO();
-        stats.setTodayNew(Long.valueOf(lambdaQuery()
-                .in(Order::getId, merchantOrderIds)
-                .ge(Order::getCreateTime, todayStart)
-                .le(Order::getCreateTime, todayEnd)
-                .count()));
+        stats.setTodayNew((long) todayOrders.size());
+        stats.setStatusDistribution(distribution);
         stats.setPendingShip(Long.valueOf(lambdaQuery()
                 .in(Order::getId, merchantOrderIds)
                 .eq(Order::getStatus, 2).eq(Order::getOrderType, 1).count()));
@@ -1248,52 +1379,33 @@ public class OrderServiceImpl extends ServiceImpl<OrderMapper, Order> implements
         stats.setRefunding(Long.valueOf(lambdaQuery()
                 .in(Order::getId, merchantOrderIds)
                 .eq(Order::getStatus, 7).count()));
-        List<Order> todayOrders = lambdaQuery()
-                .in(Order::getId, merchantOrderIds)
-                .ge(Order::getCreateTime, todayStart)
-                .le(Order::getCreateTime, todayEnd)
-                .ne(Order::getStatus, 5)
-                .list();
-        stats.setTodaySales(todayOrders.stream()
-                .mapToLong(o -> o.getTotalFee() != null ? o.getTotalFee() : 0).sum());
+        stats.setTodaySales(merchantSalesByDay(merchantId, todayOrders).getOrDefault(today, 0L));
         return stats;
     }
 
     @Override
     public List<SalesTrendDTO> getSalesTrend(Integer days) {
-        // 按 order_detail.merchant_id 直接查询（商品物理删除后仍可查到订单）
         Long merchantId = UserContext.getUser();
-        List<OrderDetail> merchantDetails = detailService.lambdaQuery()
-                .eq(OrderDetail::getMerchantId, merchantId).list();
-        List<Long> merchantOrderIds = merchantDetails.stream()
-                .map(OrderDetail::getOrderId).distinct().collect(Collectors.toList());
-        if (merchantOrderIds.isEmpty()) {
-            return Collections.emptyList();
-        }
+        List<Long> merchantOrderIds = findMerchantOrderIds(merchantId);
+        if (merchantOrderIds.isEmpty() || days == null || days <= 0) return Collections.emptyList();
 
+        LocalDate today = LocalDate.now();
+        LocalDate firstDay = today.minusDays(days - 1L);
+        List<Order> orders = lambdaQuery()
+                .in(Order::getId, merchantOrderIds)
+                .ge(Order::getCreateTime, merchantDayBoundaryUtc(firstDay))
+                .lt(Order::getCreateTime, merchantDayBoundaryUtc(today.plusDays(1)))
+                .ne(Order::getStatus, 5)
+                .list();
+        Map<LocalDate, Long> orderCounts = orders.stream()
+                .collect(Collectors.groupingBy(this::merchantOrderDay, Collectors.counting()));
+        Map<LocalDate, Long> sales = merchantSalesByDay(merchantId, orders);
         List<SalesTrendDTO> result = new ArrayList<>();
-        DateTimeFormatter formatter = DateTimeFormatter.ofPattern("yyyy-MM-dd");
-        for (int i = days - 1; i >= 0; i--) {
-            LocalDate date = LocalDate.now().minusDays(i);
-            LocalDateTime dayStart = LocalDateTime.of(date, LocalTime.MIN);
-            LocalDateTime dayEnd = LocalDateTime.of(date, LocalTime.MAX);
-
+        for (LocalDate date = firstDay; !date.isAfter(today); date = date.plusDays(1)) {
             SalesTrendDTO dto = new SalesTrendDTO();
-            dto.setDate(date.format(formatter));
-            dto.setOrders(Long.valueOf(lambdaQuery()
-                    .in(Order::getId, merchantOrderIds)
-                    .ge(Order::getCreateTime, dayStart)
-                    .le(Order::getCreateTime, dayEnd)
-                    .ne(Order::getStatus, 5)
-                    .count()));
-            List<Order> dayOrders = lambdaQuery()
-                    .in(Order::getId, merchantOrderIds)
-                    .ge(Order::getCreateTime, dayStart)
-                    .le(Order::getCreateTime, dayEnd)
-                    .ne(Order::getStatus, 5)
-                    .list();
-            dto.setSales(dayOrders.stream()
-                    .mapToLong(o -> o.getTotalFee() != null ? o.getTotalFee() : 0).sum());
+            dto.setDate(date.toString());
+            dto.setOrders(orderCounts.getOrDefault(date, 0L));
+            dto.setSales(sales.getOrDefault(date, 0L));
             result.add(dto);
         }
         return result;
@@ -1301,13 +1413,18 @@ public class OrderServiceImpl extends ServiceImpl<OrderMapper, Order> implements
 
     @Override
     public List<TopItemDTO> getTopItems(Integer limit) {
-        // 按 order_detail.merchant_id 直接查询（商品物理删除后仍可查到订单）
         Long merchantId = UserContext.getUser();
+        List<Long> merchantOrderIds = findMerchantOrderIds(merchantId);
+        if (merchantOrderIds.isEmpty() || limit == null || limit <= 0) return Collections.emptyList();
+        List<Long> paidOrderIds = lambdaQuery().select(Order::getId, Order::getStatus)
+                .in(Order::getId, merchantOrderIds).list().stream()
+                .filter(order -> countsAsMerchantSale(order.getStatus()))
+                .map(Order::getId).collect(Collectors.toList());
+        if (paidOrderIds.isEmpty()) return Collections.emptyList();
+        // Retain historical product snapshots after catalog deletion.
         List<OrderDetail> all = detailService.lambdaQuery()
-                .eq(OrderDetail::getMerchantId, merchantId).list();
-        if (all.isEmpty()) {
-            return Collections.emptyList();
-        }
+                .eq(OrderDetail::getMerchantId, merchantId)
+                .in(OrderDetail::getOrderId, paidOrderIds).list();
         Map<Long, TopItemDTO> map = new HashMap<>();
         for (OrderDetail od : all) {
             TopItemDTO dto = map.computeIfAbsent(od.getItemId(), k -> {
@@ -1328,155 +1445,144 @@ public class OrderServiceImpl extends ServiceImpl<OrderMapper, Order> implements
                 .collect(Collectors.toList());
     }
 
-    /**
-     * 商家后台-利润统计（按时间范围）
-     * <p>仅统计已完成订单（状态 4=交易成功 / 6=已评价），不含已关闭（5）
-     * <p>销售额 = order.totalFee 之和（优惠后金额，不含运费）
-     * <p>商品成本 = order_detail.cost_price * num 之和
-     * <p>运费成本 = order_logistics.shipping_fee 之和
-     * <p>优惠折扣 = order.discount_amount 之和
-     * <p>毛利润 = 销售额 - 商品成本
-     * <p>净利润 = 销售额 - 商品成本 - 运费
-     */
     @Override
     public ProfitStatsDTO getProfitStats(Integer days) {
-        // 1. 构建时间范围
-        LocalDateTime startTime = null;
-        if (days != null && days > 0) {
-            startTime = LocalDateTime.of(LocalDate.now().minusDays(days - 1L), LocalTime.MIN);
+        LocalDateTime startTime = days != null && days > 0
+                ? LocalDate.now().minusDays(days - 1L).atStartOfDay() : null;
+        List<MerchantOrderProfit> profits = findMerchantProfitOrders(startTime);
+        long sales = 0;
+        long cost = 0;
+        long shipping = 0;
+        long discount = 0;
+        for (MerchantOrderProfit profit : profits) {
+            sales += profit.getSales();
+            cost += profit.getCost();
+            shipping += profit.getShipping();
+            discount += profit.getDiscount();
         }
-        // 2. 按 order_detail.merchant_id 直接查询（商品物理删除后仍可查到订单）
-        Long merchantId = UserContext.getUser();
-        List<OrderDetail> merchantDetails = detailService.lambdaQuery()
-                .eq(OrderDetail::getMerchantId, merchantId).list();
-        List<Long> merchantOrderIds = merchantDetails.stream()
-                .map(OrderDetail::getOrderId).distinct().collect(Collectors.toList());
-        if (merchantOrderIds.isEmpty()) {
-            ProfitStatsDTO empty = new ProfitStatsDTO();
-            empty.setOrderCount(0); empty.setTotalSales(0L); empty.setTotalCost(0L);
-            empty.setTotalShippingFee(0L); empty.setTotalDiscount(0L);
-            empty.setGrossProfit(0L); empty.setNetProfit(0L); empty.setProfitMargin(0.0);
-            return empty;
-        }
-        // 3. 查询已完成订单（状态 4/6），排除优惠券购买订单（orderType=2）
-        List<Order> orders = lambdaQuery()
-                .in(Order::getId, merchantOrderIds)
-                .in(Order::getStatus, 4, 6)
-                .ne(Order::getOrderType, 2)
-                .ge(startTime != null, Order::getCreateTime, startTime)
-                .list();
-        if (orders.isEmpty()) {
-            ProfitStatsDTO empty = new ProfitStatsDTO();
-            empty.setOrderCount(0); empty.setTotalSales(0L); empty.setTotalCost(0L);
-            empty.setTotalShippingFee(0L); empty.setTotalDiscount(0L);
-            empty.setGrossProfit(0L); empty.setNetProfit(0L); empty.setProfitMargin(0.0);
-            return empty;
-        }
-        // 4. 汇总销售额和优惠折扣
-        long totalSales = orders.stream()
-                .mapToLong(o -> o.getTotalFee() != null ? o.getTotalFee() : 0).sum();
-        long totalDiscount = orders.stream()
-                .mapToLong(o -> o.getDiscountAmount() != null ? o.getDiscountAmount() : 0).sum();
-        // 5. 查询订单详情（只统计当前商家的商品，按 merchant_id 快照过滤），汇总商品成本（cost_price * num）
-        List<Long> orderIds = orders.stream().map(Order::getId).collect(Collectors.toList());
-        List<OrderDetail> details = detailService.lambdaQuery()
-                .in(OrderDetail::getOrderId, orderIds)
-                .eq(OrderDetail::getMerchantId, merchantId).list();
-        long totalCost = details.stream()
-                .mapToLong(d -> (d.getCostPrice() != null ? d.getCostPrice() : 0) * (d.getNum() != null ? d.getNum() : 0))
-                .sum();
-        // 6. 查询物流记录，汇总运费
-        List<OrderLogistics> logistics = orderLogisticsService.lambdaQuery()
-                .in(OrderLogistics::getOrderId, orderIds).list();
-        long totalShippingFee = logistics.stream()
-                .mapToLong(l -> l.getShippingFee() != null ? l.getShippingFee() : 0).sum();
-        // 7. 计算利润
-        long grossProfit = totalSales - totalCost;
-        long netProfit = totalSales - totalCost - totalShippingFee;
-        double profitMargin = totalSales > 0 ? (double) netProfit * 100.0 / totalSales : 0.0;
-        // 8. 封装结果
+        long grossProfit = sales - cost;
+        long netProfit = grossProfit - shipping;
+        double profitMargin = sales > 0 ? (double) netProfit * 100.0 / sales : 0.0;
         ProfitStatsDTO stats = new ProfitStatsDTO();
-        stats.setOrderCount(orders.size());
-        stats.setTotalSales(totalSales);
-        stats.setTotalCost(totalCost);
-        stats.setTotalShippingFee(totalShippingFee);
-        stats.setTotalDiscount(totalDiscount);
+        stats.setOrderCount(profits.size());
+        stats.setTotalSales(sales);
+        stats.setTotalCost(cost);
+        stats.setTotalShippingFee(shipping);
+        stats.setTotalDiscount(discount);
         stats.setGrossProfit(grossProfit);
         stats.setNetProfit(netProfit);
         stats.setProfitMargin(Math.round(profitMargin * 100.0) / 100.0);
         return stats;
     }
 
-    /**
-     * 商家后台-利润趋势（按天）
-     * <p>仅统计已完成订单（状态 4/6），按订单创建时间归到每一天
-     */
     @Override
     public List<ProfitTrendDTO> getProfitTrend(Integer days) {
-        if (days == null || days <= 0) {
-            days = 7;
-        }
-        DateTimeFormatter formatter = DateTimeFormatter.ofPattern("yyyy-MM-dd");
-        // 1. 按 order_detail.merchant_id 直接查询（商品物理删除后仍可查到订单）
-        Long merchantId = UserContext.getUser();
-        List<OrderDetail> merchantDetails = detailService.lambdaQuery()
-                .eq(OrderDetail::getMerchantId, merchantId).list();
-        List<Long> merchantOrderIds = merchantDetails.stream()
-                .map(OrderDetail::getOrderId).distinct().collect(Collectors.toList());
-        if (merchantOrderIds.isEmpty()) {
-            return Collections.emptyList();
-        }
-        // 2. 查询近 N 天已完成订单（状态 4/6，排除优惠券购买订单），仅含商家订单
-        LocalDateTime startTime = LocalDateTime.of(LocalDate.now().minusDays(days - 1L), LocalTime.MIN);
-        List<Order> orders = lambdaQuery()
-                .in(Order::getId, merchantOrderIds)
-                .in(Order::getStatus, 4, 6)
-                .ne(Order::getOrderType, 2)
-                .ge(Order::getCreateTime, startTime)
-                .list();
-        List<Long> orderIds = orders.stream().map(Order::getId).collect(Collectors.toList());
-        // 3. 一次性查询订单详情（仅统计当前商家商品，按 merchant_id 快照过滤）和物流记录
-        Map<Long, List<OrderDetail>> detailMap = orderIds.isEmpty()
-                ? Collections.emptyMap()
-                : detailService.lambdaQuery()
-                    .in(OrderDetail::getOrderId, orderIds)
-                    .eq(OrderDetail::getMerchantId, merchantId).list().stream()
-                    .collect(Collectors.groupingBy(OrderDetail::getOrderId));
-        Map<Long, OrderLogistics> logisticsMap = orderIds.isEmpty()
-                ? Collections.emptyMap()
-                : orderLogisticsService.lambdaQuery().in(OrderLogistics::getOrderId, orderIds).list().stream()
-                    .collect(Collectors.toMap(OrderLogistics::getOrderId, l -> l, (a, b) -> a));
-        // 4. 按天聚合
-        Map<String, ProfitTrendDTO> dayMap = new LinkedHashMap<>();
-        for (int i = days - 1; i >= 0; i--) {
-            LocalDate date = LocalDate.now().minusDays(i);
+        int range = days == null || days <= 0 ? 7 : days;
+        LocalDate today = LocalDate.now();
+        LocalDate firstDay = today.minusDays(range - 1L);
+        List<MerchantOrderProfit> profits = findMerchantProfitOrders(firstDay.atStartOfDay());
+        Map<LocalDate, ProfitTrendDTO> dayMap = new LinkedHashMap<>();
+        for (LocalDate date = firstDay; !date.isAfter(today); date = date.plusDays(1)) {
             ProfitTrendDTO dto = new ProfitTrendDTO();
-            dto.setDate(date.format(formatter));
+            dto.setDate(date.toString());
             dto.setSales(0L);
             dto.setCost(0L);
             dto.setShippingFee(0L);
             dto.setNetProfit(0L);
-            dayMap.put(dto.getDate(), dto);
+            dayMap.put(date, dto);
         }
-        for (Order order : orders) {
-            if (order.getCreateTime() == null) continue;
-            String key = order.getCreateTime().toLocalDate().format(formatter);
-            ProfitTrendDTO dto = dayMap.get(key);
+        for (MerchantOrderProfit profit : profits) {
+            if (profit.getCreatedAt() == null) continue;
+            ProfitTrendDTO dto = dayMap.get(profit.getCreatedAt().toLocalDate());
             if (dto == null) continue;
-            long sales = order.getTotalFee() != null ? order.getTotalFee() : 0;
-            long cost = 0L;
-            List<OrderDetail> ds = detailMap.getOrDefault(order.getId(), Collections.emptyList());
-            for (OrderDetail d : ds) {
-                cost += (long) (d.getCostPrice() != null ? d.getCostPrice() : 0) * (d.getNum() != null ? d.getNum() : 0);
-            }
-            OrderLogistics lg = logisticsMap.get(order.getId());
-            long shipping = lg != null && lg.getShippingFee() != null ? lg.getShippingFee() : 0L;
-            dto.setSales(dto.getSales() + sales);
-            dto.setCost(dto.getCost() + cost);
-            dto.setShippingFee(dto.getShippingFee() + shipping);
-            dto.setNetProfit(dto.getNetProfit() + (sales - cost - shipping));
+            dto.setSales(dto.getSales() + profit.getSales());
+            dto.setCost(dto.getCost() + profit.getCost());
+            dto.setShippingFee(dto.getShippingFee() + profit.getShipping());
+            dto.setNetProfit(dto.getNetProfit() + profit.getSales() - profit.getCost() - profit.getShipping());
         }
         return new ArrayList<>(dayMap.values());
+    }
+
+    private List<MerchantOrderProfit> findMerchantProfitOrders(LocalDateTime startTime) {
+        Long merchantId = UserContext.getUser();
+        List<Long> merchantOrderIds = findMerchantOrderIds(merchantId);
+        if (merchantOrderIds.isEmpty()) return Collections.emptyList();
+
+        List<Order> orders = lambdaQuery()
+                .in(Order::getId, merchantOrderIds)
+                .in(Order::getStatus, 4, 6)
+                .and(scope -> scope.ne(Order::getOrderType, 2).or().isNull(Order::getOrderType))
+                .ge(startTime != null, Order::getCreateTime, startTime)
+                .list();
+        if (orders.isEmpty()) return Collections.emptyList();
+
+        List<Long> orderIds = orders.stream().map(Order::getId).collect(Collectors.toList());
+        Map<Long, List<OrderDetail>> details = groupOrderDetails(orderIds);
+        Map<Long, Long> shipping = orderLogisticsService.lambdaQuery()
+                .select(OrderLogistics::getOrderId, OrderLogistics::getShippingFee)
+                .in(OrderLogistics::getOrderId, orderIds).list().stream()
+                .collect(Collectors.groupingBy(OrderLogistics::getOrderId,
+                        Collectors.summingLong(row -> row.getShippingFee() == null ? 0L : row.getShippingFee())));
+        return orders.stream()
+                .map(order -> MerchantOrderProfit.allocate(order, details.getOrDefault(order.getId(), Collections.emptyList()),
+                        shipping.getOrDefault(order.getId(), 0L), merchantId))
+                .filter(Objects::nonNull)
+                .collect(Collectors.toList());
+    }
+
+    private List<Long> findMerchantOrderIds(Long merchantId) {
+        if (merchantId == null) return Collections.emptyList();
+        // Attribute historical purchases using their order snapshots, including deleted items.
+        return detailService.lambdaQuery().select(OrderDetail::getOrderId)
+                .eq(OrderDetail::getMerchantId, merchantId).list().stream()
+                .map(OrderDetail::getOrderId).distinct().collect(Collectors.toList());
+    }
+
+    private Map<Long, List<OrderDetail>> groupOrderDetails(List<Long> orderIds) {
+        if (orderIds.isEmpty()) return Collections.emptyMap();
+        return detailService.lambdaQuery()
+                .select(OrderDetail::getOrderId, OrderDetail::getMerchantId, OrderDetail::getPrice,
+                        OrderDetail::getNum, OrderDetail::getCostPrice)
+                .in(OrderDetail::getOrderId, orderIds).list().stream()
+                .collect(Collectors.groupingBy(OrderDetail::getOrderId));
+    }
+
+    private Map<LocalDate, Long> merchantSalesByDay(long merchantId, List<Order> orders) {
+        List<Order> paidOrders = orders.stream().filter(order -> countsAsMerchantSale(order.getStatus()))
+                .collect(Collectors.toList());
+        Map<Long, List<OrderDetail>> details = groupOrderDetails(
+                paidOrders.stream().map(Order::getId).collect(Collectors.toList()));
+        Map<LocalDate, Long> sales = new HashMap<>();
+        for (Order order : paidOrders) {
+            MerchantOrderProfit profit = MerchantOrderProfit.allocate(order,
+                    details.getOrDefault(order.getId(), Collections.emptyList()), 0, merchantId);
+            if (profit != null) sales.merge(merchantOrderDay(order), profit.getSales(), Long::sum);
+        }
+        return sales;
+    }
+
+    private LocalDateTime merchantDayBoundaryUtc(LocalDate day) {
+        // Order timestamps are stored in UTC. Define the reporting day in the store's service timezone.
+        return day.atStartOfDay(ZoneId.systemDefault()).withZoneSameInstant(ZoneOffset.UTC).toLocalDateTime();
+    }
+
+    private LocalDate merchantOrderDay(Order order) {
+        return order.getCreateTime().atOffset(ZoneOffset.UTC).atZoneSameInstant(ZoneId.systemDefault()).toLocalDate();
+    }
+
+    private boolean countsAsMerchantSale(Integer status) {
+        if (status == null) return false;
+        switch (status) {
+            case 2: // Paid, pending shipment
+            case 3: // Shipped
+            case 4: // Completed
+            case 6: // Reviewed
+            case 7: // Return requested
+            case 8: // Return rejected
+                return true;
+            default:
+                return false;
+        }
     }
 
     private String getStatusText(Integer status) {
@@ -1553,6 +1659,13 @@ public class OrderServiceImpl extends ServiceImpl<OrderMapper, Order> implements
         }
     }
 
+    @Override
+    public void releaseOrderCouponAfterFullRefund(Order order) {
+        if (order.getCouponId() != null) {
+            revertCouponToUnused(order.getCouponId(), order.getUserId(), order.getId());
+        }
+    }
+
     /**
      * 回退秒杀券Redis库存
      * 注意：秒杀券在这里只回退Redis的userCount和orderSet，不回退stockKey
@@ -1587,19 +1700,67 @@ public class OrderServiceImpl extends ServiceImpl<OrderMapper, Order> implements
         log.info("回退秒杀券Redis库存: couponId={}, userId={}", couponId, userId);
     }
 
+    /** Shared policy for automatic expiry; terminal writes still use the existing transaction proxy. */
+    @Override
+    public void reconcileTimeoutOrder(Long orderId) {
+        reconcileUnpaidOrder(getById(orderId));
+    }
+
+    @Override
+    public boolean reconcileDelayedOrder(Long orderId) {
+        Order order = getById(orderId);
+        if (order == null || !Integer.valueOf(1).equals(order.getStatus())) return true;
+        if (order.getCreateTime() == null ||
+                order.getCreateTime().isAfter(LocalDateTime.now(ZoneOffset.UTC).minusMinutes(30))) return false;
+        return reconcileUnpaidOrder(order);
+    }
+
+    @Override
+    public boolean reconcileSeckillTimeout(Long orderId) {
+        Order order = getById(orderId);
+        if (order == null || (!Integer.valueOf(2).equals(order.getOrderType())
+                && !Integer.valueOf(3).equals(order.getOrderType()))) {
+            return true;
+        }
+        return reconcileUnpaidOrder(order);
+    }
+
+    private boolean reconcileUnpaidOrder(Order order) {
+        if (order == null || !Integer.valueOf(1).equals(order.getStatus())) return true;
+        Long orderId = order.getId();
+        Integer paymentStatus;
+        try {
+            paymentStatus = payClient.closeForOrderTimeout(orderId, order.getUserId(), order.getTotalFee());
+        } catch (RuntimeException closeFailure) {
+            log.warn("自动关单暂缓，无法确认支付已关闭: orderId={}", orderId, closeFailure);
+            return false;
+        }
+        if (Integer.valueOf(3).equals(paymentStatus)) {
+            transactionalOrders.getObject().markOrderPaySuccess(orderId);
+        } else if (Integer.valueOf(2).equals(paymentStatus)) {
+            transactionalOrders.getObject().cancelOrder(orderId);
+        } else {
+            log.warn("自动关单暂缓，支付尚未关闭或结果未知: orderId={}, payStatus={}", orderId, paymentStatus);
+            return false;
+        }
+        return true;
+    }
+
     /**
-     * 自动关闭超时未支付的订单（创建时间超过30分钟且状态仍为待付款）
+     * 自动核对超时未支付的订单（创建时间超过30分钟且状态仍为待付款）
      */
     private void closeTimeoutOrders(Long userId) {
-        LocalDateTime timeout = LocalDateTime.now().minusMinutes(30);
+        // Order.create_time is generated by MySQL CURRENT_TIMESTAMP in UTC. Compare in that
+        // same wall-clock basis; JVM timezone is Asia/Shanghai in workstation containers.
+        LocalDateTime timeout = LocalDateTime.now(ZoneOffset.UTC).minusMinutes(30);
         List<Order> timeoutOrders = lambdaQuery()
                 .eq(Order::getUserId, userId)
                 .eq(Order::getStatus, 1)
                 .lt(Order::getCreateTime, timeout)
                 .list();
         for (Order order : timeoutOrders) {
-            cancelOrder(order.getId());
-            log.info("自动关闭超时订单: orderId={}", order.getId());
+            transactionalOrders.getObject().reconcileTimeoutOrder(order.getId());
+            log.info("已核对超时订单支付状态: orderId={}", order.getId());
         }
     }
 
@@ -1609,6 +1770,7 @@ public class OrderServiceImpl extends ServiceImpl<OrderMapper, Order> implements
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void applyRefund(Long orderId) {
+        if (storePackages != null && storePackages.routeLegacy(orderId, false, "refund", null)) return;
         Long userId = UserContext.getUser();
         Order order = getById(orderId);
         if (order == null) {
@@ -1620,14 +1782,13 @@ public class OrderServiceImpl extends ServiceImpl<OrderMapper, Order> implements
         if (order.getStatus() != 2) {
             throw new BizIllegalException("只有待发货订单可以申请退款");
         }
-        // 待发货退款直接成功
-        order.setStatus(5);
-        order.setCloseTime(LocalDateTime.now());
-        updateById(order);
+        closeOrderForRefund(order, true);
         // 退回余额
         refundBalance(order);
+        // Refund is idempotent by order key; do it before remote inventory restoration.
+        if (order.usesSkuInventory() && (order.getOrderType() == null || order.getOrderType() == 1)) restoreStock(order);
         // 恢复库存
-        restoreStock(order);
+        if (!order.usesSkuInventory() || (order.getOrderType() != null && order.getOrderType() != 1)) restoreStock(order);
         // 恢复优惠券
         if (order.getCouponId() != null) {
             revertCouponToUnused(order.getCouponId(), order.getUserId(), order.getId());
@@ -1640,6 +1801,7 @@ public class OrderServiceImpl extends ServiceImpl<OrderMapper, Order> implements
      */
     @Override
     public void applyReturn(Long orderId) {
+        if (storePackages != null && storePackages.routeLegacy(orderId, false, "return", null)) return;
         Long userId = UserContext.getUser();
         Order order = getById(orderId);
         if (order == null) {
@@ -1649,10 +1811,9 @@ public class OrderServiceImpl extends ServiceImpl<OrderMapper, Order> implements
             throw new BizIllegalException("无权操作此订单");
         }
         if (order.getStatus() != 3 && order.getStatus() != 8) {
-            throw new BizIllegalException("只有已到货或退货被拒绝的订单可以申请退货");
+            throw new CommonException("只有已到货或退货被拒绝的订单可以申请退货", 409);
         }
-        order.setStatus(7); // 退货审核中
-        updateById(order);
+        updateReturnState(order, 7);
         log.info("用户申请退货，等待商家审核: orderId={}", orderId);
     }
 
@@ -1661,6 +1822,7 @@ public class OrderServiceImpl extends ServiceImpl<OrderMapper, Order> implements
      */
     @Override
     public void cancelReturn(Long orderId) {
+        if (storePackages != null && storePackages.routeLegacy(orderId, false, "cancel-return", null)) return;
         Long userId = UserContext.getUser();
         Order order = getById(orderId);
         if (order == null) {
@@ -1670,10 +1832,9 @@ public class OrderServiceImpl extends ServiceImpl<OrderMapper, Order> implements
             throw new BizIllegalException("无权操作此订单");
         }
         if (order.getStatus() != 7) {
-            throw new BizIllegalException("只有退货审核中的订单可以取消退货");
+            throw new CommonException("只有退货审核中的订单可以取消退货", 409);
         }
-        order.setStatus(3); // 恢复为已到货
-        updateById(order);
+        updateReturnState(order, 3);
         log.info("用户取消退货，订单恢复为已到货: orderId={}", orderId);
     }
 
@@ -1683,22 +1844,23 @@ public class OrderServiceImpl extends ServiceImpl<OrderMapper, Order> implements
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void approveReturn(Long orderId) {
-        // 商家订单所有权校验：只能审核自己商品订单的退货
-        checkMerchantOrderOwnership(orderId);
+        if (storePackages != null && storePackages.routeLegacy(orderId, true, "approve-return", null)) return;
         Order order = getById(orderId);
         if (order == null) {
             throw new BizIllegalException("订单不存在");
         }
+        checkMerchantRefundOwnership(order);
         if (order.getStatus() != 7) {
-            throw new BizIllegalException("订单状态不允许审核退货");
+            throw new CommonException("订单状态不允许审核退货", 409);
         }
-        order.setStatus(5);
-        order.setCloseTime(LocalDateTime.now());
-        updateById(order);
+        closeOrderForRefund(order, false);
+        if (order.usesSkuInventory() && (order.getOrderType() == null || order.getOrderType() == 1)) {
+            inventoryReturns.authorize(orderId, UserContext.getUser());
+        }
         // 退回余额
         refundBalance(order);
-        // 恢复库存
-        restoreStock(order);
+        // Return approval is not proof of physical receipt. Keep SKU stock deducted until received.
+        if (!order.usesSkuInventory() || (order.getOrderType() != null && order.getOrderType() != 1)) restoreStock(order);
         // 恢复优惠券
         if (order.getCouponId() != null) {
             revertCouponToUnused(order.getCouponId(), order.getUserId(), order.getId());
@@ -1711,17 +1873,16 @@ public class OrderServiceImpl extends ServiceImpl<OrderMapper, Order> implements
      */
     @Override
     public void rejectReturn(Long orderId) {
-        // 商家订单所有权校验：只能拒绝自己商品订单的退货
-        checkMerchantOrderOwnership(orderId);
+        if (storePackages != null && storePackages.routeLegacy(orderId, true, "reject-return", null)) return;
         Order order = getById(orderId);
         if (order == null) {
             throw new BizIllegalException("订单不存在");
         }
+        checkMerchantRefundOwnership(order);
         if (order.getStatus() != 7) {
-            throw new BizIllegalException("订单状态不允许审核退货");
+            throw new CommonException("订单状态不允许审核退货", 409);
         }
-        order.setStatus(8); // 退货被拒绝，用户可再次申请
-        updateById(order);
+        updateReturnState(order, 8);
         log.info("商家拒绝退货，订单状态变为退货被拒绝: orderId={}", orderId);
     }
 
@@ -1730,6 +1891,7 @@ public class OrderServiceImpl extends ServiceImpl<OrderMapper, Order> implements
      */
     @Override
     public void confirmReceive(Long orderId) {
+        if (storePackages != null && storePackages.routeLegacy(orderId, false, "confirm", null)) return;
         Long userId = UserContext.getUser();
         Order order = getById(orderId);
         if (order == null) {
@@ -1741,9 +1903,9 @@ public class OrderServiceImpl extends ServiceImpl<OrderMapper, Order> implements
         if (order.getStatus() != 3 && order.getStatus() != 8) {
             throw new BizIllegalException("只有已到货或退货被拒绝的订单可以确认收货");
         }
-        order.setStatus(4); // 交易成功
-        order.setEndTime(LocalDateTime.now());
-        updateById(order);
+        boolean changed = lambdaUpdate().set(Order::getStatus, 4).set(Order::getEndTime, LocalDateTime.now())
+                .eq(Order::getId, orderId).eq(Order::getStatus, order.getStatus()).update();
+        if (!changed) throw new CommonException("订单状态已变化，请刷新后再操作", 409);
         log.info("用户确认收货: orderId={}", orderId);
     }
 
@@ -1752,9 +1914,13 @@ public class OrderServiceImpl extends ServiceImpl<OrderMapper, Order> implements
      */
     @Override
     public void commentOrder(Long orderId) {
+        Long userId = UserContext.getUser();
         Order order = getById(orderId);
         if (order == null) {
             throw new BizIllegalException("订单不存在");
+        }
+        if (userId == null || !userId.equals(order.getUserId())) {
+            throw new BizIllegalException("无权评价其他用户订单");
         }
         if (order.getStatus() != 4) {
             throw new BizIllegalException("只有交易成功的订单可以评价");
@@ -1801,24 +1967,37 @@ public class OrderServiceImpl extends ServiceImpl<OrderMapper, Order> implements
                 .collect(Collectors.toList());
     }
 
-    /**
-     * 退回余额（通用方法）
-     */
+    private void updateReturnState(Order order, int targetStatus) {
+        boolean changed = lambdaUpdate().set(Order::getStatus, targetStatus)
+                .eq(Order::getId, order.getId()).eq(Order::getStatus, order.getStatus()).update();
+        if (!changed) throw new CommonException("订单状态已变化，请刷新后再操作", 409);
+    }
+
+    private void closeOrderForRefund(Order order, boolean requireUnshipped) {
+        boolean changed = lambdaUpdate().set(Order::getStatus, 5).set(Order::getCloseTime, LocalDateTime.now())
+                .eq(Order::getId, order.getId()).eq(Order::getStatus, order.getStatus())
+                .isNull(requireUnshipped, Order::getConsignTime).update();
+        if (!changed) throw new CommonException("订单状态已变化，退款前请重新核验", 409);
+    }
+
     private void refundBalance(Order order) {
-        if (order.getTotalFee() != null && order.getTotalFee() > 0) {
-            try {
-                userClient.refundMoney(order.getUserId(), order.getTotalFee());
-                log.info("退款到余额成功: userId={}, amount={}", order.getUserId(), order.getTotalFee());
-            } catch (Exception e) {
-                log.error("退款到余额失败，订单id：{}", order.getId(), e);
-            }
-        }
+        walletOrderRefundService.refund(order, UserContext.getUser());
+        log.info("退款到余额成功: userId={}, orderId={}, amount={}",
+                order.getUserId(), order.getId(), order.getTotalFee());
     }
 
     /**
      * 恢复库存（通用方法）
      */
     private void restoreStock(Order order) {
+        if (order.usesSkuInventory() && (order.getOrderType() == null || order.getOrderType() == 1)) {
+            if (order.getConsignTime() == null) inventoryRecovery.enqueue(order.getId(), "UNSHIPPED_REFUND");
+            return;
+        }
+        if (order.getOrderType() == null || order.getOrderType() == 1) {
+            legacyStockRelease.release(order, null, null);
+            return;
+        }
         List<OrderDetail> details = detailService.lambdaQuery()
                 .eq(OrderDetail::getOrderId, order.getId()).list();
         if (!details.isEmpty()) {
@@ -1884,7 +2063,7 @@ public class OrderServiceImpl extends ServiceImpl<OrderMapper, Order> implements
                     vo.setItemCount(details.stream().mapToInt(OrderDetail::getNum).sum());
                 }
             }
-            return vo;
+            return attachPackages(vo, false);
         }).collect(Collectors.toList());
         return PageDTO.of(orderPage.getTotal(), orderPage.getPages(), list);
     }
@@ -2055,8 +2234,18 @@ public class OrderServiceImpl extends ServiceImpl<OrderMapper, Order> implements
                     vo.setItemCount(details.stream().mapToInt(OrderDetail::getNum).sum());
                 }
             }
-            return vo;
+            return attachPackages(vo, false);
         }).collect(Collectors.toList());
         return PageDTO.of(orderPage.getTotal(), orderPage.getPages(), list);
     }
+    private MerchantOrderVO attachPackages(MerchantOrderVO vo, boolean merchant) {
+        if (storePackages == null || Integer.valueOf(2).equals(vo.getOrderType())) return vo;
+        List<OrderDetail> lines=detailService.lambdaQuery().eq(OrderDetail::getOrderId,vo.getId()).list();
+        if(lines.isEmpty() || lines.stream().anyMatch(d->d.getMerchantId()==null))return vo;
+        vo.setPackageAware(true);
+        vo.setCrossShop(lines.stream().map(OrderDetail::getMerchantId).distinct().count()>1);
+        vo.setPackages(storePackages.list(vo.getId(),merchant));
+        return vo;
+    }
+
 }

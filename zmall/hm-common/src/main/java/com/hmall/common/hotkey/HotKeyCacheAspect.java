@@ -33,8 +33,14 @@ public class HotKeyCacheAspect {
 
     private final StringRedisTemplate stringRedisTemplate;
 
+    @org.springframework.beans.factory.annotation.Autowired(required=false)
+    private java.util.List<HotKeyCachePolicy> policies=java.util.Collections.emptyList();
+
     @Around("@annotation(hotKeyCache)")
     public Object around(ProceedingJoinPoint pjp, HotKeyCache hotKeyCache) throws Throwable {
+        for (HotKeyCachePolicy policy : policies) {
+            if (policy.supports(pjp, hotKeyCache)) return policy.read(pjp, hotKeyCache);
+        }
         // 1. 提取缓存key
         Object[] args = pjp.getArgs();
         Object keyValue = args[hotKeyCache.keyParamIndex()];

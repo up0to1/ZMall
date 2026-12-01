@@ -4,7 +4,7 @@
 
 .loginArea {
 	height: 487px;
-	background-color: #7e00ff
+	background-color: #171717
 }
 
 .copyright {
@@ -58,7 +58,7 @@ span.loginname {
 
 .sui-nav.nav-tabs.tab-wraped>li.active>a {
 	padding-top: 0;
-	border-top: 1px solid #28a3ef
+	border-top: 1px solid #444444
 }
 
 .sui-nav.nav-tabs.tab-wraped>li>a {
@@ -66,12 +66,12 @@ span.loginname {
 }
 
 .sui-nav.nav-tabs.tab-wraped>li.active h3 {
-	color: #c8111a
+	color: #171717
 }
 
 .sui-form .input-prepend .add-on {
 	padding: 6px 5px;
-	background-color: #cfcdcd;
+	background-color: #CDCDCD;
 	width: 25px;
 	height: 23px;
 	*float: left
@@ -105,7 +105,7 @@ span.loginname {
 }
 
 .btn-danger {
-	background-color: #c81623;
+	background-color: #171717;
 	padding: 6px;
 	border-radius: 0;
 	font-size: 16px;

@@ -16,20 +16,21 @@ Vue.component('ai-model-tasks-page', {
           <h3>AI 模特图任务列表</h3>
           <el-button type="primary" size="small" icon="el-icon-plus" @click="goGenerate">新建生成</el-button>
         </div>
+        <zma-request-state :requests="zmaRequests"></zma-request-state>
 
         <!-- v3.2：credits 余额条（与生成页一致，便于商家查看剩余配额） -->
-        <el-alert :type="creditsBalance < 5 ? 'warning' : 'success'"
+        <el-alert :type="!zmaCreditsKnown ? 'info' : creditsBalance < 5 ? 'warning' : 'success'"
                   :closable="false" style="margin-bottom:16px;">
           <template slot="title">
-            <span>Credits 余额：<strong>{{ creditsBalance }}</strong>（每次生成扣 5/12/18 credits，按生成模式：单图/多姿势/多换装）</span>
+            <span>Credits 余额：<strong>{{ zmaCreditsKnown ? creditsBalance : '未知' }}</strong>（单图 5；多姿势 3 + 姿势数 × 3；多换装 18 credits）</span>
             <el-button type="text" style="margin-left:12px;"
-                       @click="showRechargeDialog = true">💎 充值</el-button>
+                       :disabled="!zmaCreditsKnown" @click="showRechargeDialog = true">充值</el-button>
           </template>
         </el-alert>
 
         <!-- 筛选栏 -->
         <div class="search-bar">
-          <el-select v-model="search.status" placeholder="任务状态" size="small" clearable style="width:160px">
+          <el-select v-model="search.status" aria-label="任务状态" placeholder="任务状态" size="small" clearable style="width:160px">
             <el-option label="待处理 PENDING" value="PENDING"></el-option>
             <el-option label="生成中 PROCESSING" value="PROCESSING"></el-option>
             <el-option label="成功 SUCCESS" value="SUCCESS"></el-option>
@@ -40,7 +41,7 @@ Vue.component('ai-model-tasks-page', {
           <el-button size="small" @click="resetSearch">重置</el-button>
         </div>
 
-        <el-table :data="tableData" border stripe v-loading="loading" style="width:100%">
+        <el-table :empty-text="zmaEmptyText" :data="tableData" border stripe v-loading="loading" style="width:100%">
           <el-table-column prop="taskId" label="任务 ID" width="180" show-overflow-tooltip></el-table-column>
           <el-table-column label="最终图" width="100" align="center">
             <template slot-scope="scope">
@@ -55,7 +56,7 @@ Vue.component('ai-model-tasks-page', {
             <template slot-scope="scope">
               <span v-if="scope.row.itemIds && scope.row.itemIds.length">
                 {{ scope.row.itemIds.join(', ') }}
-                <span style="color:#909399;font-size:12px;">（{{ scope.row.itemIds.length }} 件）</span>
+                <span style="color:#666666;font-size:12px;">（{{ scope.row.itemIds.length }} 件）</span>
               </span>
               <span v-else>-</span>
             </template>
@@ -64,14 +65,14 @@ Vue.component('ai-model-tasks-page', {
             <template slot-scope="scope">
               <el-tag :type="statusTagType(scope.row.status)" size="small">{{ statusText(scope.row.status) }}</el-tag>
               <div v-if="scope.row.status === 'PENDING' && scope.row.queuePosition > 0"
-                   style="font-size:11px;color:#e6a23c;margin-top:2px;">
+                   style="font-size:11px;color:#333333;margin-top:2px;">
                 前面 {{ scope.row.queuePosition }} 个
               </div>
             </template>
           </el-table-column>
           <el-table-column label="耗时" width="100" align="center">
             <template slot-scope="scope">
-              <span style="font-size:12px;color:#606266;">{{ computeDuration(scope.row) }}</span>
+              <span style="font-size:12px;color:#666666;">{{ computeDuration(scope.row) }}</span>
             </template>
           </el-table-column>
           <el-table-column label="评分" width="100" align="center">
@@ -79,19 +80,19 @@ Vue.component('ai-model-tasks-page', {
               <el-rate v-if="scope.row.starRating" :value="scope.row.starRating" disabled size="mini"
                        show-text :texts="['很差','不满意','一般','满意','很满意']">
               </el-rate>
-              <span v-else style="color:#c0c4cc;">未评分</span>
+              <span v-else style="color:#B3B3B3;">未评分</span>
             </template>
           </el-table-column>
           <el-table-column label="入池" width="70" align="center">
             <template slot-scope="scope">
               <el-tag v-if="scope.row.savedToPool === 1" type="success" size="mini">已入池</el-tag>
-              <span v-else style="color:#c0c4cc;">-</span>
+              <span v-else style="color:#B3B3B3;">-</span>
             </template>
           </el-table-column>
           <el-table-column label="发布" width="100" align="center">
             <template slot-scope="scope">
-              <span v-if="scope.row.publishedItemId" style="color:#67c23a;">→ {{ scope.row.publishedItemId }}</span>
-              <span v-else style="color:#c0c4cc;">未发布</span>
+              <span v-if="scope.row.publishedItemId" style="color:#171717;">→ {{ scope.row.publishedItemId }}</span>
+              <span v-else style="color:#B3B3B3;">未发布</span>
             </template>
           </el-table-column>
           <el-table-column label="创建时间" width="160" align="center">
@@ -109,7 +110,7 @@ Vue.component('ai-model-tasks-page', {
           </el-table-column>
         </el-table>
 
-        <div v-if="!loading && tableData.length === 0" style="text-align:center;color:#909399;padding:30px;">
+        <div v-if="!loading && tableData.length === 0 && !zmaUnknown" style="text-align:center;color:#666666;padding:30px;">
           暂无任务记录
         </div>
       </div>
@@ -128,7 +129,7 @@ Vue.component('ai-model-tasks-page', {
             <el-descriptions-item label="完成时间">{{ formatDate(currentTask.finishedAt) }}</el-descriptions-item>
             <el-descriptions-item label="评分" :span="2">
               <el-rate v-if="currentTask.starRating" :value="currentTask.starRating" disabled></el-rate>
-              <span v-else style="color:#c0c4cc;">未评分</span>
+              <span v-else style="color:#B3B3B3;">未评分</span>
               <span v-if="currentTask.ratingTags && currentTask.ratingTags.length" style="margin-left:12px;">
                 <el-tag v-for="t in currentTask.ratingTags" :key="t" size="mini" style="margin-right:4px;">{{ t }}</el-tag>
               </span>
@@ -136,11 +137,11 @@ Vue.component('ai-model-tasks-page', {
             <el-descriptions-item v-if="currentTask.ratingNote" label="评分备注" :span="2">{{ currentTask.ratingNote }}</el-descriptions-item>
             <el-descriptions-item v-if="currentTask.rejectReason" label="拒绝原因" :span="2">{{ currentTask.rejectReason }}</el-descriptions-item>
             <el-descriptions-item v-if="currentTask.errorMsg" label="错误信息" :span="2">
-              <span style="color:#f56c6c;">{{ currentTask.errorMsg }}</span>
+              <span style="color:#171717;">{{ currentTask.errorMsg }}</span>
             </el-descriptions-item>
             <el-descriptions-item label="发布到商品" :span="2">
-              <span v-if="currentTask.publishedItemId" style="color:#67c23a;">已发布 → {{ currentTask.publishedItemId }}</span>
-              <span v-else style="color:#c0c4cc;">未发布</span>
+              <span v-if="currentTask.publishedItemId" style="color:#171717;">已发布 → {{ currentTask.publishedItemId }}</span>
+              <span v-else style="color:#B3B3B3;">未发布</span>
             </el-descriptions-item>
           </el-descriptions>
           <div v-if="currentTask.resultUrls && currentTask.resultUrls.length" style="margin-top:16px;">
@@ -206,6 +207,7 @@ Vue.component('ai-model-tasks-page', {
     return {
       loading: false,
       tableData: [],
+      listRequestVersion: 0,
       search: { status: '' },
       // 详情
       detailVisible: false,
@@ -215,10 +217,10 @@ Vue.component('ai-model-tasks-page', {
       showPublish: false,
       showReject: false,
       // v3.2：credits 余额
-      creditsBalance: 0,
+      creditsBalance: null,
       // v3.2：充值对话框（后台原生，替代跳转前台）
       showRechargeDialog: false,
-      walletBalance: 0,            // 钱包余额（分）
+      walletBalance: null,         // 未知不转为零
       firstGiftReceived: false,
       // 异步任务实时刷新：WS 订阅 + 30s 兜底轮询
       ws: null,
@@ -258,10 +260,10 @@ Vue.component('ai-model-tasks-page', {
       const userId = (ZM.getUser() || {}).userId || 0;
       if (!userId) return;
       ZM.http.get('/credits/balance/' + userId).then(res => {
-        this.creditsBalance = (res && res.balance) || 0;
+        this.creditsBalance = res && Number.isFinite(res.balance) ? res.balance : null;
         this.firstGiftReceived = !!(res && res.firstGiftReceived);
         // v3.2：walletBalance 是真实 user.balance（分），由后端 queryBalanceInternal 查询填充
-        this.walletBalance = (res && res.walletBalance) || 0;
+        this.walletBalance = res && Number.isFinite(res.walletBalance) ? res.walletBalance : null;
       }).catch(() => {});
     },
     // v3.2：充值成功回调，刷新余额
@@ -297,15 +299,22 @@ Vue.component('ai-model-tasks-page', {
       return !row.rejectReason;
     },
     loadList() {
+      const requestVersion = ++this.listRequestVersion;
       this.loading = true;
       const params = {};
       if (this.search.status) params.status = this.search.status;
       ZM.http.get('/items/admin/ai-model/tasks', { params }).then(res => {
+        if (requestVersion !== this.listRequestVersion) return;
         this.loading = false;
         this.tableData = Array.isArray(res) ? res : (res && res.list ? res.list : []);
         // 根据是否有进行中任务启停自动刷新
         this.syncAutoRefresh();
-      }).catch(() => { this.loading = false; });
+      }).catch(() => {
+        if (requestVersion !== this.listRequestVersion) return;
+        this.loading = false;
+        this.tableData = [];
+        this.syncAutoRefresh();
+      });
     },
     // ===== 异步任务实时刷新：WS + 30s 兜底轮询 =====
     startWsSubscription() {
@@ -416,7 +425,7 @@ Vue.component('ai-model-tasks-page', {
       if (this.currentTask) this.currentTask.publishedItemId = res.itemId;
       this.$notify({
         title: '发布成功',
-        message: `模特图已替换商品 ${res.itemId} 的主图`,
+        message: `模特图已添加到商品 ${res.itemId} 的详情图`,
         type: 'success', duration: 3000,
       });
     },

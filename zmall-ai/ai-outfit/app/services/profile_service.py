@@ -33,9 +33,11 @@
 import asyncio
 import json
 import logging
+from statistics import median as price_median
 from collections import Counter
 from datetime import datetime, timedelta
 
+from shared.memory_policy import excludes_style
 from shared.db_client import DbClient
 from shared.distributed_lock import DistributedLock
 from shared.qdrant_client.client import QdrantClientWrapper
@@ -197,6 +199,7 @@ class ProfileService:
             "style_counter": Counter(),
             "color_counter": Counter(),
             "prices": [],
+            "category_prices": {},
             "vectors": [],
             "total_weight": 0.0,
             "signal_count": 0,
@@ -281,6 +284,8 @@ class ProfileService:
                     price = payload.get("price")
                     if price and isinstance(price, (int, float)) and price > 0:
                         result["prices"].append(float(price))
+                        if payload.get("category"):
+                            result["category_prices"].setdefault(payload["category"], []).append(price)
 
                     # 聚合向量（仅对齐性别的记录参与 style_vector 聚合）
                     # 跨性别记录（is_cross_gender=true）写入的是零向量（见 user_behavior.py
@@ -360,7 +365,8 @@ class ProfileService:
         for style in preference_data.get("like_styles", []):
             self._add_weighted(style_counter, style, 2.0)
         # 浏览历史的 category 不直接作为 style，但可作为风格推断的辅助
-        top_styles = [s for s, _ in style_counter.most_common(3)]
+        disliked_styles = set(preference_data.get("dislike_styles") or [])
+        top_styles = [s for s, _ in style_counter.most_common() if not excludes_style([s], disliked_styles)][:3]
 
         # 2. top_colors：显式负偏好优先于弱行为信号，避免用户明确拒绝后仍出现在画像 Top 中。
         disliked_colors = {
@@ -430,6 +436,8 @@ class ProfileService:
             "top_styles": top_styles,
             "top_colors": top_colors,
             "price_distribution": price_distribution,
+            "category_price_medians": {cat: price_median(values) for cat, values in
+                                       behavior_data.get("category_prices", {}).items() if values},
             "style_vector": style_vector,
             "profile_confidence": round(confidence, 4),
             "dislike_colors": dislike_colors,

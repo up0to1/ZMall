@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>商家入驻</title>
+<style>
+  html, body { margin: 0; background: #fff; color: #333; font: 16px/1.6 -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif; }
+  main { max-width: 650px; margin: 32px auto; padding: 20px; }
+  a { color: #171717; text-underline-offset: 4px; }
+  h1 { font-size: 32px; line-height: 1.3; letter-spacing: -.03em; }
+  label { display: block; margin: 14px 0; font-weight: 600; }
+  input, textarea { display: block; width: 100%; box-sizing: border-box; padding: 10px 12px; min-height: 44px; border: 1px solid #858585; border-radius: 6px; background: #fff; color: #333; font: inherit; }
+  input:focus, textarea:focus { outline: 2px solid #333; outline-offset: 2px; border-color: #171717; }
+  button { margin: 8px 8px 8px 0; padding: 10px 20px; min-height: 44px; border: 1px solid #171717; border-radius: 6px; background: #171717; color: #fff; font: inherit; cursor: pointer; }
+  button:hover { background: #000; border-color: #000; }
+  button:disabled { background: #F5F5F5; color: #999; border-color: #E5E5E5; cursor: not-allowed; }
+  p { line-height: 1.7; }
+  [role=status] { color: #171717; font-weight: 600; }
+  @media (max-width: 640px) { main { margin: 16px auto; } }
+</style>
+</head>
+<body>
+<main id="app">
+  <a href="profile.html">返回个人中心</a>
+  <h1>商家入驻申请</h1>
+  <p>一个账号经营一家店铺。审核通过后请重新登录以更新商家身份。</p>
+  <p role="status">{{error}}</p>
+  <button @click="load" :disabled="busy">刷新申请状态</button>
+  <template v-if="loaded">
+    <p v-if="application">当前状态：{{application.state}}<br>审核说明：{{application.reason || '暂无'}}</p>
+    <form v-if="editable" @submit.prevent="submit">
+      <label>店铺名称<input v-model.trim="form.shopName" required maxlength="100"></label>
+      <label>联系人<input v-model.trim="form.contact" required maxlength="50"></label>
+      <label>联系电话<input v-model.trim="form.phone" required maxlength="30" type="tel"></label>
+      <label>经营地址<input v-model.trim="form.address" required maxlength="255"></label>
+      <label>经营说明<textarea v-model.trim="form.description" required maxlength="1000"></textarea></label>
+      <button :disabled="busy" type="submit">{{application?'修改并重新提交':'提交申请'}}</button>
+    </form>
+    <button v-if="application && application.state==='PENDING'" :disabled="busy" @click="withdraw">撤回申请</button>
+    <p v-if="application && application.state==='APPROVING'">审批处理中，请稍后刷新。</p>
+  </template>
+</main>
+<script src="js/vue.js"></script>
+<script src="js/axios.min.js"></script>
+<script src="js/merchant-application.js"></script>
+</body>
+</html>

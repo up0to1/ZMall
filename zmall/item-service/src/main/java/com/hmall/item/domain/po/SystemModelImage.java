@@ -84,7 +84,7 @@ public class SystemModelImage implements Serializable {
     /** 来源: 0=商家上传 1=AI模特任务后保存 2=平台运营 3=AI自动生成 */
     private Integer source;
 
-    /** 是否启用（软删标记）：1=启用 0=下架 */
+    /** 展示状态：1=展示，0=隐藏，2=删除并保留历史引用 */
     private Integer isActive;
 
     private LocalDateTime createdAt;

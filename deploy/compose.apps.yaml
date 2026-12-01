@@ -1,0 +1,734 @@
+{
+  "services": {
+    "nginx": {
+      "restart": "unless-stopped",
+      "networks": [
+        "zmall-net"
+      ],
+      "logging": {
+        "driver": "json-file",
+        "options": {
+          "max-size": "10m",
+          "max-file": "3"
+        }
+      },
+      "image": "zmall-nginx:${APP_TAG}",
+      "build": {
+        "context": "..",
+        "dockerfile": "deploy/docker/nginx.Dockerfile",
+        "args": {
+          "NGINX_IMAGE": "${NGINX_IMAGE}"
+        }
+      },
+      "environment": {
+        "GATEWAY_UPSTREAM": "${GATEWAY_UPSTREAM}"
+      },
+      "volumes": [
+        "uploads:/srv/uploads:ro"
+      ],
+      "healthcheck": {
+        "test": [
+          "CMD-SHELL",
+          "wget -q -O - http://127.0.0.1:18080/healthz | grep -q ok"
+        ],
+        "interval": "10s",
+        "timeout": "3s",
+        "retries": 10
+      },
+      "depends_on": {
+        "gateway": {
+          "condition": "service_healthy"
+        }
+      }
+    },
+    "gateway": {
+      "restart": "unless-stopped",
+      "networks": [
+        "zmall-net"
+      ],
+      "logging": {
+        "driver": "json-file",
+        "options": {
+          "max-size": "10m",
+          "max-file": "3"
+        }
+      },
+      "image": "zmall-gateway:${APP_TAG}",
+      "build": {
+        "context": "..",
+        "dockerfile": "deploy/docker/java.Dockerfile",
+        "args": {
+          "MODULE": "hm-gateway",
+          "MAVEN_IMAGE": "${MAVEN_IMAGE}",
+          "JAVA_IMAGE": "${JAVA_IMAGE}"
+        }
+      },
+      "env_file": [
+        "${RUNTIME_DIR}/java.env"
+      ],
+      "environment": {
+        "JAVA_TOOL_OPTIONS": "-Xms64m -Xmx${JAVA_HEAP_MB:-256}m -XX:MaxMetaspaceSize=192m -Dfile.encoding=UTF-8 -Duser.timezone=Asia/Shanghai -Duser.home=/app",
+        "SERVER_PORT": "8080"
+      },
+      "mem_limit": "${JAVA_MEMORY_LIMIT:-768m}",
+      "volumes": [
+        "${RUNTIME_DIR}/java-config.json:/run/config/java-config.json:ro",
+        "${RUNTIME_DIR}/secrets:/run/secrets:ro",
+        "uploads:/srv/uploads"
+      ],
+      "depends_on": {
+        "redis": {
+          "condition": "service_healthy"
+        },
+        "rabbitmq": {
+          "condition": "service_healthy"
+        },
+        "seata": {
+          "condition": "service_healthy"
+        },
+        "nacos-init": {
+          "condition": "service_completed_successfully"
+        },
+        "uploads-init": {
+          "condition": "service_completed_successfully"
+        }
+      },
+      "healthcheck": {
+        "test": [
+          "CMD",
+          "java",
+          "-cp",
+          "/opt/probe",
+          "HealthProbe",
+          "http://127.0.0.1:8080/actuator/health"
+        ],
+        "interval": "15s",
+        "timeout": "5s",
+        "retries": 30,
+        "start_period": "90s"
+      },
+      "stop_grace_period": "60s"
+    },
+    "item-service": {
+      "restart": "unless-stopped",
+      "networks": [
+        "zmall-net"
+      ],
+      "logging": {
+        "driver": "json-file",
+        "options": {
+          "max-size": "10m",
+          "max-file": "3"
+        }
+      },
+      "image": "zmall-item-service:${APP_TAG}",
+      "build": {
+        "context": "..",
+        "dockerfile": "deploy/docker/java.Dockerfile",
+        "args": {
+          "MODULE": "item-service",
+          "MAVEN_IMAGE": "${MAVEN_IMAGE}",
+          "JAVA_IMAGE": "${JAVA_IMAGE}"
+        }
+      },
+      "env_file": [
+        "${RUNTIME_DIR}/java.env",
+        "${RUNTIME_DIR}/item-service.env"
+      ],
+      "environment": {
+        "JAVA_TOOL_OPTIONS": "-Xms64m -Xmx${JAVA_HEAP_MB:-256}m -XX:MaxMetaspaceSize=192m -Dfile.encoding=UTF-8 -Duser.timezone=Asia/Shanghai -Duser.home=/app",
+        "SERVER_PORT": "8081"
+      },
+      "mem_limit": "${JAVA_MEMORY_LIMIT:-768m}",
+      "volumes": [
+        "${RUNTIME_DIR}/java-config.json:/run/config/java-config.json:ro",
+        "${RUNTIME_DIR}/secrets:/run/secrets:ro",
+        "uploads:/srv/uploads"
+      ],
+      "depends_on": {
+        "redis": {
+          "condition": "service_healthy"
+        },
+        "rabbitmq": {
+          "condition": "service_healthy"
+        },
+        "seata": {
+          "condition": "service_healthy"
+        },
+        "nacos-init": {
+          "condition": "service_completed_successfully"
+        },
+        "uploads-init": {
+          "condition": "service_completed_successfully"
+        }
+      },
+      "healthcheck": {
+        "test": [
+          "CMD",
+          "java",
+          "-cp",
+          "/opt/probe",
+          "HealthProbe",
+          "http://127.0.0.1:8081/actuator/health"
+        ],
+        "interval": "15s",
+        "timeout": "5s",
+        "retries": 30,
+        "start_period": "90s"
+      },
+      "stop_grace_period": "60s"
+    },
+    "cart-service": {
+      "restart": "unless-stopped",
+      "networks": [
+        "zmall-net"
+      ],
+      "logging": {
+        "driver": "json-file",
+        "options": {
+          "max-size": "10m",
+          "max-file": "3"
+        }
+      },
+      "image": "zmall-cart-service:${APP_TAG}",
+      "build": {
+        "context": "..",
+        "dockerfile": "deploy/docker/java.Dockerfile",
+        "args": {
+          "MODULE": "cart-service",
+          "MAVEN_IMAGE": "${MAVEN_IMAGE}",
+          "JAVA_IMAGE": "${JAVA_IMAGE}"
+        }
+      },
+      "env_file": [
+        "${RUNTIME_DIR}/java.env"
+      ],
+      "environment": {
+        "JAVA_TOOL_OPTIONS": "-Xms64m -Xmx${JAVA_HEAP_MB:-256}m -XX:MaxMetaspaceSize=192m -Dfile.encoding=UTF-8 -Duser.timezone=Asia/Shanghai -Duser.home=/app",
+        "SERVER_PORT": "8082"
+      },
+      "mem_limit": "${JAVA_MEMORY_LIMIT:-768m}",
+      "volumes": [
+        "${RUNTIME_DIR}/java-config.json:/run/config/java-config.json:ro",
+        "${RUNTIME_DIR}/secrets:/run/secrets:ro",
+        "uploads:/srv/uploads"
+      ],
+      "depends_on": {
+        "redis": {
+          "condition": "service_healthy"
+        },
+        "rabbitmq": {
+          "condition": "service_healthy"
+        },
+        "seata": {
+          "condition": "service_healthy"
+        },
+        "nacos-init": {
+          "condition": "service_completed_successfully"
+        },
+        "uploads-init": {
+          "condition": "service_completed_successfully"
+        }
+      },
+      "healthcheck": {
+        "test": [
+          "CMD",
+          "java",
+          "-cp",
+          "/opt/probe",
+          "HealthProbe",
+          "http://127.0.0.1:8082/actuator/health"
+        ],
+        "interval": "15s",
+        "timeout": "5s",
+        "retries": 30,
+        "start_period": "90s"
+      },
+      "stop_grace_period": "60s"
+    },
+    "user-service": {
+      "restart": "unless-stopped",
+      "networks": [
+        "zmall-net"
+      ],
+      "logging": {
+        "driver": "json-file",
+        "options": {
+          "max-size": "10m",
+          "max-file": "3"
+        }
+      },
+      "image": "zmall-user-service:${APP_TAG}",
+      "build": {
+        "context": "..",
+        "dockerfile": "deploy/docker/java.Dockerfile",
+        "args": {
+          "MODULE": "user-service",
+          "MAVEN_IMAGE": "${MAVEN_IMAGE}",
+          "JAVA_IMAGE": "${JAVA_IMAGE}"
+        }
+      },
+      "env_file": [
+        "${RUNTIME_DIR}/java.env",
+        "${RUNTIME_DIR}/user-service.env"
+      ],
+      "environment": {
+        "JAVA_TOOL_OPTIONS": "-Xms64m -Xmx${JAVA_HEAP_MB:-256}m -XX:MaxMetaspaceSize=192m -Dfile.encoding=UTF-8 -Duser.timezone=Asia/Shanghai -Duser.home=/app",
+        "SERVER_PORT": "8083"
+      },
+      "mem_limit": "${JAVA_MEMORY_LIMIT:-768m}",
+      "volumes": [
+        "${RUNTIME_DIR}/java-config.json:/run/config/java-config.json:ro",
+        "${RUNTIME_DIR}/secrets:/run/secrets:ro",
+        "uploads:/srv/uploads"
+      ],
+      "depends_on": {
+        "redis": {
+          "condition": "service_healthy"
+        },
+        "rabbitmq": {
+          "condition": "service_healthy"
+        },
+        "seata": {
+          "condition": "service_healthy"
+        },
+        "nacos-init": {
+          "condition": "service_completed_successfully"
+        },
+        "uploads-init": {
+          "condition": "service_completed_successfully"
+        }
+      },
+      "healthcheck": {
+        "test": [
+          "CMD",
+          "java",
+          "-cp",
+          "/opt/probe",
+          "HealthProbe",
+          "http://127.0.0.1:8083/actuator/health"
+        ],
+        "interval": "15s",
+        "timeout": "5s",
+        "retries": 30,
+        "start_period": "90s"
+      },
+      "stop_grace_period": "60s"
+    },
+    "trade-service": {
+      "restart": "unless-stopped",
+      "networks": [
+        "zmall-net"
+      ],
+      "logging": {
+        "driver": "json-file",
+        "options": {
+          "max-size": "10m",
+          "max-file": "3"
+        }
+      },
+      "image": "zmall-trade-service:${APP_TAG}",
+      "build": {
+        "context": "..",
+        "dockerfile": "deploy/docker/java.Dockerfile",
+        "args": {
+          "MODULE": "trade-service",
+          "MAVEN_IMAGE": "${MAVEN_IMAGE}",
+          "JAVA_IMAGE": "${JAVA_IMAGE}"
+        }
+      },
+      "env_file": [
+        "${RUNTIME_DIR}/java.env"
+      ],
+      "environment": {
+        "JAVA_TOOL_OPTIONS": "-Xms64m -Xmx${JAVA_HEAP_MB:-256}m -XX:MaxMetaspaceSize=192m -Dfile.encoding=UTF-8 -Duser.timezone=Asia/Shanghai -Duser.home=/app",
+        "SERVER_PORT": "8084"
+      },
+      "mem_limit": "${JAVA_MEMORY_LIMIT:-768m}",
+      "volumes": [
+        "${RUNTIME_DIR}/java-config.json:/run/config/java-config.json:ro",
+        "${RUNTIME_DIR}/secrets:/run/secrets:ro",
+        "uploads:/srv/uploads"
+      ],
+      "depends_on": {
+        "redis": {
+          "condition": "service_healthy"
+        },
+        "rabbitmq": {
+          "condition": "service_healthy"
+        },
+        "seata": {
+          "condition": "service_healthy"
+        },
+        "nacos-init": {
+          "condition": "service_completed_successfully"
+        },
+        "uploads-init": {
+          "condition": "service_completed_successfully"
+        }
+      },
+      "healthcheck": {
+        "test": [
+          "CMD",
+          "java",
+          "-cp",
+          "/opt/probe",
+          "HealthProbe",
+          "http://127.0.0.1:8084/actuator/health"
+        ],
+        "interval": "15s",
+        "timeout": "5s",
+        "retries": 30,
+        "start_period": "90s"
+      },
+      "stop_grace_period": "60s"
+    },
+    "pay-service": {
+      "restart": "unless-stopped",
+      "networks": [
+        "zmall-net"
+      ],
+      "logging": {
+        "driver": "json-file",
+        "options": {
+          "max-size": "10m",
+          "max-file": "3"
+        }
+      },
+      "image": "zmall-pay-service:${APP_TAG}",
+      "build": {
+        "context": "..",
+        "dockerfile": "deploy/docker/java.Dockerfile",
+        "args": {
+          "MODULE": "pay-service",
+          "MAVEN_IMAGE": "${MAVEN_IMAGE}",
+          "JAVA_IMAGE": "${JAVA_IMAGE}"
+        }
+      },
+      "env_file": [
+        "${RUNTIME_DIR}/java.env"
+      ],
+      "environment": {
+        "JAVA_TOOL_OPTIONS": "-Xms64m -Xmx${JAVA_HEAP_MB:-256}m -XX:MaxMetaspaceSize=192m -Dfile.encoding=UTF-8 -Duser.timezone=Asia/Shanghai -Duser.home=/app",
+        "SERVER_PORT": "8085"
+      },
+      "mem_limit": "${JAVA_MEMORY_LIMIT:-768m}",
+      "volumes": [
+        "${RUNTIME_DIR}/java-config.json:/run/config/java-config.json:ro",
+        "${RUNTIME_DIR}/secrets:/run/secrets:ro",
+        "uploads:/srv/uploads"
+      ],
+      "depends_on": {
+        "redis": {
+          "condition": "service_healthy"
+        },
+        "rabbitmq": {
+          "condition": "service_healthy"
+        },
+        "seata": {
+          "condition": "service_healthy"
+        },
+        "nacos-init": {
+          "condition": "service_completed_successfully"
+        },
+        "uploads-init": {
+          "condition": "service_completed_successfully"
+        }
+      },
+      "healthcheck": {
+        "test": [
+          "CMD",
+          "java",
+          "-cp",
+          "/opt/probe",
+          "HealthProbe",
+          "http://127.0.0.1:8085/actuator/health"
+        ],
+        "interval": "15s",
+        "timeout": "5s",
+        "retries": 30,
+        "start_period": "90s"
+      },
+      "stop_grace_period": "60s"
+    },
+    "social-service": {
+      "restart": "unless-stopped",
+      "networks": [
+        "zmall-net"
+      ],
+      "logging": {
+        "driver": "json-file",
+        "options": {
+          "max-size": "10m",
+          "max-file": "3"
+        }
+      },
+      "image": "zmall-social-service:${APP_TAG}",
+      "build": {
+        "context": "..",
+        "dockerfile": "deploy/docker/java.Dockerfile",
+        "args": {
+          "MODULE": "social-service",
+          "MAVEN_IMAGE": "${MAVEN_IMAGE}",
+          "JAVA_IMAGE": "${JAVA_IMAGE}"
+        }
+      },
+      "env_file": [
+        "${RUNTIME_DIR}/java.env"
+      ],
+      "environment": {
+        "JAVA_TOOL_OPTIONS": "-Xms64m -Xmx${JAVA_HEAP_MB:-256}m -XX:MaxMetaspaceSize=192m -Dfile.encoding=UTF-8 -Duser.timezone=Asia/Shanghai -Duser.home=/app",
+        "SERVER_PORT": "8087"
+      },
+      "mem_limit": "${JAVA_MEMORY_LIMIT:-768m}",
+      "volumes": [
+        "${RUNTIME_DIR}/java-config.json:/run/config/java-config.json:ro",
+        "${RUNTIME_DIR}/secrets:/run/secrets:ro",
+        "uploads:/srv/uploads"
+      ],
+      "depends_on": {
+        "redis": {
+          "condition": "service_healthy"
+        },
+        "rabbitmq": {
+          "condition": "service_healthy"
+        },
+        "seata": {
+          "condition": "service_healthy"
+        },
+        "nacos-init": {
+          "condition": "service_completed_successfully"
+        },
+        "uploads-init": {
+          "condition": "service_completed_successfully"
+        }
+      },
+      "healthcheck": {
+        "test": [
+          "CMD",
+          "java",
+          "-cp",
+          "/opt/probe",
+          "HealthProbe",
+          "http://127.0.0.1:8087/actuator/health"
+        ],
+        "interval": "15s",
+        "timeout": "5s",
+        "retries": 30,
+        "start_period": "90s"
+      },
+      "stop_grace_period": "60s"
+    },
+    "dashboard-service": {
+      "restart": "unless-stopped",
+      "networks": [
+        "zmall-net"
+      ],
+      "logging": {
+        "driver": "json-file",
+        "options": {
+          "max-size": "10m",
+          "max-file": "3"
+        }
+      },
+      "image": "zmall-dashboard-service:${APP_TAG}",
+      "build": {
+        "context": "..",
+        "dockerfile": "deploy/docker/java.Dockerfile",
+        "args": {
+          "MODULE": "dashboard-service",
+          "MAVEN_IMAGE": "${MAVEN_IMAGE}",
+          "JAVA_IMAGE": "${JAVA_IMAGE}"
+        }
+      },
+      "env_file": [
+        "${RUNTIME_DIR}/java.env"
+      ],
+      "environment": {
+        "JAVA_TOOL_OPTIONS": "-Xms64m -Xmx${JAVA_HEAP_MB:-256}m -XX:MaxMetaspaceSize=192m -Dfile.encoding=UTF-8 -Duser.timezone=Asia/Shanghai -Duser.home=/app",
+        "SERVER_PORT": "8089"
+      },
+      "mem_limit": "${JAVA_MEMORY_LIMIT:-768m}",
+      "volumes": [
+        "${RUNTIME_DIR}/java-config.json:/run/config/java-config.json:ro",
+        "${RUNTIME_DIR}/secrets:/run/secrets:ro",
+        "uploads:/srv/uploads"
+      ],
+      "depends_on": {
+        "redis": {
+          "condition": "service_healthy"
+        },
+        "rabbitmq": {
+          "condition": "service_healthy"
+        },
+        "seata": {
+          "condition": "service_healthy"
+        },
+        "nacos-init": {
+          "condition": "service_completed_successfully"
+        },
+        "uploads-init": {
+          "condition": "service_completed_successfully"
+        }
+      },
+      "healthcheck": {
+        "test": [
+          "CMD",
+          "java",
+          "-cp",
+          "/opt/probe",
+          "HealthProbe",
+          "http://127.0.0.1:8089/actuator/health"
+        ],
+        "interval": "15s",
+        "timeout": "5s",
+        "retries": 30,
+        "start_period": "90s"
+      },
+      "stop_grace_period": "60s"
+    },
+    "ai-models": {
+      "restart": "unless-stopped",
+      "networks": [
+        "zmall-net"
+      ],
+      "logging": {
+        "driver": "json-file",
+        "options": {
+          "max-size": "10m",
+          "max-file": "3"
+        }
+      },
+      "image": "zmall-ai-models:${APP_TAG}",
+      "build": {
+        "context": "..",
+        "dockerfile": "deploy/docker/ai-models.Dockerfile",
+        "args": {
+          "PYTHON_IMAGE": "${PYTHON_IMAGE}"
+        }
+      },
+      "env_file": [
+        "${RUNTIME_DIR}/ai-models.env"
+      ],
+      "volumes": [
+        "uploads:/srv/uploads"
+      ],
+      "depends_on": {
+        "redis": {
+          "condition": "service_healthy"
+        },
+        "rabbitmq": {
+          "condition": "service_healthy"
+        },
+        "item-service": {
+          "condition": "service_healthy"
+        },
+        "user-service": {
+          "condition": "service_healthy"
+        },
+        "qdrant-check": {
+          "condition": "service_completed_successfully"
+        },
+        "nacos-init": {
+          "condition": "service_completed_successfully"
+        },
+        "uploads-init": {
+          "condition": "service_completed_successfully"
+        }
+      },
+      "mem_limit": "1536m",
+      "healthcheck": {
+        "test": [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:9000/ready',timeout=3)"
+        ],
+        "interval": "15s",
+        "timeout": "5s",
+        "retries": 20,
+        "start_period": "60s"
+      },
+      "stop_grace_period": "660s"
+    },
+    "ai-outfit": {
+      "restart": "unless-stopped",
+      "networks": [
+        "zmall-net"
+      ],
+      "logging": {
+        "driver": "json-file",
+        "options": {
+          "max-size": "10m",
+          "max-file": "3"
+        }
+      },
+      "image": "zmall-ai-outfit:${APP_TAG}",
+      "build": {
+        "context": "..",
+        "dockerfile": "deploy/docker/ai-outfit.Dockerfile",
+        "args": {
+          "PYTHON_IMAGE": "${PYTHON_IMAGE}"
+        }
+      },
+      "env_file": [
+        "${RUNTIME_DIR}/ai-outfit.env"
+      ],
+      "volumes": [
+        "uploads:/srv/uploads"
+      ],
+      "depends_on": {
+        "redis": {
+          "condition": "service_healthy"
+        },
+        "rabbitmq": {
+          "condition": "service_healthy"
+        },
+        "item-service": {
+          "condition": "service_healthy"
+        },
+        "user-service": {
+          "condition": "service_healthy"
+        },
+        "qdrant-check": {
+          "condition": "service_completed_successfully"
+        },
+        "nacos-init": {
+          "condition": "service_completed_successfully"
+        },
+        "uploads-init": {
+          "condition": "service_completed_successfully"
+        }
+      },
+      "mem_limit": "1536m",
+      "healthcheck": {
+        "test": [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:9001/ready',timeout=3)"
+        ],
+        "interval": "15s",
+        "timeout": "5s",
+        "retries": 20,
+        "start_period": "60s"
+      },
+      "stop_grace_period": "660s"
+    },
+    "uploads-init": {
+      "image": "zmall-tools:${APP_TAG}",
+      "networks": [
+        "zmall-net"
+      ],
+      "restart": "no",
+      "volumes": [
+        "uploads:/srv/uploads"
+      ],
+      "command": [
+        "python",
+        "-c",
+        "import os; os.chown('/srv/uploads',10001,10001); os.chmod('/srv/uploads',0o755)"
+      ]
+    }
+  }
+}

@@ -2,8 +2,10 @@
 Vue.component('dashboard-page', {
     template: `
     <div class="dashboard-container">
+        <div class="page-header"><h1>运营概览</h1><el-button @click="loadDashboard">刷新数据</el-button></div>
+        <zma-request-state :requests="zmaRequests"></zma-request-state>
         <!-- 统计卡片 -->
-        <div class="stat-cards">
+        <div v-if="!zmaUnknown" class="stat-cards">
             <div class="stat-card">
                 <div class="stat-icon red"><i class="el-icon-s-order"></i></div>
                 <div class="stat-info">
@@ -41,14 +43,14 @@ Vue.component('dashboard-page', {
                 <div id="salesChart" style="height:350px;"></div>
             </div>
             <div class="chart-card">
-                <div class="chart-title">商品类别分布</div>
+                <div class="chart-title">商品类别分布（在售和已下架）</div>
                 <div id="categoryChart" style="height:350px;"></div>
             </div>
         </div>
 
         <div class="chart-row">
             <div class="chart-card">
-                <div class="chart-title">订单状态分布</div>
+                <div class="chart-title">今日订单状态分布</div>
                 <div id="orderStatusChart" style="height:350px;"></div>
             </div>
             <div class="chart-card">
@@ -58,20 +60,26 @@ Vue.component('dashboard-page', {
         </div>
 
         <!-- 秒杀活动数据 -->
-        <div class="chart-row" v-if="seckillStats.length > 0">
+        <div class="chart-row" v-if="zmaReady('loadDashboard', '/merchant/dashboard/seckill')">
             <div class="chart-card" style="flex:1;">
                 <div class="chart-title">秒杀活动数据</div>
-                <el-table :data="seckillStats" size="small" style="width:100%;">
+                <el-table empty-text="暂无秒杀活动" :data="seckillStats" size="small" style="width:100%;">
                     <el-table-column prop="itemName" label="商品名称" min-width="160" show-overflow-tooltip></el-table-column>
-                    <el-table-column prop="totalStock" label="总库存" width="100" align="center"></el-table-column>
+                    <el-table-column prop="totalStock" label="活动库存" width="100" align="center">
+                        <template slot-scope="scope">{{scope.row.totalStock == null ? '未知' : scope.row.totalStock}}</template>
+                    </el-table-column>
                     <el-table-column prop="soldCount" label="已售数量" width="100" align="center">
                         <template slot-scope="scope">
-                            <span style="color:#e54346;font-weight:bold;">{{scope.row.soldCount}}</span>
+                            <span style="color:#171717;font-weight:bold;">{{scope.row.soldCount == null ? '未知' : scope.row.soldCount}}</span>
                         </template>
                     </el-table-column>
                     <el-table-column label="售罄率" width="180" align="center">
                         <template slot-scope="scope">
-                            <el-progress :percentage="scope.row.sellOutRate || 0" :color="scope.row.sellOutRate > 80 ? '#e54346' : scope.row.sellOutRate > 50 ? '#f39c12' : '#67c23a'" :stroke-width="14" :text-inside="true"></el-progress>
+                            <template v-if="scope.row.sellOutRate != null">
+                                <el-progress :percentage="Math.min(100, scope.row.sellOutRate)" :show-text="false" :stroke-width="10" color="#171717"></el-progress>
+                                <span>{{scope.row.sellOutRate}}%</span>
+                            </template>
+                            <span v-else>未知</span>
                         </template>
                     </el-table-column>
                 </el-table>
@@ -81,6 +89,7 @@ Vue.component('dashboard-page', {
     `,
     data() {
         return {
+            dashboardRequestVersion: 0,
             stats: {
                 todayOrders: 0,
                 todaySales: '0.00',
@@ -95,8 +104,12 @@ Vue.component('dashboard-page', {
     },
     methods: {
         loadDashboard() {
+            const requestVersion = ++this.dashboardRequestVersion;
+            const isCurrentRequest = () => requestVersion === this.dashboardRequestVersion;
+
             // 加载今日概览
             ZM.http.get('/merchant/dashboard/today').then(res => {
+                if (!isCurrentRequest()) return;
                 if (res) {
                     this.stats.todayOrders = res.todayOrders || 0;
                     this.stats.todaySales = ZM.formatMoney(res.todaySales);
@@ -107,48 +120,44 @@ Vue.component('dashboard-page', {
 
             // 加载销售趋势
             ZM.http.get('/merchant/dashboard/sales').then(res => {
+                if (!isCurrentRequest()) return;
                 this.renderSalesChart(res || []);
-            }).catch(() => { this.renderSalesChart([]); });
+            }).catch(() => { if (isCurrentRequest()) this.renderSalesChart([]); });
 
             // 加载商品类别分布（按分类统计商品数量）
-            ZM.http.get('/categories').then(res => {
-                const list = Array.isArray(res) ? res : (res.list || []);
-                this.renderCategoryChart(list);
-            }).catch(() => { this.renderCategoryChart([]); });
+            ZM.http.get('/items/admin/stats/category-distribution').then(res => {
+                if (!isCurrentRequest()) return;
+                this.renderCategoryChart(res);
+            }).catch(() => { if (isCurrentRequest()) this.renderCategoryChart(null); });
 
             // 加载热销商品
             ZM.http.get('/merchant/dashboard/top-items').then(res => {
+                if (!isCurrentRequest()) return;
                 this.renderTopItemsChart(res || []);
-            }).catch(() => { this.renderTopItemsChart([]); });
+            }).catch(() => { if (isCurrentRequest()) this.renderTopItemsChart([]); });
 
             // 加载订单状态分布
             ZM.http.get('/orders/merchant/stats').then(res => {
+                if (!isCurrentRequest()) return;
                 this.renderOrderStatusChart(res || {});
-            }).catch(() => { this.renderOrderStatusChart({}); });
+            }).catch(() => { if (isCurrentRequest()) this.renderOrderStatusChart({}); });
 
             // 加载秒杀活动数据
             ZM.http.get('/merchant/dashboard/seckill').then(res => {
-                this.seckillStats = Array.isArray(res) ? res : [];
-            }).catch(() => { this.seckillStats = []; });
+                if (!isCurrentRequest()) return;
+                this.seckillStats = ZMA.hasCompleteData('/merchant/dashboard/seckill', res) ? res : [];
+            }).catch(() => { if (isCurrentRequest()) this.seckillStats = []; });
         },
         renderSalesChart(data) {
-            const chart = echarts.init(document.getElementById('salesChart'));
+            const valid = Array.isArray(data) && data.every(row => row
+                && Number.isFinite(row.sales) && Number.isFinite(row.orders));
+            const chart = ZMA.chart(document.getElementById('salesChart'), valid && data.length > 0,
+                valid ? undefined : '销售趋势数据不完整，请重试。');
+            if (!chart) return;
             // data是List<SalesTrendDTO>，每个元素有date/sales/orders
-            const list = Array.isArray(data) ? data : [];
-            const days = list.map(d => d.date || '');
-            const salesData = list.map(d => d.sales ? d.sales / 100 : 0);
-            const orderData = list.map(d => d.orders || 0);
-            // 如果没有数据，显示近7天空数据
-            if (days.length === 0) {
-                const now = new Date();
-                for (let i = 6; i >= 0; i--) {
-                    const d = new Date(now);
-                    d.setDate(d.getDate() - i);
-                    days.push((d.getMonth() + 1) + '/' + d.getDate());
-                    salesData.push(0);
-                    orderData.push(0);
-                }
-            }
+            const days = data.map(d => d.date || '');
+            const salesData = data.map(d => d.sales / 100);
+            const orderData = data.map(d => d.orders);
             chart.setOption({
                 tooltip: { trigger: 'axis' },
                 legend: { data: ['销售额', '订单量'] },
@@ -162,91 +171,93 @@ Vue.component('dashboard-page', {
                     {
                         name: '销售额', type: 'line', smooth: true,
                         data: salesData,
-                        itemStyle: { color: '#e54346' },
-                        areaStyle: { color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
-                            { offset: 0, color: 'rgba(229,67,70,0.3)' },
-                            { offset: 1, color: 'rgba(229,67,70,0.05)' }
-                        ])}
+                        itemStyle: { color: '#171717' },
+                        lineStyle: { width: 2, type: 'solid' },
+                        symbol: 'circle',
+                        areaStyle: { color: ZMA.chartArea('#171717') }
                     },
                     {
                         name: '订单量', type: 'line', smooth: true, yAxisIndex: 1,
                         data: orderData,
-                        itemStyle: { color: '#3498db' },
-                        areaStyle: { color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
-                            { offset: 0, color: 'rgba(52,152,219,0.3)' },
-                            { offset: 1, color: 'rgba(52,152,219,0.05)' }
-                        ])}
+                        itemStyle: { color: '#8A8A8A' },
+                        lineStyle: { width: 2, type: 'dashed' },
+                        symbol: 'rect',
+                        areaStyle: { color: ZMA.chartArea('#8A8A8A') }
                     }
                 ]
             });
-            window.addEventListener('resize', () => chart.resize());
         },
         renderCategoryChart(list) {
-            const chart = echarts.init(document.getElementById('categoryChart'));
-            // list是分类列表，每个元素有name字段
-            const categoryData = Array.isArray(list) && list.length > 0
-                ? list.map(c => ({ name: c.name, value: c.itemCount || c.count || 1 }))
-                : [
-                    { name: '手机数码', value: 35 },
-                    { name: '家用电器', value: 25 },
-                    { name: '服饰鞋包', value: 20 },
-                    { name: '食品生鲜', value: 12 },
-                    { name: '其他', value: 8 }
-                ];
+            const valid = ZMA.hasCompleteData('/items/admin/stats/category-distribution', list);
+            const chart = ZMA.chart(document.getElementById('categoryChart'), valid && list.length > 0,
+                valid ? '暂无在售或已下架商品。' : '商品类别分布数据不完整，请重试。');
+            if (!chart) return;
+            const categoryData = list.map(category => ({ name: category.name, value: category.itemCount }));
+            const categoryTotal = categoryData.reduce((sum, row) => sum + row.value, 0);
             chart.setOption({
                 tooltip: { trigger: 'item', formatter: '{b}: {c} ({d}%)' },
-                legend: { orient: 'vertical', left: 'left', top: 'center' },
+                legend: { orient: 'vertical', left: 'left', top: 'center', formatter: name => {
+                    const row = categoryData.find(d => d.name === name);
+                    return row && categoryTotal ? name + ' ' + Math.round(row.value / categoryTotal * 100) + '%' : name;
+                } },
                 series: [{
                     type: 'pie',
-                    radius: ['40%', '70%'],
+                    stillShowZeroSum: false,
+                    radius: ['40%', '68%'],
                     center: ['60%', '50%'],
-                    avoidLabelOverlap: false,
                     itemStyle: { borderRadius: 6, borderColor: '#fff', borderWidth: 2 },
-                    label: { show: true, formatter: '{b}\n{d}%' },
+                    label: { show: false },
+                    labelLine: { show: false },
                     data: categoryData,
-                    color: ['#e54346', '#3498db', '#27ae60', '#f39c12', '#9b59b6', '#1abc9c', '#e67e22']
+                    color: ZMA.chartPalette
                 }]
             });
-            window.addEventListener('resize', () => chart.resize());
         },
         renderOrderStatusChart(data) {
-            const chart = echarts.init(document.getElementById('orderStatusChart'));
-            // data是OrderStatsDTO，有todayNew/pendingShip/shipped/refunding/todaySales
-            const statusData = [
-                { name: '今日新订单', value: data.todayNew || 0 },
-                { name: '待发货', value: data.pendingShip || 0 },
-                { name: '已发货', value: data.shipped || 0 },
-                { name: '退款中', value: data.refunding || 0 }
-            ].filter(d => d.value > 0);
-            if (statusData.length === 0) {
-                statusData.push({ name: '暂无订单', value: 1 });
-            }
+            const names = {
+                0: '未知状态', 1: '待付款', 2: '待发货', 3: '已到货', 4: '已完成',
+                5: '已关闭', 6: '已评价', 7: '退货审核中', 8: '退货被拒绝'
+            };
+            const distribution = data.statusDistribution;
+            const validMap = distribution && typeof distribution === 'object' && !Array.isArray(distribution);
+            const entries = validMap ? Object.entries(distribution) : [];
+            const statusData = entries.map(([status, raw]) => ({
+                name: Object.prototype.hasOwnProperty.call(names, status) ? names[status] : null,
+                value: typeof raw === 'string' && /^\d+$/.test(raw) ? Number(raw) : raw
+            }));
+            const complete = validMap && statusData.every(row => row.name
+                && Number.isSafeInteger(row.value) && row.value >= 0);
+            const chart = ZMA.chart(document.getElementById('orderStatusChart'),
+                complete && statusData.some(row => row.value > 0),
+                complete ? '暂无订单状态分布。' : '响应未提供完整订单统计，当前分布未知。');
+            if (!chart) return;
+            const visibleStatus = statusData.filter(row => row.value > 0);
             chart.setOption({
                 tooltip: { trigger: 'item', formatter: '{b}: {c} ({d}%)' },
-                legend: { orient: 'vertical', left: 'left', top: 'center' },
+                legend: { orient: 'vertical', left: 'left', top: 'center', formatter: name => {
+                    const row = visibleStatus.find(d => d.name === name);
+                    return row ? name + ' ' + row.value : name;
+                } },
                 series: [{
                     type: 'pie',
-                    radius: '65%',
+                    stillShowZeroSum: false,
+                    radius: '62%',
                     center: ['60%', '50%'],
-                    data: statusData,
-                    color: ['#f39c12', '#e54346', '#3498db', '#27ae60', '#95a5a6', '#9b59b6'],
-                    label: { show: true, formatter: '{b}: {c}' },
+                    data: visibleStatus,
+                    color: ZMA.chartPalette,
+                    label: { show: false },
+                    labelLine: { show: false },
                     itemStyle: { borderRadius: 4, borderColor: '#fff', borderWidth: 2 }
                 }]
             });
-            window.addEventListener('resize', () => chart.resize());
         },
         renderTopItemsChart(data) {
-            const chart = echarts.init(document.getElementById('topItemsChart'));
+            const chart = ZMA.chart(document.getElementById('topItemsChart'), Array.isArray(data) && data.length > 0);
+            if (!chart) return;
             // data是List<TopItemDTO>，每个元素有name/sold/totalSales
             const items = Array.isArray(data) ? data : [];
             const names = items.map(i => i.name || '商品').slice(0, 5);
-            const values = items.map(i => i.sold || i.totalSales || 0).slice(0, 5);
-            // 如果没有数据，展示默认
-            if (names.length === 0) {
-                names.push('暂无数据');
-                values.push(0);
-            }
+            const values = items.map(i => i.sold == null ? null : i.sold).slice(0, 5);
             chart.setOption({
                 tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' } },
                 grid: { left: '3%', right: '10%', bottom: '3%', containLabel: true },
@@ -256,17 +267,13 @@ Vue.component('dashboard-page', {
                     type: 'bar',
                     data: values.reverse(),
                     itemStyle: {
-                        color: new echarts.graphic.LinearGradient(0, 0, 1, 0, [
-                            { offset: 0, color: '#e54346' },
-                            { offset: 1, color: '#f39c12' }
-                        ]),
+                        color: '#333333',
                         borderRadius: [0, 4, 4, 0]
                     },
                     barWidth: 20,
                     label: { show: true, position: 'right', formatter: '{c}' }
                 }]
             });
-            window.addEventListener('resize', () => chart.resize());
         }
     }
 });

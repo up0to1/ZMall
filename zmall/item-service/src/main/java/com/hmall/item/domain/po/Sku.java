@@ -33,6 +33,9 @@ public class Sku {
     /** 库存数量 */
     private Integer stock;
 
+    /** 单个 SKU 的库存版本，修改库存时在同一事务内递增。 */
+    private Long revision;
+
     /** SKU图片（可覆盖SPU主图） */
     private String image;
 

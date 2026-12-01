@@ -8,6 +8,7 @@ LangGraph 工作流 5 个节点实现
 import asyncio
 import base64
 import functools
+import heapq
 import itertools
 import json
 import logging
@@ -26,6 +27,7 @@ from shared.metrics import record_agent_workflow_node, record_rag_guard
 from shared.qdrant_client.category_mapping import (
     DEFAULT_CATEGORIES_CN, to_cn, to_en,
 )
+from shared.memory_policy import PurchaseBudget, excludes_style, purchase_total, rank_purchase_candidates, within_purchase_budget
 from shared.qdrant_client.color_mapping import normalize_color_values
 # 共享模块：PIL 多件合成 + 辅助品类区域映射 + SSRF 防护（与 ai-models 商品驱动模式共用）
 from shared.outfit_common import (
@@ -104,6 +106,7 @@ RETRY_BACKOFF = [2, 4, 8]
 DEFAULT_USER_PHOTO = b""
 
 # 节点2 缺货跨店降级时，每个品类最少期望的候选数
+SEARCH_LIMIT_PER_CATEGORY = 5
 MIN_CANDIDATES_PER_CATEGORY = 3
 
 # 月份 → 季节映射
@@ -128,11 +131,7 @@ _SEASON_DEFAULT_STYLE: dict[str, list[str]] = {
 
 
 def _outfit_matches_explicit_colors(outfit: dict, explicit_colors: list[str]) -> bool:
-    """校验一套搭配的已知商品颜色是否都满足用户明确选择。
-
-    颜色是用户表单中的硬约束；商品颜色缺失时保守地视为未知，交给后续
-    VTON 质检和前端提示处理，而不是因为脏数据直接丢弃候选。
-    """
+    """确定需推荐的商品均有可匹配的颜色。"""
     expected = {color.casefold() for color in normalize_color_values(explicit_colors)}
     if not expected:
         return True
@@ -140,7 +139,7 @@ def _outfit_matches_explicit_colors(outfit: dict, explicit_colors: list[str]) ->
         if item.get("_wardrobe_picked") or item.get("isMain"):
             continue
         actual = {color.casefold() for color in normalize_color_values(item.get("color"))}
-        if actual and not actual.intersection(expected):
+        if not actual.intersection(expected):
             return False
     return True
 
@@ -150,17 +149,11 @@ def _enforce_explicit_color_selection(
     candidates: list[dict],
     explicit_colors: list[str] | None,
 ) -> list[dict]:
-    """在 LLM 选择后做一次确定性颜色校验，并尽量用候选池补位。
-
-    检索放宽颜色约束是为了避免稀缺类目返回 0 件，但不能让放宽结果
-    无提示地成为最终结果。优先补入颜色满足的候选；确实没有满足项时
-    才保留原候选，并给商品打 color_constraint_relaxed 标记。
-    """
+    """从候选池补入颜色符合要求的搭配。"""
     if not explicit_colors:
         return selected
 
     valid: list[dict] = []
-    invalid: list[dict] = []
     used_indexes: set[int] = set()
     for selection in selected:
         idx = selection.get("outfit_idx")
@@ -169,8 +162,6 @@ def _enforce_explicit_color_selection(
         used_indexes.add(idx)
         if _outfit_matches_explicit_colors(candidates[idx], explicit_colors):
             valid.append(selection)
-        else:
-            invalid.append(selection)
 
     # 从原始候选池中补入颜色满足的搭配，避免完全依赖 LLM 的选择。
     for idx, candidate in enumerate(candidates):
@@ -180,28 +171,7 @@ def _enforce_explicit_color_selection(
             valid.append({"outfit_idx": idx, "reason": "满足用户明确颜色偏好"})
             used_indexes.add(idx)
 
-    # 候选确实不足时保留部分不匹配结果，但显式标记，供前端提示和质量统计。
-    result = valid[:3]
-    if len(result) < 3:
-        for selection in invalid:
-            if len(result) >= 3:
-                break
-            idx = selection.get("outfit_idx")
-            if isinstance(idx, int) and 0 <= idx < len(candidates):
-                for item in candidates[idx].get("items", []):
-                    if not item.get("_wardrobe_picked") and not item.get("isMain"):
-                        item["color_constraint_relaxed"] = True
-                result.append(selection)
-
-    if invalid:
-        color_outcome = "replaced" if len(result) <= len(valid) and valid else "relaxed"
-        record_rag_guard("color", color_outcome)
-        logger.warning(
-            "[节点3] LLM 选择中存在明确颜色不匹配，已做确定性补位: expected=%s, "
-            "invalid=%d, final=%d",
-            explicit_colors, len(invalid), len(result),
-        )
-    return result
+    return valid[:3]
 
 
 def _build_season_gender_hint(season: str | None, target_gender: str | None) -> str:
@@ -1424,11 +1394,15 @@ async def build_wardrobe_outfit(state: AgentState) -> dict:
             "price": it.get("price"),
             "shopId": it.get("shopId") or it.get("shop_id"),
             "isWardrobePicked": True,  # 标记用户选定
-            "source": item_sources.get(item_id_int, "wardrobe"),  # 来源：wardrobe/cart/order/search
+            "styleTags": it.get("styleTags") or [],
+            "source": item_sources.get(item_id_int, item_sources.get(str(item_id_int), "wardrobe")),  # 来源：wardrobe/cart/order/search
         })
 
     if not outfit_items:
         return {"outfit_candidates": [], "error": "选定的商品无效"}
+
+    if not within_purchase_budget(outfit_items, PurchaseBudget.from_state(state)):
+        return {"outfit_candidates": [], "error": "选定商品的需购总价不符合预算或价格未知"}
 
     # 构造单套搭配（与 outfit_combination 输出格式一致）
     outfit_candidate = {
@@ -1535,6 +1509,7 @@ async def qdrant_search(state: AgentState) -> dict:
                     "target_gender": item_gender,
                     # 标记：节点3 强制保留不参与 seen_item_ids 过滤、不参与反馈替换
                     "_wardrobe_picked": True,
+                    "source": (state.get("wardrobe_item_sources") or {}).get(item_id_int, "wardrobe"),
                 }
                 wardrobe_candidates_by_cat.setdefault(item_category, []).append(candidate)
             logger.info("[节点2] 衣橱商品注入: taskId=%s, wardrobeItemIds=%d, fetched=%d, "
@@ -1609,6 +1584,16 @@ async def qdrant_search(state: AgentState) -> dict:
         # 结果 item 的 category 字段转回中文，保持前端友好
         for r in results:
             r["category"] = to_cn(r.get("category"))
+        medians = (state.get("user_profile") or {}).get("category_price_medians") or {}
+        typical_price = medians.get(category) or medians.get(category_en)
+        if typical_price:
+            def ranking_score(item):
+                price = item.get("price")
+                affinity = 0
+                if isinstance(price, (float, int)) and price > 0:
+                    affinity = min(price, typical_price) / max(price, typical_price)
+                return (item.get("score") or 0) + 0.05 * affinity
+            results.sort(key=ranking_score, reverse=True)
         candidate_items_by_category[category] = results
         logger.info("[节点2] 品类 %s 最终候选: %d 件（targetGender=%s）",
                      category, len(results), target_gender)
@@ -1621,6 +1606,14 @@ async def qdrant_search(state: AgentState) -> dict:
             candidate_items_by_category, wardrobe_covered_categories, task_id,
         )
 
+    blocked_styles = set(state.get("user_dislike_styles") or [])
+    for category, candidates in candidate_items_by_category.items():
+        candidate_items_by_category[category] = [
+            item for item in candidates if item.get("_wardrobe_picked")
+            or not excludes_style(item.get("style_tags"), blocked_styles)
+        ]
+    if color_is_explicit and any(not candidate_items_by_category.get(cat) for cat in search_categories):
+        return {"candidate_items_by_category": {}, "error": "没有符合所选颜色的搭配，可调整颜色后重试"}
     return {"candidate_items_by_category": candidate_items_by_category}
 
 
@@ -1745,7 +1738,7 @@ async def _search_with_fallback(
     1. shop_ids 非空时先在指定店铺内检索（Filter: shop_ids + color + season + category + target_gender）
     2. 指定店铺检索为空或不足 MIN_CANDIDATES_PER_CATEGORY 件 → fallback 全平台检索补全
        并在跨店结果 item 上打标 cross_shop=true
-    3. 全平台仍不足 → 先将显式颜色从硬约束放宽为软偏好，再去掉 season + 降低 score_threshold，
+    3. 全平台仍不足 → 保留显式颜色约束，去掉 season + 降低 score_threshold，
        缓解品类数据稀缺导致"检索为 0"（如全身套装全平台仅 3 件，夏季+女模过滤后不足 3 件，
        再被 0.3 相似度阈值过滤直接为 0）
 
@@ -1772,7 +1765,7 @@ async def _search_with_fallback(
             season=ssn,
             dislike_colors=dislike_colors,
             target_gender=target_gender,
-            limit=5,
+            limit=SEARCH_LIMIT_PER_CATEGORY,
             score_threshold=thr,
             strict_color=strict_color_,
         )
@@ -1800,12 +1793,9 @@ async def _search_with_fallback(
             if len(results) >= MIN_CANDIDATES_PER_CATEGORY:
                 return results
             # ③ 放宽兜底：去 season + 降阈值（店铺内数据更稀缺，直接全平台放宽重试）
-            relaxed = await _do_search(None, None, RELAX_SCORE_THRESHOLD, False)
+            relaxed = await _do_search(None, None, RELAX_SCORE_THRESHOLD, strict_color)
             if relaxed:
-                if strict_color:
-                    for r in relaxed:
-                        r["color_constraint_relaxed"] = True
-                logger.info("[节点2] 品类 %s 放宽兜底（颜色软化+去season+阈值0.1）: 补 %d 件", category_en, len(relaxed))
+                logger.info("[节点2] 品类 %s 放宽兜底（去season+阈值0.1）: 补 %d 件", category_en, len(relaxed))
                 for r in relaxed:
                     if r.get("item_id") not in seen_ids:
                         r["cross_shop"] = True
@@ -1817,11 +1807,8 @@ async def _search_with_fallback(
         results = await _do_search(None, season, 0.3, strict_color)
         if len(results) < MIN_CANDIDATES_PER_CATEGORY:
             # ⑤ 放宽兜底：去 season + 降阈值（缓解品类数据稀缺）
-            relaxed = await _do_search(None, None, RELAX_SCORE_THRESHOLD, False)
+            relaxed = await _do_search(None, None, RELAX_SCORE_THRESHOLD, strict_color)
             if len(relaxed) > len(results):
-                if strict_color:
-                    for r in relaxed:
-                        r["color_constraint_relaxed"] = True
                 logger.info("[节点2] 品类 %s 放宽兜底（去season+阈值0.1）: %d → %d 件",
                              category_en, len(results), len(relaxed))
                 results = relaxed
@@ -1834,6 +1821,36 @@ async def _search_with_fallback(
 # ============================================================
 # 节点3：组合决策
 # ============================================================
+async def _combination_details(item_ids):
+    if not item_ids:
+        return {}
+    try:
+        java_client = await get_java_client()
+        details = await java_client.get_items_by_ids(list(item_ids))
+        return {int(d["id"]): d for d in details if d and d.get("id")}
+    except Exception as e:
+        logger.warning("批量查询搭配商品详情失败: %s", e)
+        return {}
+
+
+def _shortlist_combinations(cat_lists, fixed, budget, seen_ids, replacement_category):
+    combos = itertools.product(*cat_lists)
+    if budget == PurchaseBudget():
+        return list(itertools.islice(combos, 15))
+
+    def priority(combo):
+        distance = 0
+        if budget.target is not None:
+            total = purchase_total((*fixed, *combo))
+            distance = abs(total - budget.target) if total is not None else float("inf")
+        fresh = any((it.get("item_id") or it.get("itemId")) not in seen_ids for it in combo
+                    if not replacement_category or it.get("category") == replacement_category)
+        return (not fresh, distance, -sum(it.get("score") or 0 for it in combo))
+
+    eligible = (combo for combo in combos if within_purchase_budget((*fixed, *combo), budget))
+    return heapq.nsmallest(15, eligible, key=priority)
+
+
 @_trace_node("outfit")
 async def outfit_combination(state: AgentState) -> dict:
     """从候选商品中组合出 3 套搭配，并补全商品详情
@@ -1854,7 +1871,7 @@ async def outfit_combination(state: AgentState) -> dict:
     - 支持用户自定义品类组合（如 [上衣, 下装] 或 [帽子]）
 
     预算约束：
-    - state.budget_max 非空时，按组合总价过滤 ≤ budget_max
+    - 按需购总价筛选上下限，按接近目标金额的程度排序
 
     衣橱功能：
     - 候选池中带 _wardrobe_picked=True 的商品为"用户选定商品"
@@ -1884,7 +1901,8 @@ async def outfit_combination(state: AgentState) -> dict:
             categories, filtered, task_id,
         )
     categories = filtered
-    budget_max = state.get("budget_max")
+    budget = PurchaseBudget.from_state(state)
+    has_budget = budget != PurchaseBudget()
     feedback_parsed = state.get("feedback_parsed")
     is_replace_single = (
         feedback_parsed and feedback_parsed.get("action") == "replace_single"
@@ -1906,18 +1924,30 @@ async def outfit_combination(state: AgentState) -> dict:
             regular_candidates_by_cat[cat] = regular
 
     logger.info("[节点3] 组合决策: taskId=%s, round=%d, categories=%s, seenItems=%d, "
-                 "budgetMax=%s, replaceSingle=%s, wardrobePicked=%d",
-                 task_id, round_num, categories, len(seen_item_ids), budget_max,
+                 "budget=%s, replaceSingle=%s, wardrobePicked=%d",
+                 task_id, round_num, categories, len(seen_item_ids), budget,
                  is_replace_single, len(wardrobe_picked_items))
 
     # 收集每个品类的非空常规候选（保持 categories 顺序）
-    cat_lists = [regular_candidates_by_cat[c] for c in categories
+    # 检索最多返回 5 个新候选和跨店补全前的 2 个旧候选；恢复旧快照时同样限量。
+    group_limit = SEARCH_LIMIT_PER_CATEGORY + MIN_CANDIDATES_PER_CATEGORY - 1
+    cat_lists = [regular_candidates_by_cat[c][:group_limit] for c in categories
                   if c in regular_candidates_by_cat and regular_candidates_by_cat[c]]
 
     # 笛卡尔积生成组合（上限 15 个，避免品类多时爆炸）
     # 衣橱商品不参与笛卡尔积，强制追加到每套搭配末尾
+    all_items = [it for group in cat_lists for it in group] + wardrobe_picked_items
+    item_details = await _combination_details({it["item_id"] for it in all_items if it.get("item_id")})
+
+    def with_price(item):
+        detail = item_details.get(item.get("item_id"), {})
+        return {**item, "price": detail.get("price", item.get("price"))}
+
+    wardrobe_picked_items = [with_price(it) for it in wardrobe_picked_items]
     if cat_lists:
-        combos = list(itertools.product(*cat_lists))[:15]
+        cat_lists = [[with_price(it) for it in group] for group in cat_lists]
+        combos = _shortlist_combinations(cat_lists, wardrobe_picked_items, budget, seen_item_ids,
+                                         feedback_parsed.get("target_category") if is_replace_single else None)
         # Phase 2.5 个性化推荐画像：提取 top_colors 用于颜色偏好加权
         # 业务价值：用户历史偏好颜色的组合评分提升，更易进入 Top10 喂给 LLM 决策
         user_profile = state.get("user_profile") or {}
@@ -1950,21 +1980,6 @@ async def outfit_combination(state: AgentState) -> dict:
     # 按分数排序
     scored.sort(key=lambda x: x[1], reverse=True)
 
-    # 预算过滤（budget_max 非空时）— 衣橱商品价格计入总价
-    if budget_max is not None and budget_max > 0:
-        budget_filtered = []
-        for items, score in scored:
-            total_price = sum(
-                (it.get("price") or 0) for it in items if it.get("price")
-            )
-            if total_price <= budget_max:
-                budget_filtered.append((items, score))
-        if budget_filtered:
-            scored = budget_filtered
-            logger.info("[节点3] 预算过滤后剩余 %d 套（budgetMax=%s）", len(scored), budget_max)
-        else:
-            logger.warning("[节点3] 预算过滤后无组合，降级保留原排序（不强制预算）")
-
     # 过滤已推荐过的组合：组合内所有"非衣橱"itemId 都在 seen_item_ids 中则跳过
     # 衣橱商品不受 seen_item_ids 影响（用户本轮明确选定，不应被去重过滤掉）
     # 点哪换哪场景特殊：保留单品不应被 seen_item_ids 误过滤，
@@ -1994,25 +2009,10 @@ async def outfit_combination(state: AgentState) -> dict:
             fresh_scored.append((items, score))
 
     if fresh_scored:
-        top_candidates = fresh_scored[:10]  # 取 Top10 喂给 LLM
+        top_candidates = fresh_scored if has_budget else fresh_scored[:10]  # 取 Top10 喂给 LLM
     else:
         logger.warning("[节点3] 所有组合均已推荐过，降级为不去重取 Top10")
-        top_candidates = scored[:10]
-
-    # ----- 批量补全商品详情（name / image / price）-----
-    # Top10 的所有 item_id 都查详情（LLM 决策需要 name/color/price 上下文）
-    all_item_ids = list({it["item_id"] for items, _ in top_candidates
-                          for it in items if it.get("item_id")})
-    item_details: dict[int, dict] = {}
-    if all_item_ids:
-        try:
-            java_client = await get_java_client()
-            details_list = await java_client.get_items_by_ids(all_item_ids)
-            for d in details_list:
-                if d and d.get("id"):
-                    item_details[int(d["id"])] = d
-        except Exception as e:
-            logger.warning("[节点3] 批量查询商品详情失败: %s", e)
+        top_candidates = scored if has_budget else scored[:10]
 
     # 构造 LLM 输入：Top10 候选（含 name/color/price 等字段）
     # 透传 _wardrobe_picked 标记，让 LLM 知道哪些是用户选定商品（影响搭配理由生成）
@@ -2026,15 +2026,27 @@ async def outfit_combination(state: AgentState) -> dict:
                 "item_id": item_id,
                 "name": detail.get("name"),
                 "image": detail.get("image"),
-                "price": detail.get("price") or it.get("price"),
+                "price": detail.get("price", it.get("price")),
+                "style_tags": it.get("style_tags") or [],
                 "category": it.get("category"),
                 "color": it.get("color"),
                 "shop_id": it.get("shop_id"),
                 "cross_shop": it.get("cross_shop", False),
                 "score": it.get("score"),
                 "_wardrobe_picked": it.get("_wardrobe_picked", False),
+                "source": it.get("source"),
             })
+        if not within_purchase_budget(enriched_items, budget):
+            continue
         llm_candidates.append({"items": enriched_items, "score": round(score, 4)})
+
+    if state.get("color_is_explicit"):
+        llm_candidates = [c for c in llm_candidates if _outfit_matches_explicit_colors(c, state.get("color") or [])]
+        if not llm_candidates and not has_budget:
+            return {"outfit_candidates": [], "error": "没有符合所选颜色的搭配，可调整颜色后重试"}
+    if not llm_candidates:
+        return {"outfit_candidates": [], "error": "没有可确认符合需购商品预算的搭配，请调整预算或商品"}
+    llm_candidates = rank_purchase_candidates(llm_candidates, budget)[:10]
 
     # ----- LLM 搭配决策：从 Top10 选 Top3 + reason -----
     user_intent = {
@@ -2062,6 +2074,8 @@ async def outfit_combination(state: AgentState) -> dict:
     # ===== 工具拓展：价格平衡 + 流行趋势 + 天气 hint 注入 =====
     # 把工具结果格式化为 LLM 可读文本，作为搭配决策的参考上下文
     extra_hints: list[str] = []
+    if budget.target is not None:
+        extra_hints.append(f"优先考虑需购总价接近 {budget.target / 100:g} 元的搭配。")
 
     # 1. 天气 hint（来自节点1 透传的 weather_info）
     if state.get("weather_info"):
@@ -2191,10 +2205,13 @@ async def outfit_combination(state: AgentState) -> dict:
         ]
 
     # LLM 只能在候选池中做语义决策，不能绕过用户表单的硬约束。
-    # 检索稀缺时虽然允许颜色软化，但最终仍做一次确定性校验和补位。
+    # 对模型选出的候选做确定性校验和补位。
     selected = _enforce_explicit_color_selection(
         selected, llm_candidates, state.get("color") if state.get("color_is_explicit") else None,
     )
+
+    if state.get("color_is_explicit") and not selected:
+        return {"outfit_candidates": [], "error": "没有符合所选颜色的搭配，可调整颜色后重试"}
 
     # 补全单品店铺名（来源标签展示）：按候选商品 shopId 批量查店铺名
     # 店铺名接口：social-service GET /merchant/profile/shop-name?userId={shopId}
@@ -2247,7 +2264,7 @@ async def outfit_combination(state: AgentState) -> dict:
                 "inventoryUnknown": it.get("inventory_unknown", False),
                 "score": it.get("score"),
                 "isWardrobePicked": it.get("_wardrobe_picked", False),
-                "source": ("wardrobe" if it.get("_wardrobe_picked")
+                "source": (it.get("source") or "wardrobe" if it.get("_wardrobe_picked")
                            else ("shop" if shop_ids else "platform")),
                 # 补全 styleTags 和 itemGender，供 OUTFIT_ACCEPT 事件使用
                 "styleTags": it.get("style_tags") or [],
@@ -2281,7 +2298,7 @@ async def outfit_combination(state: AgentState) -> dict:
                     "inventoryUnknown": it.get("inventory_unknown", False),
                     "score": it.get("score"),
                     "isWardrobePicked": it.get("_wardrobe_picked", False),
-                    "source": ("wardrobe" if it.get("_wardrobe_picked")
+                    "source": (it.get("source") or "wardrobe" if it.get("_wardrobe_picked")
                                else ("shop" if shop_ids else "platform")),
                 })
             outfit_candidates.append({
@@ -2312,7 +2329,7 @@ async def outfit_combination(state: AgentState) -> dict:
                 "inventoryUnknown": it.get("inventory_unknown", False),
                 "score": it.get("score"),
                 "isWardrobePicked": it.get("_wardrobe_picked", False),
-                "source": ("wardrobe" if it.get("_wardrobe_picked")
+                "source": (it.get("source") or "wardrobe" if it.get("_wardrobe_picked")
                            else ("shop" if shop_ids else "platform")),
             })
         top_candidates_pool.append({
@@ -2331,7 +2348,7 @@ async def _outfit_combination_product(state: AgentState) -> dict:
 
     与风格驱动的差异：
     - 主商品作为搭配的 isMain=true item 加入 items（风格驱动无主商品概念）
-    - 跳过 budget_max 过滤（用户已选定主商品，预算约束不适用）
+    - 主商品与互补商品都计入需购预算
     - seen_item_ids 仅过滤互补商品（主商品 isMain=True 不参与去重）
 
     多轮反馈支持：
@@ -2347,7 +2364,7 @@ async def _outfit_combination_product(state: AgentState) -> dict:
     task_id = state.get("task_id")
     round_num = state.get("round", 1)
     main_item_info = state.get("_main_item_info") or {}
-    categories = state.get("category_constraints") or DEFAULT_CATEGORIES
+    categories = filter_conflicting_categories(state.get("category_constraints") or DEFAULT_CATEGORIES)
     seen_item_ids = set(state.get("seen_item_ids") or [])
     keep_categories = state.get("keep_categories") or []
     feedback_parsed = state.get("feedback_parsed")
@@ -2373,6 +2390,7 @@ async def _outfit_combination_product(state: AgentState) -> dict:
         "name": main_item_info.get("name"),
         "image": main_item_info.get("image"),
         "price": main_item_info.get("price"),
+        "styleTags": main_item_info.get("styleTags") or [],
         "category": main_category_cn,
         "color": main_item_info.get("color"),
         "shopId": main_item_info.get("creater"),
@@ -2390,7 +2408,7 @@ async def _outfit_combination_product(state: AgentState) -> dict:
             logger.info("[节点3-商品驱动] 品类 %s 无候选商品，跳过", cat)
             continue
         # 取 Top5 候选（与风格驱动一致）
-        top5 = candidates[:5]
+        top5 = candidates[:SEARCH_LIMIT_PER_CATEGORY]
         cat_list = []
         for c in top5:
             try:
@@ -2402,6 +2420,7 @@ async def _outfit_combination_product(state: AgentState) -> dict:
                 "name": None,
                 "image": None,
                 "price": c.get("price"),
+                "styleTags": c.get("style_tags") or [],
                 "category": cat,
                 "color": c.get("color"),
                 "shopId": c.get("shop_id"),
@@ -2413,7 +2432,10 @@ async def _outfit_combination_product(state: AgentState) -> dict:
         cat_lists.append(cat_list)
 
     # 笛卡尔积组合（与风格驱动一致）
+    budget = PurchaseBudget.from_state(state)
     if not cat_lists:
+        if not within_purchase_budget([main_item_dict], budget):
+            return {"outfit_candidates": [], "error": "主商品的需购总价不符合预算或价格未知"}
         # 无互补候选，只返回主商品 1 套
         logger.warning("[节点3-商品驱动] 无任何互补候选，仅返回主商品 1 套: taskId=%s", task_id)
         return {
@@ -2424,7 +2446,13 @@ async def _outfit_combination_product(state: AgentState) -> dict:
         }
 
     # 限制组合数上限（与风格驱动一致，上限 15）
-    combos = list(itertools.product(*cat_lists))[:15]
+    comp_items = [it for group in cat_lists for it in group]
+    details = await _combination_details({it["itemId"] for it in comp_items if it.get("itemId")})
+    for item in comp_items:
+        detail = details.get(item["itemId"], {})
+        item.update(name=detail.get("name"), image=detail.get("image"), price=detail.get("price", item["price"]))
+    combos = _shortlist_combinations(cat_lists, [main_item_dict], budget, seen_item_ids,
+                                     feedback_parsed.get("target_category") if is_replace_single else None)
     logger.info("[节点3-商品驱动] 笛卡尔积组合数: %d", len(combos))
 
     # 构造候选搭配（主商品 + 各品类候选）
@@ -2478,37 +2506,20 @@ async def _outfit_combination_product(state: AgentState) -> dict:
         else:
             logger.warning("[节点3-商品驱动][反馈轮] 所有组合均已推荐过，降级为不去重")
 
-    # 批量补全所有候选的商品详情（name/image/price）
-    all_comp_ids = set()
-    for cand in all_candidates:
-        for it in cand["items"]:
-            if it.get("isMain") or it.get("itemId") is None:
-                continue
-            all_comp_ids.add(it["itemId"])
-    if all_comp_ids:
-        try:
-            java_client = await get_java_client()
-            details_list = await java_client.get_items_by_ids(list(all_comp_ids))
-            details_map = {int(d["id"]): d for d in details_list if d and d.get("id")}
-            for cand in all_candidates:
-                for it in cand["items"]:
-                    if it.get("isMain") or it.get("itemId") is None:
-                        continue
-                    d = details_map.get(it["itemId"], {})
-                    if d:
-                        it["name"] = d.get("name")
-                        it["image"] = d.get("image")
-                        it["price"] = d.get("price") or it.get("price")
-        except Exception as e:
-            logger.warning("[节点3-商品驱动] 互补商品详情查询失败: %s", e)
-
     # LLM Top3 决策（与风格驱动一致）
     # 输入 Top10 候选 + 主商品信息，LLM 选出最优 3 套并给理由
     # 反馈轮传入 history_outfits / dislike_colors 让 LLM 避开历史方向
-    top10 = all_candidates[:10]
+    top10 = [candidate for candidate in all_candidates
+             if within_purchase_budget(candidate["items"], budget)]
+    top10 = rank_purchase_candidates(top10, budget)[:10]
+    if not top10:
+        return {"outfit_candidates": [], "error": "没有可确认符合需购商品预算的搭配，请调整预算或商品"}
     try:
         llm_client = await get_llm_client()
         user_intent = {
+            "scene_desc": state.get("scene_desc"),
+            "style_tags": state.get("want_style_tags") or [],
+            "budget_target_cents": budget.target,
             "main_item": {
                 "name": main_item_info.get("name"),
                 "category": main_category_cn,

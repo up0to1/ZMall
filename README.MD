@@ -89,17 +89,15 @@ flowchart TD
 
 ## 用 Codex 启动
 
-将下面整段复制给 Codex，在准备部署的电脑上执行。完整开发工作区包含 `deploy/README.md`、本机 Compose 配置和六个 `db/hm-*.sql`。已有工作站使用 `zmall`。公开副本需要另外准备与当前页面配套的部署工具和本地输入。
+将下面整段复制给 Codex，在准备部署的电脑上执行。新机器使用仓库中的六库表结构、服务默认配置和合成演示数据初始化。本机已有的 `zmall` 工作站可以直接复用。[部署指南](deploy/DEMO.md)
 
 ```text
 请帮我把 https://github.com/up0to1/ZMall.git 克隆到本机并部署运行，直接执行并验证结果。
-1. 如果当前目录已有这个仓库，复用工作区并保留本地改动。先读 README.MD，核对 deploy/README.md 是否存在；
-   若缺部署工具，列出所需目录并询问完整工作区的本机路径。工具齐备后读取部署指南；
-   如果 Docker 里已有 zmall，再读 docs/deployment/workstation-docker-handoff-20261105.md。
+1. 如果当前目录已有这个仓库，复用工作区并保留本地改动。先读 README.MD 和 deploy/DEMO.md。
 2. 检查 Docker、Compose、项目工具链、端口和部署输入。已有 zmall 时复用当前实际生效的
    Compose 配置、覆盖文件和数据卷，只启动缺少的服务，避免新建第二套环境。
-3. 新机器按部署指南的 dev-host 方式准备 zmall，启动中间件、Nginx 和本机业务服务。
-   如果缺少 SQL、配置或密钥，列出准确文件名、放置位置和受阻服务，只让我提供本机路径。
+3. 新机器按部署指南安装部署工具依赖，生成本机凭据，用 container 模式依次 prepare、config、up 和 smoke。
+   首次启动使用仓库自带的空库结构与演示商品。根据实际端口打开页面。
    保留现有数据卷，凭据留在本机。AI 模型未配置时先验证商城，付费调用前单独询问。
 4. 等待服务就绪。用浏览器打开商城、商家登录页和平台管理入口，在商城搜索一件商品并打开详情，
    确认页面显示商品、价格和规格。最后给出实际访问地址、各项验证结果及仍缺的输入。
@@ -118,7 +116,7 @@ flowchart TD
 | 3 · 真实服务联调 | 启动配套版本的本机 `zmall` 后执行 `npm run test:integration:zmall`。[Playwright 联调用例](tests/live) | 通过真实网关搜索商品、进入详情，对照接口核验选中 SKU、价格与商品图。下单、扣款与退货按各自场景单独验收。 |
 | 4 · 性能测试 | 用 JMeter 打开业务后端或 AI 功能测试计划（开发工作区在 `tests/performance/`），核对目标地址、模拟用户 CSV 和线程数，再运行所选场景。 | 按场景查看成功率、响应时间及业务结果；秒杀场景还需核对库存和每人限购数量。 |
 
-Playwright 用例和运行配置已公开。执行 `npx playwright test --list` 可查看用例。第 2 步针对截图中的改造版前端，公开分支中的旧页面与部分用例存在版本差异；可将 `ZMALL_BROWSER_HTML_DIR` 指向配套工作区的 `zmall-nginx/html`。独立的 Node 页面逻辑用例位于本地 `tests/frontend/`。
+Playwright 默认从当前仓库加载前端页面。执行 `npx playwright test --list` 可查看用例。跨版本测试可以用 `ZMALL_BROWSER_HTML_DIR` 指定另一份静态页面。独立的 Node 页面逻辑用例位于本地 `tests/frontend/`。
 
 ## 工程导航
 

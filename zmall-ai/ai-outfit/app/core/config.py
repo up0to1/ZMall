@@ -8,6 +8,7 @@ class Settings(BaseSettings):
     port: int = 9001
 
     nacos_server: str = "192.168.59.128:8848"
+    nacos_register_ip: str = ""  # NACOS_REGISTER_IP; empty means auto detection
     nacos_username: str = ""
     nacos_password: str = ""
 
@@ -30,6 +31,8 @@ class Settings(BaseSettings):
     rabbitmq_password: str = ""
     # 与 Java 侧 shared-rabbitmq.yaml 的 virtual-host 保持一致（默认 /hmall）
     rabbitmq_vhost: str = "/hmall"
+    user_behavior_consumer_enabled: bool = True
+    user_behavior_cloud_embedding_enabled: bool = False
 
     # ===== MySQL（对账脚本 reconcile_mysql_qdrant.py 使用，主流程不依赖）=====
     # 补充 mysql_* 字段，否则对账脚本 settings.mysql_* 引用崩溃

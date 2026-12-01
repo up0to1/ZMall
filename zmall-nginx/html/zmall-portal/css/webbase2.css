@@ -58,7 +58,7 @@ h3, p {
 }
 
 a:hover {
-	color: #e82633
+	color: #505050
 }
 
 em {
@@ -151,7 +151,7 @@ ul.brand-list li {
 	padding: 0;
 	z-index: 2;
 	background-color: #EAEAEA;
-	color: #626060;
+	color: #606060;
 	padding-left: 25px
 }
 
@@ -166,7 +166,7 @@ ul.brand-list li {
 }
 
 .header {
-	border-bottom: 2px solid #b1191a
+	border-bottom: 2px solid #393939
 }
 
 .logo-bd {
@@ -195,13 +195,13 @@ ul.brand-list li {
 .search .input-append .input-error {
 	border-radius: 0;
 	padding: 5px;
-	border: 2px solid #c81523 !important
+	border: 2px solid #3c3c3c !important
 }
 
 .search .input-append .btn-danger {
 	border-radius: 0;
-	border-color: #c81523;
-	background: #c81523;
+	border-color: #3c3c3c;
+	background: #3c3c3c;
 	font-family: "微软雅黑";
 	line-height: 22px;
 	height: 32px
@@ -252,7 +252,7 @@ ul.brand-list li {
 
 .shopnum {
 	position: absolute;
-	background: #c81623;
+	background: #3d3d3d;
 	color: #fff;
 	padding: 4px;
 	border-radius: 6px;
@@ -264,7 +264,7 @@ ul.brand-list li {
 }
 
 .NavList .all-sort {
-	background: #b1191a;
+	background: #393939;
 	color: #fff;
 	text-align: center
 }
@@ -274,7 +274,7 @@ ul.brand-list li {
 }
 
 .SortList .all-sort-list {
-	background: #c81623
+	background: #3d3d3d
 }
 
 .navArea ul.nav li {
@@ -353,8 +353,8 @@ ul.brand-list li {
 }
 
 .Mod-list {
-	border-bottom: 1px solid #e4e1e1;
-	border-top: 1px solid #e4e1e1
+	border-bottom: 1px solid #e2e2e2;
+	border-top: 1px solid #e2e2e2
 }
 
 .Mod-list .yui3-g {
@@ -382,7 +382,7 @@ ul.brand-list li {
 }
 
 #service span {
-	color: #68BAED;
+	color: #acacac;
 	cursor: pointer
 }
 
@@ -391,7 +391,7 @@ ul.brand-list li {
 }
 
 #service ul li a:hover {
-	color: #68BAED
+	color: #acacac
 }
 /*!plugins/cssgrids/cssgrids-min.css*/
 /*!
@@ -669,7 +669,7 @@ dfn {
 }
 
 mark {
-	background-color: #ff0;
+	background-color: #eee;
 	color: #000
 }
 
@@ -1493,15 +1493,15 @@ template {
 .datepicker table tr td.today, .datepicker table tr td.today:hover,
 	.datepicker table tr td.today.disabled, .datepicker table tr td.today.disabled:hover
 	{
-	color: #f89406
+	color: #9f9f9f
 }
 
 .datepicker table tr td.today:hover:hover {
-	color: #f89406
+	color: #9f9f9f
 }
 
 .datepicker table tr td.today.active:hover {
-	color: #f89406
+	color: #9f9f9f
 }
 
 .datepicker table tr td.range, .datepicker table tr td.range:hover,
@@ -1516,7 +1516,7 @@ template {
 .datepicker table tr td.range.today, .datepicker table tr td.range.today:hover,
 	.datepicker table tr td.range.today.disabled, .datepicker table tr td.range.today.disabled:hover
 	{
-	color: #f89406
+	color: #9f9f9f
 }
 
 .datepicker table tr td.selected, .datepicker table tr td.selected:hover,
@@ -1531,8 +1531,8 @@ template {
 .datepicker table tr td.active, .datepicker table tr td.active:hover,
 	.datepicker table tr td.active.disabled, .datepicker table tr td.active.disabled:hover
 	{
-	background-color: #28a3ef;
-	border-color: #2861ef;
+	background-color: #8e8e8e;
+	border-color: #5f5f5f;
 	color: #fff;
 	text-shadow: 0 -1px 0 rgba(0, 0, 0, .25)
 }
@@ -1564,8 +1564,8 @@ template {
 .datepicker table tr td span.active, .datepicker table tr td span.active:hover,
 	.datepicker table tr td span.active.disabled, .datepicker table tr td span.active.disabled:hover
 	{
-	background-color: #28a3ef;
-	border-color: #2861ef;
+	background-color: #8e8e8e;
+	border-color: #5f5f5f;
 	color: #fff;
 	text-shadow: 0 -1px 0 rgba(0, 0, 0, .25)
 }
@@ -1934,14 +1934,14 @@ template {
 	color: #fff;
 	text-align: center;
 	text-shadow: 1px 1px 1px rgba(0, 0, 0, .3);
-	background: #28a3ef;
-	background: -webkit-linear-gradient(top, #28a3ef 0, #28a3ef 100%);
-	background: -webkit-gradient(linear, left top, left bottom, color-stop(0, #28a3ef),
-		color-stop(100%, #28a3ef));
-	background: -moz-linear-gradient(top, #28a3ef 0, #28a3ef 100%);
-	background: -ms-linear-gradient(top, #28a3ef 0, #28a3ef 100%);
-	background: -o-linear-gradient(top, #28a3ef 0, #28a3ef 100%);
-	background: linear-gradient(to bottom, #28a3ef 0, #28a3ef 100%);
+	background: #8e8e8e;
+	background: -webkit-linear-gradient(top, #8e8e8e 0, #8e8e8e 100%);
+	background: -webkit-gradient(linear, left top, left bottom, color-stop(0, #8e8e8e),
+		color-stop(100%, #8e8e8e));
+	background: -moz-linear-gradient(top, #8e8e8e 0, #8e8e8e 100%);
+	background: -ms-linear-gradient(top, #8e8e8e 0, #8e8e8e 100%);
+	background: -o-linear-gradient(top, #8e8e8e 0, #8e8e8e 100%);
+	background: linear-gradient(to bottom, #8e8e8e 0, #8e8e8e 100%);
 	width: 20px;
 	height: 20px;
 	line-height: 20px;
@@ -2238,7 +2238,7 @@ template {
 }
 
 .sui-suggestion-container strong {
-	color: #9d261d
+	color: #3f3f3f
 }
 /*!plugins/sui/sui.min.css*/
 /*!
@@ -2440,12 +2440,12 @@ body {
 }
 
 a {
-	color: #28a3ef;
+	color: #8e8e8e;
 	text-decoration: none
 }
 
 a:hover, a:focus {
-	color: #4cb9fc;
+	color: #a7a7a7;
 	text-decoration: underline
 }
 
@@ -2885,47 +2885,47 @@ a.sui-muted:hover, a.sui-muted:focus {
 }
 
 .sui-text {
-	color: #28a3ef
+	color: #8e8e8e
 }
 
 .sui-text-warning {
-	color: #ff7300
+	color: #888888
 }
 
 a.sui-text-warning:hover, a.sui-text-warning:focus {
-	color: #cc5c00
+	color: #6d6d6d
 }
 
 .sui-text-error {
-	color: #ea4a36
+	color: #6b6b6b
 }
 
 a.sui-text-error:hover, a.sui-text-error:focus {
-	color: #d72c16
+	color: #4f4f4f
 }
 
 .sui-text-danger {
-	color: #ea4a36
+	color: #6b6b6b
 }
 
 a.sui-text-danger:hover, a.sui-text-danger:focus {
-	color: #d72c16
+	color: #4f4f4f
 }
 
 .sui-text-info {
-	color: #2597dd
+	color: #848484
 }
 
 a.sui-text-info:hover, a.sui-text-info:focus {
-	color: #1c7ab3
+	color: #6a6a6a
 }
 
 .sui-text-success {
-	color: #22cd6e
+	color: #a2a2a2
 }
 
 a.sui-text-success:hover, a.sui-text-success:focus {
-	color: #1ba157
+	color: #7f7f7f
 }
 
 .sui-text-disabled {
@@ -3174,8 +3174,8 @@ code, .sui-code, pre, .sui-pre {
 
 code, .sui-code {
 	padding: 2px 4px;
-	color: #d14;
-	background-color: #f7f7f9;
+	color: #444;
+	background-color: #f7f7f7;
 	white-space: nowrap
 }
 
@@ -4665,7 +4665,7 @@ pre code, .sui-pre code, pre .sui-code, .sui-pre .sui-code {
 }
 
 .sui-form .input-default:focus {
-	border-color: #28a3ef;
+	border-color: #8e8e8e;
 	outline: 0;
 	outline: thin dotted \9
 }
@@ -4708,7 +4708,7 @@ pre code, .sui-pre code, pre .sui-code, .sui-pre .sui-code {
 	.sui-form input[type=email]:focus, .sui-form input[type=url]:focus,
 	.sui-form input[type=search]:focus, .sui-form input[type=tel]:focus,
 	.sui-form input[type=color]:focus, .sui-form .uneditable-input:focus {
-	border-color: #28a3ef;
+	border-color: #8e8e8e;
 	outline: 0;
 	outline: thin dotted \9
 }
@@ -4999,7 +4999,7 @@ pre code, .sui-pre code, pre .sui-code, .sui-pre .sui-code {
 	.sui-form input[type=search].input-default:focus, .sui-form input[type=tel].input-default:focus,
 	.sui-form input[type=color].input-default:focus, .sui-form .uneditable-input.input-default:focus
 	{
-	border-color: #28a3ef;
+	border-color: #8e8e8e;
 	outline: 0;
 	outline: thin dotted \9
 }
@@ -5339,12 +5339,12 @@ pre code, .sui-pre code, pre .sui-code, .sui-pre .sui-code {
 
 .sui-form .warning .control-label, .sui-form .warning .help-block,
 	.sui-form .warning .help-inline {
-	color: #ff7300
+	color: #888888
 }
 
 .sui-form .warning input, .sui-form .warning select, .sui-form .warning textarea
 	{
-	border-color: #ff7300;
+	border-color: #888888;
 	-webkit-box-shadow: inset 0 1px 1px rgba(0, 0, 0, .075);
 	-moz-box-shadow: inset 0 1px 1px rgba(0, 0, 0, .075);
 	box-shadow: inset 0 1px 1px rgba(0, 0, 0, .075)
@@ -5352,24 +5352,24 @@ pre code, .sui-pre code, pre .sui-code, .sui-pre .sui-code {
 
 .sui-form .warning input:focus, .sui-form .warning select:focus,
 	.sui-form .warning textarea:focus {
-	border-color: #cc5c00
+	border-color: #6d6d6d
 }
 
 .sui-form .warning .input-prepend .add-on, .sui-form .warning .input-append .add-on
 	{
-	color: #ff7300;
-	background-color: #fcf8e3;
-	border-color: #ff7300
+	color: #888888;
+	background-color: #f7f7f7;
+	border-color: #888888
 }
 
 .sui-form .error .control-label, .sui-form .error .help-block, .sui-form .error .help-inline
 	{
-	color: #ea4a36
+	color: #6b6b6b
 }
 
 .sui-form .error input, .sui-form .error select, .sui-form .error textarea
 	{
-	border-color: #ea4a36;
+	border-color: #6b6b6b;
 	-webkit-box-shadow: inset 0 1px 1px rgba(0, 0, 0, .075);
 	-moz-box-shadow: inset 0 1px 1px rgba(0, 0, 0, .075);
 	box-shadow: inset 0 1px 1px rgba(0, 0, 0, .075)
@@ -5377,24 +5377,24 @@ pre code, .sui-pre code, pre .sui-code, .sui-pre .sui-code {
 
 .sui-form .error input:focus, .sui-form .error select:focus, .sui-form .error textarea:focus
 	{
-	border-color: #d72c16
+	border-color: #4f4f4f
 }
 
 .sui-form .error .input-prepend .add-on, .sui-form .error .input-append .add-on
 	{
-	color: #ea4a36;
-	background-color: #f2dede;
-	border-color: #ea4a36
+	color: #6b6b6b;
+	background-color: #e2e2e2;
+	border-color: #6b6b6b
 }
 
 .sui-form .success .control-label, .sui-form .success .help-block,
 	.sui-form .success .help-inline {
-	color: #22cd6e
+	color: #a2a2a2
 }
 
 .sui-form .success input, .sui-form .success select, .sui-form .success textarea
 	{
-	border-color: #22cd6e;
+	border-color: #a2a2a2;
 	-webkit-box-shadow: inset 0 1px 1px rgba(0, 0, 0, .075);
 	-moz-box-shadow: inset 0 1px 1px rgba(0, 0, 0, .075);
 	box-shadow: inset 0 1px 1px rgba(0, 0, 0, .075)
@@ -5402,24 +5402,24 @@ pre code, .sui-pre code, pre .sui-code, .sui-pre .sui-code {
 
 .sui-form .success input:focus, .sui-form .success select:focus,
 	.sui-form .success textarea:focus {
-	border-color: #1ba157
+	border-color: #7f7f7f
 }
 
 .sui-form .success .input-prepend .add-on, .sui-form .success .input-append .add-on
 	{
-	color: #22cd6e;
-	background-color: #dff0d8;
-	border-color: #22cd6e
+	color: #a2a2a2;
+	background-color: #ebebeb;
+	border-color: #a2a2a2
 }
 
 .sui-form .info .control-label, .sui-form .info .help-block, .sui-form .info .help-inline
 	{
-	color: #2597dd
+	color: #848484
 }
 
 .sui-form .info input, .sui-form .info select, .sui-form .info textarea
 	{
-	border-color: #2597dd;
+	border-color: #848484;
 	-webkit-box-shadow: inset 0 1px 1px rgba(0, 0, 0, .075);
 	-moz-box-shadow: inset 0 1px 1px rgba(0, 0, 0, .075);
 	box-shadow: inset 0 1px 1px rgba(0, 0, 0, .075)
@@ -5427,69 +5427,69 @@ pre code, .sui-pre code, pre .sui-code, .sui-pre .sui-code {
 
 .sui-form .info input:focus, .sui-form .info select:focus, .sui-form .info textarea:focus
 	{
-	border-color: #1c7ab3
+	border-color: #6a6a6a
 }
 
 .sui-form .info .input-prepend .add-on, .sui-form .info .input-append .add-on
 	{
-	color: #2597dd;
-	background-color: #d9edf7;
-	border-color: #2597dd
+	color: #848484;
+	background-color: #e9e9e9;
+	border-color: #848484
 }
 
 .sui-form input:focus:invalid, .sui-form textarea:focus:invalid,
 	.sui-form select:focus:invalid {
-	color: #b94a48;
-	border-color: #ee5f5b
+	color: #616161;
+	border-color: #7d7d7d
 }
 
 .sui-form input:focus:invalid:focus, .sui-form textarea:focus:invalid:focus,
 	.sui-form select:focus:invalid:focus {
-	border-color: #e9322d
+	border-color: #595959
 }
 
 .sui-form .input-warning {
-	border-color: #ff7300;
+	border-color: #888888;
 	-webkit-box-shadow: inset 0 1px 1px rgba(0, 0, 0, .075);
 	-moz-box-shadow: inset 0 1px 1px rgba(0, 0, 0, .075);
 	box-shadow: inset 0 1px 1px rgba(0, 0, 0, .075)
 }
 
 .sui-form .input-warning:focus {
-	border-color: #cc5c00
+	border-color: #6d6d6d
 }
 
 .sui-form .input-error {
-	border-color: #ea4a36;
+	border-color: #6b6b6b;
 	-webkit-box-shadow: inset 0 1px 1px rgba(0, 0, 0, .075);
 	-moz-box-shadow: inset 0 1px 1px rgba(0, 0, 0, .075);
 	box-shadow: inset 0 1px 1px rgba(0, 0, 0, .075)
 }
 
 .sui-form .input-error:focus {
-	border-color: #d72c16
+	border-color: #4f4f4f
 }
 
 .sui-form .input-success {
-	border-color: #22cd6e;
+	border-color: #a2a2a2;
 	-webkit-box-shadow: inset 0 1px 1px rgba(0, 0, 0, .075);
 	-moz-box-shadow: inset 0 1px 1px rgba(0, 0, 0, .075);
 	box-shadow: inset 0 1px 1px rgba(0, 0, 0, .075)
 }
 
 .sui-form .input-success:focus {
-	border-color: #1ba157
+	border-color: #7f7f7f
 }
 
 .sui-form .input-info {
-	border-color: #2597dd;
+	border-color: #848484;
 	-webkit-box-shadow: inset 0 1px 1px rgba(0, 0, 0, .075);
 	-moz-box-shadow: inset 0 1px 1px rgba(0, 0, 0, .075);
 	box-shadow: inset 0 1px 1px rgba(0, 0, 0, .075)
 }
 
 .sui-form .input-info:focus {
-	border-color: #1c7ab3
+	border-color: #6a6a6a
 }
 
 .sui-form textarea.input-warning, .sui-form input[type=text].input-warning,
@@ -5500,7 +5500,7 @@ pre code, .sui-pre code, pre .sui-code, .sui-pre .sui-code {
 	.sui-form input[type=email].input-warning, .sui-form input[type=url].input-warning,
 	.sui-form input[type=search].input-warning, .sui-form input[type=tel].input-warning,
 	.sui-form input[type=color].input-warning {
-	border-color: #ff7300;
+	border-color: #888888;
 	-webkit-box-shadow: inset 0 1px 1px rgba(0, 0, 0, .075);
 	-moz-box-shadow: inset 0 1px 1px rgba(0, 0, 0, .075);
 	box-shadow: inset 0 1px 1px rgba(0, 0, 0, .075)
@@ -5514,7 +5514,7 @@ pre code, .sui-pre code, pre .sui-code, .sui-pre .sui-code {
 	.sui-form input[type=email].input-warning:focus, .sui-form input[type=url].input-warning:focus,
 	.sui-form input[type=search].input-warning:focus, .sui-form input[type=tel].input-warning:focus,
 	.sui-form input[type=color].input-warning:focus {
-	border-color: #cc5c00
+	border-color: #6d6d6d
 }
 
 .sui-form textarea.input-success, .sui-form input[type=text].input-success,
@@ -5525,7 +5525,7 @@ pre code, .sui-pre code, pre .sui-code, .sui-pre .sui-code {
 	.sui-form input[type=email].input-success, .sui-form input[type=url].input-success,
 	.sui-form input[type=search].input-success, .sui-form input[type=tel].input-success,
 	.sui-form input[type=color].input-success {
-	border-color: #22cd6e;
+	border-color: #a2a2a2;
 	-webkit-box-shadow: inset 0 1px 1px rgba(0, 0, 0, .075);
 	-moz-box-shadow: inset 0 1px 1px rgba(0, 0, 0, .075);
 	box-shadow: inset 0 1px 1px rgba(0, 0, 0, .075)
@@ -5539,7 +5539,7 @@ pre code, .sui-pre code, pre .sui-code, .sui-pre .sui-code {
 	.sui-form input[type=email].input-success:focus, .sui-form input[type=url].input-success:focus,
 	.sui-form input[type=search].input-success:focus, .sui-form input[type=tel].input-success:focus,
 	.sui-form input[type=color].input-success:focus {
-	border-color: #1ba157
+	border-color: #7f7f7f
 }
 
 .sui-form textarea.input-error, .sui-form input[type=text].input-error,
@@ -5550,7 +5550,7 @@ pre code, .sui-pre code, pre .sui-code, .sui-pre .sui-code {
 	.sui-form input[type=email].input-error, .sui-form input[type=url].input-error,
 	.sui-form input[type=search].input-error, .sui-form input[type=tel].input-error,
 	.sui-form input[type=color].input-error {
-	border-color: #ea4a36;
+	border-color: #6b6b6b;
 	-webkit-box-shadow: inset 0 1px 1px rgba(0, 0, 0, .075);
 	-moz-box-shadow: inset 0 1px 1px rgba(0, 0, 0, .075);
 	box-shadow: inset 0 1px 1px rgba(0, 0, 0, .075)
@@ -5564,7 +5564,7 @@ pre code, .sui-pre code, pre .sui-code, .sui-pre .sui-code {
 	.sui-form input[type=email].input-error:focus, .sui-form input[type=url].input-error:focus,
 	.sui-form input[type=search].input-error:focus, .sui-form input[type=tel].input-error:focus,
 	.sui-form input[type=color].input-error:focus {
-	border-color: #d72c16
+	border-color: #4f4f4f
 }
 
 .sui-form textarea.input-info, .sui-form input[type=text].input-info,
@@ -5575,7 +5575,7 @@ pre code, .sui-pre code, pre .sui-code, .sui-pre .sui-code {
 	.sui-form input[type=email].input-info, .sui-form input[type=url].input-info,
 	.sui-form input[type=search].input-info, .sui-form input[type=tel].input-info,
 	.sui-form input[type=color].input-info {
-	border-color: #2597dd;
+	border-color: #848484;
 	-webkit-box-shadow: inset 0 1px 1px rgba(0, 0, 0, .075);
 	-moz-box-shadow: inset 0 1px 1px rgba(0, 0, 0, .075);
 	box-shadow: inset 0 1px 1px rgba(0, 0, 0, .075)
@@ -5589,7 +5589,7 @@ pre code, .sui-pre code, pre .sui-code, .sui-pre .sui-code {
 	.sui-form input[type=email].input-info:focus, .sui-form input[type=url].input-info:focus,
 	.sui-form input[type=search].input-info:focus, .sui-form input[type=tel].input-info:focus,
 	.sui-form input[type=color].input-info:focus {
-	border-color: #1c7ab3
+	border-color: #6a6a6a
 }
 
 .sui-form .input-date {
@@ -5694,8 +5694,8 @@ pre code, .sui-pre code, pre .sui-code, .sui-pre .sui-code {
 }
 
 .sui-form .input-append .active, .sui-form .input-prepend .active {
-	background-color: #a9dba9;
-	border-color: #46a546
+	background-color: #cdcdcd;
+	border-color: #8a8a8a
 }
 
 .sui-form .input-inner {
@@ -5752,8 +5752,8 @@ pre code, .sui-pre code, pre .sui-code, .sui-pre .sui-code {
 }
 
 .sui-form .input-inner .active {
-	background-color: #a9dba9;
-	border-color: #46a546
+	background-color: #cdcdcd;
+	border-color: #8a8a8a
 }
 
 .sui-form .input-inner input, .sui-form .input-inner select, .sui-form .input-inner .uneditable-input
@@ -6124,17 +6124,17 @@ pre code, .sui-pre code, pre .sui-code, .sui-pre .sui-code {
 .checkbox-pretty.checked>span:before, .radio-pretty.checked>span:before
 	{
 	content: "\e607";
-	color: #28a3ef
+	color: #8e8e8e
 }
 
 .checkbox-pretty.halfchecked>span:before, .radio-pretty.halfchecked>span:before
 	{
 	content: "\e606";
-	color: #28a3ef
+	color: #8e8e8e
 }
 
 .checkbox-pretty:hover span:before, .radio-pretty:hover span:before {
-	color: #4cb9fc
+	color: #a7a7a7
 }
 
 .checkbox-pretty.inline, .radio-pretty.inline {
@@ -6321,66 +6321,66 @@ pre code, .sui-pre code, pre .sui-code, .sui-pre .sui-code {
 }
 
 .sui-msg.msg-error {
-	color: #ea4a36
+	color: #6b6b6b
 }
 
 .sui-msg.msg-error>.msg-con {
-	border: 1px solid #ffe3e0;
-	background-color: #fff2f2
+	border: 1px solid #e9e9e9;
+	background-color: #f5f5f5
 }
 
 .sui-msg.msg-stop {
-	color: #ea4a36
+	color: #6b6b6b
 }
 
 .sui-msg.msg-stop>.msg-con {
-	border: 1px solid #ffe3e0;
-	background-color: #fff2f2
+	border: 1px solid #e9e9e9;
+	background-color: #f5f5f5
 }
 
 .sui-msg.msg-success {
-	color: #4ab933
+	color: #989898
 }
 
 .sui-msg.msg-success>.msg-con {
-	border: 1px solid #dcf9d6;
-	background-color: #edffe9
+	border: 1px solid #f0f0f0;
+	background-color: #fafafa
 }
 
 .sui-msg.msg-warning {
-	color: #cf700b
+	color: #7d7d7d
 }
 
 .sui-msg.msg-warning>.msg-con {
-	border: 1px solid #fee8d7;
-	background-color: #fef1e3
+	border: 1px solid #ebebeb;
+	background-color: #f3f3f3
 }
 
 .sui-msg.msg-notice {
-	color: #ee9f28
+	color: #a7a7a7
 }
 
 .sui-msg.msg-notice>.msg-con {
-	border: 1px solid #faf1d7;
-	background-color: #fffff1
+	border: 1px solid #f1f1f1;
+	background-color: #fefefe
 }
 
 .sui-msg.msg-tips {
-	color: #ee9f28
+	color: #a7a7a7
 }
 
 .sui-msg.msg-tips>.msg-con {
-	border: 1px solid #faf1d7;
-	background-color: #fffff1
+	border: 1px solid #f1f1f1;
+	background-color: #fefefe
 }
 
 .sui-msg.msg-info {
-	color: #3a9ed5
+	color: #8d8d8d
 }
 
 .sui-msg.msg-info>.msg-con {
-	border: 1px solid #e4f3fd;
-	background-color: #f2faff
+	border: 1px solid #f1f1f1;
+	background-color: #f9f9f9
 }
 
 .sui-msg.msg-question {
@@ -6764,11 +6764,11 @@ pre code, .sui-pre code, pre .sui-code, .sui-pre .sui-code {
 
 .sui-table.table-sideheader.table-primary.table-vzebra tr th, .sui-table.table-sideheader.table-primary.table-zebra tr th
 	{
-	background-color: #4cb9fc
+	background-color: #a7a7a7
 }
 
 .sui-table.table-sideheader.table-nobordered.table-primary th {
-	background-color: #4cb9fc
+	background-color: #a7a7a7
 }
 
 .sui-table.table-sideheader.table-bordered-simple td {
@@ -7031,8 +7031,8 @@ pre code, .sui-pre code, pre .sui-code, .sui-pre .sui-code {
 }
 
 .sui-table.table-primary th {
-	background-color: #28a3ef;
-	border-left: 1px solid #4cb9fc;
+	background-color: #8e8e8e;
+	border-left: 1px solid #a7a7a7;
 	color: #fff
 }
 
@@ -7121,35 +7121,35 @@ pre code, .sui-pre code, pre .sui-code, .sui-pre .sui-code {
 }
 
 .sui-table tbody tr.success>td {
-	background-color: #dff0d8
+	background-color: #ebebeb
 }
 
 .sui-table tbody tr.error>td {
-	background-color: #f2dede
+	background-color: #e2e2e2
 }
 
 .sui-table tbody tr.warning>td {
-	background-color: #fcf8e3
+	background-color: #f7f7f7
 }
 
 .sui-table tbody tr.info>td {
-	background-color: #d9edf7
+	background-color: #e9e9e9
 }
 
 .sui-table .table-hover tbody tr.success:hover>td {
-	background-color: #d0e9c6
+	background-color: #e1e1e1
 }
 
 .sui-table .table-hover tbody tr.error:hover>td {
-	background-color: #ebcccc
+	background-color: #d3d3d3
 }
 
 .sui-table .table-hover tbody tr.warning:hover>td {
-	background-color: #faf2cc
+	background-color: #f1f1f1
 }
 
 .sui-table .table-hover tbody tr.info:hover>td {
-	background-color: #c4e3f3
+	background-color: #dedede
 }
 
 .sui-dropup, .sui-dropdown {
@@ -7382,7 +7382,7 @@ pre code, .sui-pre code, pre .sui-code, .sui-pre .sui-code {
 	.dropdown-submenu:hover>a, .dropdown-submenu:focus>a {
 	text-decoration: none;
 	color: #fff;
-	background-color: #40adf1
+	background-color: #9b9b9b
 }
 
 .sui-dropdown-menu>.active a, .sui-dropdown-menu>.active a:hover,
@@ -7390,7 +7390,7 @@ pre code, .sui-pre code, pre .sui-code, .sui-pre .sui-code {
 	color: #fff;
 	text-decoration: none;
 	outline: 0;
-	background-color: #28a3ef
+	background-color: #8e8e8e
 }
 
 .sui-dropdown-menu>.disabled>a, .sui-dropdown-menu>.disabled>a:hover,
@@ -7652,13 +7652,13 @@ pre code, .sui-pre code, pre .sui-code, .sui-pre .sui-code {
 }
 
 .sui-close:hover, .sui-close:focus {
-	color: #ff5050;
+	color: #757575;
 	text-decoration: none;
 	cursor: pointer
 }
 
 .sui-close:focus {
-	color: #dd5050
+	color: #6e6e6e
 }
 
 button.sui-close {
@@ -7789,15 +7789,15 @@ input[type=submit].btn-block, input[type=reset].btn-block, input[type=button].bt
 
 .btn-primary {
 	color: #fff;
-	background-color: #28a3ef;
+	background-color: #8e8e8e;
 	filter: progid:DXImageTransform.Microsoft.gradient(enabled=false);
-	border: 1px solid #1299ec
+	border: 1px solid #828282
 }
 
 .btn-primary:hover, .btn-primary:focus {
 	color: #fff;
-	background-color: #4cb9fc;
-	border: 1px solid #33affc
+	background-color: #a7a7a7;
+	border: 1px solid #9a9a9a
 }
 
 .btn-primary.disabled, .btn-primary[disabled], .btn-primary.disabled:hover,
@@ -7810,21 +7810,21 @@ input[type=submit].btn-block, input[type=reset].btn-block, input[type=button].bt
 }
 
 .btn-primary:active, .btn-primary.active {
-	background-color: #1299ec;
-	border: 1px solid #1089d4
+	background-color: #828282;
+	border: 1px solid #757575
 }
 
 .btn-warning {
 	color: #fff;
-	background-color: #fac603;
+	background-color: #c3c3c3;
 	filter: progid:DXImageTransform.Microsoft.gradient(enabled=false);
-	border: 1px solid #e1b203
+	border: 1px solid #afafaf
 }
 
 .btn-warning:hover, .btn-warning:focus {
 	color: #fff;
-	background-color: #fbd238;
-	border: 1px solid #facc1f
+	background-color: #d0d0d0;
+	border: 1px solid #c9c9c9
 }
 
 .btn-warning.disabled, .btn-warning[disabled], .btn-warning.disabled:hover,
@@ -7837,21 +7837,21 @@ input[type=submit].btn-block, input[type=reset].btn-block, input[type=button].bt
 }
 
 .btn-warning:active, .btn-warning.active {
-	background-color: #e1b203;
-	border: 1px solid #c89e02
+	background-color: #afafaf;
+	border: 1px solid #9c9c9c
 }
 
 .btn-danger {
 	color: #fff;
-	background-color: #ea4a36;
+	background-color: #6b6b6b;
 	filter: progid:DXImageTransform.Microsoft.gradient(enabled=false);
-	border: 1px solid #e8351f
+	border: 1px solid #595959
 }
 
 .btn-danger:hover, .btn-danger:focus {
 	color: #fff;
-	background-color: #ed6a5a;
-	border: 1px solid #ea5543
+	background-color: #858585;
+	border: 1px solid #737373
 }
 
 .btn-danger.disabled, .btn-danger[disabled], .btn-danger.disabled:hover,
@@ -7864,21 +7864,21 @@ input[type=submit].btn-block, input[type=reset].btn-block, input[type=button].bt
 }
 
 .btn-danger:active, .btn-danger.active {
-	background-color: #e8351f;
-	border: 1px solid #d72c16
+	background-color: #595959;
+	border: 1px solid #4f4f4f
 }
 
 .btn-success {
 	color: #fff;
-	background-color: #43cd6e;
+	background-color: #a9a9a9;
 	filter: progid:DXImageTransform.Microsoft.gradient(enabled=false);
-	border: 1px solid #34c360
+	border: 1px solid #9d9d9d
 }
 
 .btn-success:hover, .btn-success:focus {
 	color: #fff;
-	background-color: #49de79;
-	border: 1px solid #33da69
+	background-color: #b7b7b7;
+	border: 1px solid #aeaeae
 }
 
 .btn-success.disabled, .btn-success[disabled], .btn-success.disabled:hover,
@@ -7891,21 +7891,21 @@ input[type=submit].btn-block, input[type=reset].btn-block, input[type=button].bt
 }
 
 .btn-success:active, .btn-success.active {
-	background-color: #34c360;
-	border: 1px solid #2eaf56
+	background-color: #9d9d9d;
+	border: 1px solid #8d8d8d
 }
 
 .btn-info {
 	color: #fff;
-	background-color: #5bc0de;
+	background-color: #adadad;
 	filter: progid:DXImageTransform.Microsoft.gradient(enabled=false);
-	border: 1px solid #46b8da
+	border: 1px solid #a2a2a2
 }
 
 .btn-info:hover, .btn-info:focus {
 	color: #fff;
-	background-color: #85d0e7;
-	border: 1px solid #70c8e2
+	background-color: #c2c2c2;
+	border: 1px solid #b7b7b7
 }
 
 .btn-info.disabled, .btn-info[disabled], .btn-info.disabled:hover,
@@ -7918,8 +7918,8 @@ input[type=submit].btn-block, input[type=reset].btn-block, input[type=button].bt
 }
 
 .btn-info:active, .btn-info.active {
-	background-color: #46b8da;
-	border: 1px solid #31b0d5
+	background-color: #a2a2a2;
+	border: 1px solid #989898
 }
 
 .btn-inverse {
@@ -7986,14 +7986,14 @@ button.btn.btn-mini, input[type=submit].btn.btn-mini {
 .btn-link {
 	border-color: transparent;
 	cursor: pointer;
-	color: #28a3ef;
+	color: #8e8e8e;
 	-webkit-border-radius: 0;
 	-moz-border-radius: 0;
 	border-radius: 0
 }
 
 .btn-link:hover, .btn-link:focus {
-	color: #4cb9fc;
+	color: #a7a7a7;
 	text-decoration: underline;
 	background-color: transparent;
 	border-color: transparent
@@ -8027,97 +8027,97 @@ button.btn.btn-mini, input[type=submit].btn.btn-mini {
 }
 
 .sui-btn.btn-bordered.btn-primary {
-	border: 1px solid #1299ec;
-	color: #1299ec
+	border: 1px solid #828282;
+	color: #828282
 }
 
 .sui-btn.btn-bordered.btn-primary:hover, .sui-btn.btn-bordered.btn-primary:focus
 	{
-	border: 1px solid #4cb9fc;
+	border: 1px solid #a7a7a7;
 	color: #fff;
-	background-color: #4cb9fc
+	background-color: #a7a7a7
 }
 
 .sui-btn.btn-bordered.btn-primary:active, .sui-btn.btn-bordered.btn-primary.active
 	{
-	background-color: #1aa5fb;
-	border: 1px solid #1aa5fb;
+	background-color: #8e8e8e;
+	border: 1px solid #8e8e8e;
 	color: #fff
 }
 
 .sui-btn.btn-bordered.btn-warning {
-	border: 1px solid #e1b203;
-	color: #e1b203
+	border: 1px solid #afafaf;
+	color: #afafaf
 }
 
 .sui-btn.btn-bordered.btn-warning:hover, .sui-btn.btn-bordered.btn-warning:focus
 	{
-	border: 1px solid #fbd238;
+	border: 1px solid #d0d0d0;
 	color: #fff;
-	background-color: #fbd238
+	background-color: #d0d0d0
 }
 
 .sui-btn.btn-bordered.btn-warning:active, .sui-btn.btn-bordered.btn-warning.active
 	{
-	background-color: #fac706;
-	border: 1px solid #fac706;
+	background-color: #c4c4c4;
+	border: 1px solid #c4c4c4;
 	color: #fff
 }
 
 .sui-btn.btn-bordered.btn-danger {
-	border: 1px solid #e8351f;
-	color: #e8351f
+	border: 1px solid #595959;
+	color: #595959
 }
 
 .sui-btn.btn-bordered.btn-danger:hover, .sui-btn.btn-bordered.btn-danger:focus
 	{
-	border: 1px solid #ed6a5a;
+	border: 1px solid #858585;
 	color: #fff;
-	background-color: #ed6a5a
+	background-color: #858585
 }
 
 .sui-btn.btn-bordered.btn-danger:active, .sui-btn.btn-bordered.btn-danger.active
 	{
-	background-color: #e8402c;
-	border: 1px solid #e8402c;
+	background-color: #626262;
+	border: 1px solid #626262;
 	color: #fff
 }
 
 .sui-btn.btn-bordered.btn-success {
-	border: 1px solid #34c360;
-	color: #34c360
+	border: 1px solid #9d9d9d;
+	color: #9d9d9d
 }
 
 .sui-btn.btn-bordered.btn-success:hover, .sui-btn.btn-bordered.btn-success:focus
 	{
-	border: 1px solid #49de79;
+	border: 1px solid #b7b7b7;
 	color: #fff;
-	background-color: #49de79
+	background-color: #b7b7b7
 }
 
 .sui-btn.btn-bordered.btn-success:active, .sui-btn.btn-bordered.btn-success.active
 	{
-	background-color: #25cf5c;
-	border: 1px solid #25cf5c;
+	background-color: #a3a3a3;
+	border: 1px solid #a3a3a3;
 	color: #fff
 }
 
 .sui-btn.btn-bordered.btn-info {
-	border: 1px solid #46b8da;
-	color: #46b8da
+	border: 1px solid #a2a2a2;
+	color: #a2a2a2
 }
 
 .sui-btn.btn-bordered.btn-info:hover, .sui-btn.btn-bordered.btn-info:focus
 	{
-	border: 1px solid #85d0e7;
+	border: 1px solid #c2c2c2;
 	color: #fff;
-	background-color: #85d0e7
+	background-color: #c2c2c2
 }
 
 .sui-btn.btn-bordered.btn-info:active, .sui-btn.btn-bordered.btn-info.active
 	{
-	background-color: #5bc0de;
-	border: 1px solid #5bc0de;
+	background-color: #adadad;
+	border: 1px solid #adadad;
 	color: #fff
 }
 
@@ -8317,28 +8317,28 @@ button.btn.btn-mini, input[type=submit].btn.btn-mini {
 }
 
 .sui-btn-group.open .dropdown-toggle.btn-primary {
-	background-color: #1299ec;
-	border-color: #1089d4
+	background-color: #828282;
+	border-color: #757575
 }
 
 .sui-btn-group.open .dropdown-toggle.btn-warning {
-	background-color: #e1b203;
-	border-color: #c89e02
+	background-color: #afafaf;
+	border-color: #9c9c9c
 }
 
 .sui-btn-group.open .dropdown-toggle.btn-danger {
-	background-color: #e8351f;
-	border-color: #d72c16
+	background-color: #595959;
+	border-color: #4f4f4f
 }
 
 .sui-btn-group.open .dropdown-toggle.btn-success {
-	background-color: #34c360;
-	border-color: #2eaf56
+	background-color: #9d9d9d;
+	border-color: #8d8d8d
 }
 
 .sui-btn-group.open .dropdown-toggle.btn-info {
-	background-color: #46b8da;
-	border-color: #31b0d5
+	background-color: #a2a2a2;
+	border-color: #989898
 }
 
 .sui-btn-group.open .dropdown-toggle.btn-inverse {
@@ -8487,7 +8487,7 @@ button.btn.btn-mini, input[type=submit].btn.btn-mini {
 	{
 	color: #fff;
 	text-shadow: 0 -1px 0 rgba(0, 0, 0, .2);
-	background-color: #28a3ef
+	background-color: #8e8e8e
 }
 
 .sui-nav.nav-list [class^=icon-], .sui-nav.nav-list [class*=" icon-"] {
@@ -8594,7 +8594,7 @@ button.btn.btn-mini, input[type=submit].btn.btn-mini {
 }
 
 .sui-nav.nav-tabs>.active>a, .sui-nav.nav-tabs>li>a:hover {
-	color: #28a3ef
+	color: #8e8e8e
 }
 
 .sui-nav.nav-tabs.tab-vertical {
@@ -8624,7 +8624,7 @@ button.btn.btn-mini, input[type=submit].btn.btn-mini {
 }
 
 .sui-nav.nav-tabs.nav-primary {
-	border-bottom: 2px solid #28a3ef
+	border-bottom: 2px solid #8e8e8e
 }
 
 .sui-nav.nav-tabs.nav-primary>li {
@@ -8632,16 +8632,16 @@ button.btn.btn-mini, input[type=submit].btn.btn-mini {
 }
 
 .sui-nav.nav-tabs.nav-primary>.active>a {
-	border-color: #28a3ef;
+	border-color: #8e8e8e;
 	color: #fff;
-	background: #28a3ef;
+	background: #8e8e8e;
 	-webkit-border-radius: 3px 3px 0 0;
 	-moz-border-radius: 3px 3px 0 0;
 	border-radius: 3px 3px 0 0
 }
 
 .sui-nav.nav-tabs.nav-primary.tab-vertical {
-	border-right: 2px solid #28a3ef;
+	border-right: 2px solid #8e8e8e;
 	border-bottom: 0
 }
 
@@ -8657,7 +8657,7 @@ button.btn.btn-mini, input[type=submit].btn.btn-mini {
 }
 
 .sui-nav.nav-tabs.nav-pills {
-	border-bottom: 2px solid #28a3ef;
+	border-bottom: 2px solid #8e8e8e;
 	border-bottom: 0;
 	padding-left: 0
 }
@@ -8667,16 +8667,16 @@ button.btn.btn-mini, input[type=submit].btn.btn-mini {
 }
 
 .sui-nav.nav-tabs.nav-pills>.active>a {
-	border-color: #28a3ef;
+	border-color: #8e8e8e;
 	color: #fff;
-	background: #28a3ef;
+	background: #8e8e8e;
 	-webkit-border-radius: 3px 3px 0 0;
 	-moz-border-radius: 3px 3px 0 0;
 	border-radius: 3px 3px 0 0
 }
 
 .sui-nav.nav-tabs.nav-pills.tab-vertical {
-	border-right: 2px solid #28a3ef;
+	border-right: 2px solid #8e8e8e;
 	border-bottom: 0
 }
 
@@ -8699,11 +8699,11 @@ button.btn.btn-mini, input[type=submit].btn.btn-mini {
 
 .sui-nav.nav-tabs.nav-pills>li>a:hover {
 	background-color: #f1f1f1;
-	color: #28a3ef
+	color: #8e8e8e
 }
 
 .sui-nav.nav-tabs.nav-pills>li.active>a:hover {
-	background: #28a3ef;
+	background: #8e8e8e;
 	color: #fff
 }
 
@@ -8738,11 +8738,11 @@ button.btn.btn-mini, input[type=submit].btn.btn-mini {
 }
 
 .sui-nav.nav-tabs.tab-navbar>li.active>a {
-	background: #28a3ef;
+	background: #8e8e8e;
 	color: #fff;
-	border-top: 1px solid #28a3ef;
+	border-top: 1px solid #8e8e8e;
 	margin-top: -1px;
-	border-bottom: 1px solid #28a3ef;
+	border-bottom: 1px solid #8e8e8e;
 	margin-bottom: -1px
 }
 
@@ -8853,7 +8853,7 @@ button.btn.btn-mini, input[type=submit].btn.btn-mini {
 	background: #fff;
 	font-weight: 400;
 	border-bottom: 1px solid #fff;
-	border-top: 3px solid #28a3ef;
+	border-top: 3px solid #8e8e8e;
 	padding-top: 18px
 }
 
@@ -8926,7 +8926,7 @@ button.btn.btn-mini, input[type=submit].btn.btn-mini {
 }
 
 .sui-nav.nav-tabs.nav-stacked>li.active {
-	border-right: 2px solid #28a3ef
+	border-right: 2px solid #8e8e8e
 }
 
 .sui-nav.nav-tabs.nav-stacked>li>a:hover, .sui-nav.nav-tabs.nav-stacked>li>a:focus
@@ -8963,7 +8963,7 @@ button.btn.btn-mini, input[type=submit].btn.btn-mini {
 
 .sui-nav.nav-tabs.nav-stacked .nav-tabs.nav-stacked>li.active a,
 	.sui-nav.nav-tabs.nav-stacked .nav-tabs.nav-stacked>li:hover a {
-	color: #28a3ef
+	color: #8e8e8e
 }
 
 .sui-nav.nav-tabs.nav-stacked .nav-tabs.nav-stacked>li:first-child {
@@ -9501,8 +9501,8 @@ button.btn.btn-mini, input[type=submit].btn.btn-mini {
 	background-image: -o-linear-gradient(top, #111, #111);
 	background-image: linear-gradient(to bottom, #111, #111);
 	background-repeat: repeat-x;
-	filter: progid:DXImageTransform.Microsoft.gradient(startColorstr='#ff111111',
-		endColorstr='#ff111111', GradientType=0);
+	filter: progid:DXImageTransform.Microsoft.gradient(startColorstr='#44444411',
+		endColorstr='#44444411', GradientType=0);
 	border-color: #252525
 }
 
@@ -9683,9 +9683,9 @@ button.btn.btn-mini, input[type=submit].btn.btn-mini {
 	padding: 2px 7px;
 	line-height: 18px;
 	text-decoration: none;
-	color: #28a3ef;
+	color: #8e8e8e;
 	background-color: #fff;
-	border: 1px solid #e0e9ee;
+	border: 1px solid #e7e7e7;
 	margin-left: -1px
 }
 
@@ -9695,18 +9695,18 @@ button.btn.btn-mini, input[type=submit].btn.btn-mini {
 }
 
 .sui-pagination ul>.active>a, .sui-pagination ul>.active>span {
-	background-color: #28a3ef;
+	background-color: #8e8e8e;
 	color: #fff;
-	border-color: #28a3ef;
+	border-color: #8e8e8e;
 	cursor: default
 }
 
 .sui-pagination ul>.active>a:hover, .sui-pagination ul>.active>span:hover,
 	.sui-pagination ul>.active>a:focus, .sui-pagination ul>.active>span:focus
 	{
-	background-color: #28a3ef;
+	background-color: #8e8e8e;
 	color: #fff;
-	border-color: #28a3ef
+	border-color: #8e8e8e
 }
 
 .sui-pagination ul>.dotted>span, .sui-pagination ul>.dotted>a {
@@ -9733,7 +9733,7 @@ button.btn.btn-mini, input[type=submit].btn.btn-mini {
 	.sui-pagination ul>.disabled.prev>a:focus, .sui-pagination ul .disabled.next>a:focus
 	{
 	background-color: #fafafa;
-	border-color: #e0e9ee
+	border-color: #e7e7e7
 }
 
 .sui-pagination .prev+.prev a, .sui-pagination .next+.next a {
@@ -9771,7 +9771,7 @@ button.btn.btn-mini, input[type=submit].btn.btn-mini {
 }
 
 .sui-pagination .ex-page-num:focus {
-	border-color: #28a3ef;
+	border-color: #8e8e8e;
 	outline: 0;
 	outline: thin dotted \9
 }
@@ -9838,9 +9838,9 @@ button.btn.btn-mini, input[type=submit].btn.btn-mini {
 	-o-user-select: none;
 	user-select: none;
 	color: #fff;
-	background-color: #28a3ef;
+	background-color: #8e8e8e;
 	filter: progid:DXImageTransform.Microsoft.gradient(enabled=false);
-	border: 1px solid #1299ec;
+	border: 1px solid #828282;
 	-webkit-border-radius: 0;
 	-moz-border-radius: 0;
 	border-radius: 0;
@@ -9935,107 +9935,107 @@ button.btn.btn-mini, input[type=submit].btn.btn-mini {
 }
 
 .sui-pagination div .page-num+.page-confirm.btn-bordered.btn-primary {
-	border: 1px solid #1299ec;
-	color: #1299ec
+	border: 1px solid #828282;
+	color: #828282
 }
 
 .sui-pagination div .page-num+.page-confirm.btn-bordered.btn-primary:hover,
 	.sui-pagination div .page-num+.page-confirm.btn-bordered.btn-primary:focus
 	{
-	border: 1px solid #4cb9fc;
+	border: 1px solid #a7a7a7;
 	color: #fff;
-	background-color: #4cb9fc
+	background-color: #a7a7a7
 }
 
 .sui-pagination div .page-num+.page-confirm.btn-bordered.btn-primary:active,
 	.sui-pagination div .page-num+.page-confirm.btn-bordered.btn-primary.active
 	{
-	background-color: #1aa5fb;
-	border: 1px solid #1aa5fb;
+	background-color: #8e8e8e;
+	border: 1px solid #8e8e8e;
 	color: #fff
 }
 
 .sui-pagination div .page-num+.page-confirm.btn-bordered.btn-warning {
-	border: 1px solid #e1b203;
-	color: #e1b203
+	border: 1px solid #afafaf;
+	color: #afafaf
 }
 
 .sui-pagination div .page-num+.page-confirm.btn-bordered.btn-warning:hover,
 	.sui-pagination div .page-num+.page-confirm.btn-bordered.btn-warning:focus
 	{
-	border: 1px solid #fbd238;
+	border: 1px solid #d0d0d0;
 	color: #fff;
-	background-color: #fbd238
+	background-color: #d0d0d0
 }
 
 .sui-pagination div .page-num+.page-confirm.btn-bordered.btn-warning:active,
 	.sui-pagination div .page-num+.page-confirm.btn-bordered.btn-warning.active
 	{
-	background-color: #fac706;
-	border: 1px solid #fac706;
+	background-color: #c4c4c4;
+	border: 1px solid #c4c4c4;
 	color: #fff
 }
 
 .sui-pagination div .page-num+.page-confirm.btn-bordered.btn-danger {
-	border: 1px solid #e8351f;
-	color: #e8351f
+	border: 1px solid #595959;
+	color: #595959
 }
 
 .sui-pagination div .page-num+.page-confirm.btn-bordered.btn-danger:hover,
 	.sui-pagination div .page-num+.page-confirm.btn-bordered.btn-danger:focus
 	{
-	border: 1px solid #ed6a5a;
+	border: 1px solid #858585;
 	color: #fff;
-	background-color: #ed6a5a
+	background-color: #858585
 }
 
 .sui-pagination div .page-num+.page-confirm.btn-bordered.btn-danger:active,
 	.sui-pagination div .page-num+.page-confirm.btn-bordered.btn-danger.active
 	{
-	background-color: #e8402c;
-	border: 1px solid #e8402c;
+	background-color: #626262;
+	border: 1px solid #626262;
 	color: #fff
 }
 
 .sui-pagination div .page-num+.page-confirm.btn-bordered.btn-success {
-	border: 1px solid #34c360;
-	color: #34c360
+	border: 1px solid #9d9d9d;
+	color: #9d9d9d
 }
 
 .sui-pagination div .page-num+.page-confirm.btn-bordered.btn-success:hover,
 	.sui-pagination div .page-num+.page-confirm.btn-bordered.btn-success:focus
 	{
-	border: 1px solid #49de79;
+	border: 1px solid #b7b7b7;
 	color: #fff;
-	background-color: #49de79
+	background-color: #b7b7b7
 }
 
 .sui-pagination div .page-num+.page-confirm.btn-bordered.btn-success:active,
 	.sui-pagination div .page-num+.page-confirm.btn-bordered.btn-success.active
 	{
-	background-color: #25cf5c;
-	border: 1px solid #25cf5c;
+	background-color: #a3a3a3;
+	border: 1px solid #a3a3a3;
 	color: #fff
 }
 
 .sui-pagination div .page-num+.page-confirm.btn-bordered.btn-info {
-	border: 1px solid #46b8da;
-	color: #46b8da
+	border: 1px solid #a2a2a2;
+	color: #a2a2a2
 }
 
 .sui-pagination div .page-num+.page-confirm.btn-bordered.btn-info:hover,
 	.sui-pagination div .page-num+.page-confirm.btn-bordered.btn-info:focus
 	{
-	border: 1px solid #85d0e7;
+	border: 1px solid #c2c2c2;
 	color: #fff;
-	background-color: #85d0e7
+	background-color: #c2c2c2
 }
 
 .sui-pagination div .page-num+.page-confirm.btn-bordered.btn-info:active,
 	.sui-pagination div .page-num+.page-confirm.btn-bordered.btn-info.active
 	{
-	background-color: #5bc0de;
-	border: 1px solid #5bc0de;
+	background-color: #adadad;
+	border: 1px solid #adadad;
 	color: #fff
 }
 
@@ -10080,8 +10080,8 @@ button.btn.btn-mini, input[type=submit].btn.btn-mini {
 .sui-pagination div .page-num+.page-confirm:hover, .sui-pagination div .page-num+.page-confirm:focus
 	{
 	color: #fff;
-	background-color: #4cb9fc;
-	border: 1px solid #33affc
+	background-color: #a7a7a7;
+	border: 1px solid #9a9a9a
 }
 
 .sui-pagination div .page-num+.page-confirm.disabled, .sui-pagination div .page-num+.page-confirm[disabled],
@@ -10100,8 +10100,8 @@ button.btn.btn-mini, input[type=submit].btn.btn-mini {
 
 .sui-pagination div .page-num+.page-confirm:active, .sui-pagination div .page-num+.page-confirm.active
 	{
-	background-color: #1299ec;
-	border: 1px solid #1089d4
+	background-color: #828282;
+	border: 1px solid #757575
 }
 
 .sui-pagination div .page-num+.page-confirm .caret {
@@ -10162,9 +10162,9 @@ button.btn.btn-mini, input[type=submit].btn.btn-mini {
 	line-height: 22px;
 	font-size: 14px;
 	color: #fff;
-	background-color: #28a3ef;
+	background-color: #8e8e8e;
 	filter: progid:DXImageTransform.Microsoft.gradient(enabled=false);
-	border: 1px solid #1299ec;
+	border: 1px solid #828282;
 	-webkit-border-radius: 0;
 	-moz-border-radius: 0;
 	border-radius: 0;
@@ -10260,107 +10260,107 @@ button.btn.btn-mini, input[type=submit].btn.btn-mini {
 }
 
 .pagination-large div .page-num+.page-confirm.btn-bordered.btn-primary {
-	border: 1px solid #1299ec;
-	color: #1299ec
+	border: 1px solid #828282;
+	color: #828282
 }
 
 .pagination-large div .page-num+.page-confirm.btn-bordered.btn-primary:hover,
 	.pagination-large div .page-num+.page-confirm.btn-bordered.btn-primary:focus
 	{
-	border: 1px solid #4cb9fc;
+	border: 1px solid #a7a7a7;
 	color: #fff;
-	background-color: #4cb9fc
+	background-color: #a7a7a7
 }
 
 .pagination-large div .page-num+.page-confirm.btn-bordered.btn-primary:active,
 	.pagination-large div .page-num+.page-confirm.btn-bordered.btn-primary.active
 	{
-	background-color: #1aa5fb;
-	border: 1px solid #1aa5fb;
+	background-color: #8e8e8e;
+	border: 1px solid #8e8e8e;
 	color: #fff
 }
 
 .pagination-large div .page-num+.page-confirm.btn-bordered.btn-warning {
-	border: 1px solid #e1b203;
-	color: #e1b203
+	border: 1px solid #afafaf;
+	color: #afafaf
 }
 
 .pagination-large div .page-num+.page-confirm.btn-bordered.btn-warning:hover,
 	.pagination-large div .page-num+.page-confirm.btn-bordered.btn-warning:focus
 	{
-	border: 1px solid #fbd238;
+	border: 1px solid #d0d0d0;
 	color: #fff;
-	background-color: #fbd238
+	background-color: #d0d0d0
 }
 
 .pagination-large div .page-num+.page-confirm.btn-bordered.btn-warning:active,
 	.pagination-large div .page-num+.page-confirm.btn-bordered.btn-warning.active
 	{
-	background-color: #fac706;
-	border: 1px solid #fac706;
+	background-color: #c4c4c4;
+	border: 1px solid #c4c4c4;
 	color: #fff
 }
 
 .pagination-large div .page-num+.page-confirm.btn-bordered.btn-danger {
-	border: 1px solid #e8351f;
-	color: #e8351f
+	border: 1px solid #595959;
+	color: #595959
 }
 
 .pagination-large div .page-num+.page-confirm.btn-bordered.btn-danger:hover,
 	.pagination-large div .page-num+.page-confirm.btn-bordered.btn-danger:focus
 	{
-	border: 1px solid #ed6a5a;
+	border: 1px solid #858585;
 	color: #fff;
-	background-color: #ed6a5a
+	background-color: #858585
 }
 
 .pagination-large div .page-num+.page-confirm.btn-bordered.btn-danger:active,
 	.pagination-large div .page-num+.page-confirm.btn-bordered.btn-danger.active
 	{
-	background-color: #e8402c;
-	border: 1px solid #e8402c;
+	background-color: #626262;
+	border: 1px solid #626262;
 	color: #fff
 }
 
 .pagination-large div .page-num+.page-confirm.btn-bordered.btn-success {
-	border: 1px solid #34c360;
-	color: #34c360
+	border: 1px solid #9d9d9d;
+	color: #9d9d9d
 }
 
 .pagination-large div .page-num+.page-confirm.btn-bordered.btn-success:hover,
 	.pagination-large div .page-num+.page-confirm.btn-bordered.btn-success:focus
 	{
-	border: 1px solid #49de79;
+	border: 1px solid #b7b7b7;
 	color: #fff;
-	background-color: #49de79
+	background-color: #b7b7b7
 }
 
 .pagination-large div .page-num+.page-confirm.btn-bordered.btn-success:active,
 	.pagination-large div .page-num+.page-confirm.btn-bordered.btn-success.active
 	{
-	background-color: #25cf5c;
-	border: 1px solid #25cf5c;
+	background-color: #a3a3a3;
+	border: 1px solid #a3a3a3;
 	color: #fff
 }
 
 .pagination-large div .page-num+.page-confirm.btn-bordered.btn-info {
-	border: 1px solid #46b8da;
-	color: #46b8da
+	border: 1px solid #a2a2a2;
+	color: #a2a2a2
 }
 
 .pagination-large div .page-num+.page-confirm.btn-bordered.btn-info:hover,
 	.pagination-large div .page-num+.page-confirm.btn-bordered.btn-info:focus
 	{
-	border: 1px solid #85d0e7;
+	border: 1px solid #c2c2c2;
 	color: #fff;
-	background-color: #85d0e7
+	background-color: #c2c2c2
 }
 
 .pagination-large div .page-num+.page-confirm.btn-bordered.btn-info:active,
 	.pagination-large div .page-num+.page-confirm.btn-bordered.btn-info.active
 	{
-	background-color: #5bc0de;
-	border: 1px solid #5bc0de;
+	background-color: #adadad;
+	border: 1px solid #adadad;
 	color: #fff
 }
 
@@ -10405,8 +10405,8 @@ button.btn.btn-mini, input[type=submit].btn.btn-mini {
 .pagination-large div .page-num+.page-confirm:hover, .pagination-large div .page-num+.page-confirm:focus
 	{
 	color: #fff;
-	background-color: #4cb9fc;
-	border: 1px solid #33affc
+	background-color: #a7a7a7;
+	border: 1px solid #9a9a9a
 }
 
 .pagination-large div .page-num+.page-confirm.disabled,
@@ -10426,8 +10426,8 @@ button.btn.btn-mini, input[type=submit].btn.btn-mini {
 
 .pagination-large div .page-num+.page-confirm:active, .pagination-large div .page-num+.page-confirm.active
 	{
-	background-color: #1299ec;
-	border: 1px solid #1089d4
+	background-color: #828282;
+	border: 1px solid #757575
 }
 
 .pagination-large div .page-num+.page-confirm .caret {
@@ -10481,9 +10481,9 @@ button.btn.btn-mini, input[type=submit].btn.btn-mini {
 	line-height: 22px;
 	font-size: 14px;
 	color: #fff;
-	background-color: #28a3ef;
+	background-color: #8e8e8e;
 	filter: progid:DXImageTransform.Microsoft.gradient(enabled=false);
-	border: 1px solid #1299ec;
+	border: 1px solid #828282;
 	-webkit-border-radius: 0;
 	-moz-border-radius: 0;
 	border-radius: 0;
@@ -10580,109 +10580,109 @@ button.btn.btn-mini, input[type=submit].btn.btn-mini {
 
 .pagination-xlarge div .page-num+.page-confirm.btn-bordered.btn-primary
 	{
-	border: 1px solid #1299ec;
-	color: #1299ec
+	border: 1px solid #828282;
+	color: #828282
 }
 
 .pagination-xlarge div .page-num+.page-confirm.btn-bordered.btn-primary:hover,
 	.pagination-xlarge div .page-num+.page-confirm.btn-bordered.btn-primary:focus
 	{
-	border: 1px solid #4cb9fc;
+	border: 1px solid #a7a7a7;
 	color: #fff;
-	background-color: #4cb9fc
+	background-color: #a7a7a7
 }
 
 .pagination-xlarge div .page-num+.page-confirm.btn-bordered.btn-primary:active,
 	.pagination-xlarge div .page-num+.page-confirm.btn-bordered.btn-primary.active
 	{
-	background-color: #1aa5fb;
-	border: 1px solid #1aa5fb;
+	background-color: #8e8e8e;
+	border: 1px solid #8e8e8e;
 	color: #fff
 }
 
 .pagination-xlarge div .page-num+.page-confirm.btn-bordered.btn-warning
 	{
-	border: 1px solid #e1b203;
-	color: #e1b203
+	border: 1px solid #afafaf;
+	color: #afafaf
 }
 
 .pagination-xlarge div .page-num+.page-confirm.btn-bordered.btn-warning:hover,
 	.pagination-xlarge div .page-num+.page-confirm.btn-bordered.btn-warning:focus
 	{
-	border: 1px solid #fbd238;
+	border: 1px solid #d0d0d0;
 	color: #fff;
-	background-color: #fbd238
+	background-color: #d0d0d0
 }
 
 .pagination-xlarge div .page-num+.page-confirm.btn-bordered.btn-warning:active,
 	.pagination-xlarge div .page-num+.page-confirm.btn-bordered.btn-warning.active
 	{
-	background-color: #fac706;
-	border: 1px solid #fac706;
+	background-color: #c4c4c4;
+	border: 1px solid #c4c4c4;
 	color: #fff
 }
 
 .pagination-xlarge div .page-num+.page-confirm.btn-bordered.btn-danger {
-	border: 1px solid #e8351f;
-	color: #e8351f
+	border: 1px solid #595959;
+	color: #595959
 }
 
 .pagination-xlarge div .page-num+.page-confirm.btn-bordered.btn-danger:hover,
 	.pagination-xlarge div .page-num+.page-confirm.btn-bordered.btn-danger:focus
 	{
-	border: 1px solid #ed6a5a;
+	border: 1px solid #858585;
 	color: #fff;
-	background-color: #ed6a5a
+	background-color: #858585
 }
 
 .pagination-xlarge div .page-num+.page-confirm.btn-bordered.btn-danger:active,
 	.pagination-xlarge div .page-num+.page-confirm.btn-bordered.btn-danger.active
 	{
-	background-color: #e8402c;
-	border: 1px solid #e8402c;
+	background-color: #626262;
+	border: 1px solid #626262;
 	color: #fff
 }
 
 .pagination-xlarge div .page-num+.page-confirm.btn-bordered.btn-success
 	{
-	border: 1px solid #34c360;
-	color: #34c360
+	border: 1px solid #9d9d9d;
+	color: #9d9d9d
 }
 
 .pagination-xlarge div .page-num+.page-confirm.btn-bordered.btn-success:hover,
 	.pagination-xlarge div .page-num+.page-confirm.btn-bordered.btn-success:focus
 	{
-	border: 1px solid #49de79;
+	border: 1px solid #b7b7b7;
 	color: #fff;
-	background-color: #49de79
+	background-color: #b7b7b7
 }
 
 .pagination-xlarge div .page-num+.page-confirm.btn-bordered.btn-success:active,
 	.pagination-xlarge div .page-num+.page-confirm.btn-bordered.btn-success.active
 	{
-	background-color: #25cf5c;
-	border: 1px solid #25cf5c;
+	background-color: #a3a3a3;
+	border: 1px solid #a3a3a3;
 	color: #fff
 }
 
 .pagination-xlarge div .page-num+.page-confirm.btn-bordered.btn-info {
-	border: 1px solid #46b8da;
-	color: #46b8da
+	border: 1px solid #a2a2a2;
+	color: #a2a2a2
 }
 
 .pagination-xlarge div .page-num+.page-confirm.btn-bordered.btn-info:hover,
 	.pagination-xlarge div .page-num+.page-confirm.btn-bordered.btn-info:focus
 	{
-	border: 1px solid #85d0e7;
+	border: 1px solid #c2c2c2;
 	color: #fff;
-	background-color: #85d0e7
+	background-color: #c2c2c2
 }
 
 .pagination-xlarge div .page-num+.page-confirm.btn-bordered.btn-info:active,
 	.pagination-xlarge div .page-num+.page-confirm.btn-bordered.btn-info.active
 	{
-	background-color: #5bc0de;
-	border: 1px solid #5bc0de;
+	background-color: #adadad;
+	border: 1px solid #adadad;
 	color: #fff
 }
 
@@ -10728,8 +10728,8 @@ button.btn.btn-mini, input[type=submit].btn.btn-mini {
 .pagination-xlarge div .page-num+.page-confirm:hover, .pagination-xlarge div .page-num+.page-confirm:focus
 	{
 	color: #fff;
-	background-color: #4cb9fc;
-	border: 1px solid #33affc
+	background-color: #a7a7a7;
+	border: 1px solid #9a9a9a
 }
 
 .pagination-xlarge div .page-num+.page-confirm.disabled,
@@ -10749,8 +10749,8 @@ button.btn.btn-mini, input[type=submit].btn.btn-mini {
 
 .pagination-xlarge div .page-num+.page-confirm:active,
 	.pagination-xlarge div .page-num+.page-confirm.active {
-	background-color: #1299ec;
-	border: 1px solid #1089d4
+	background-color: #828282;
+	border: 1px solid #757575
 }
 
 .pagination-xlarge div .page-num+.page-confirm .caret {
@@ -10791,9 +10791,9 @@ button.btn.btn-mini, input[type=submit].btn.btn-mini {
 	line-height: 18px;
 	font-size: 12px;
 	color: #fff;
-	background-color: #28a3ef;
+	background-color: #8e8e8e;
 	filter: progid:DXImageTransform.Microsoft.gradient(enabled=false);
-	border: 1px solid #1299ec;
+	border: 1px solid #828282;
 	-webkit-border-radius: 0;
 	-moz-border-radius: 0;
 	border-radius: 0;
@@ -10889,107 +10889,107 @@ button.btn.btn-mini, input[type=submit].btn.btn-mini {
 }
 
 .pagination-small div .page-num+.page-confirm.btn-bordered.btn-primary {
-	border: 1px solid #1299ec;
-	color: #1299ec
+	border: 1px solid #828282;
+	color: #828282
 }
 
 .pagination-small div .page-num+.page-confirm.btn-bordered.btn-primary:hover,
 	.pagination-small div .page-num+.page-confirm.btn-bordered.btn-primary:focus
 	{
-	border: 1px solid #4cb9fc;
+	border: 1px solid #a7a7a7;
 	color: #fff;
-	background-color: #4cb9fc
+	background-color: #a7a7a7
 }
 
 .pagination-small div .page-num+.page-confirm.btn-bordered.btn-primary:active,
 	.pagination-small div .page-num+.page-confirm.btn-bordered.btn-primary.active
 	{
-	background-color: #1aa5fb;
-	border: 1px solid #1aa5fb;
+	background-color: #8e8e8e;
+	border: 1px solid #8e8e8e;
 	color: #fff
 }
 
 .pagination-small div .page-num+.page-confirm.btn-bordered.btn-warning {
-	border: 1px solid #e1b203;
-	color: #e1b203
+	border: 1px solid #afafaf;
+	color: #afafaf
 }
 
 .pagination-small div .page-num+.page-confirm.btn-bordered.btn-warning:hover,
 	.pagination-small div .page-num+.page-confirm.btn-bordered.btn-warning:focus
 	{
-	border: 1px solid #fbd238;
+	border: 1px solid #d0d0d0;
 	color: #fff;
-	background-color: #fbd238
+	background-color: #d0d0d0
 }
 
 .pagination-small div .page-num+.page-confirm.btn-bordered.btn-warning:active,
 	.pagination-small div .page-num+.page-confirm.btn-bordered.btn-warning.active
 	{
-	background-color: #fac706;
-	border: 1px solid #fac706;
+	background-color: #c4c4c4;
+	border: 1px solid #c4c4c4;
 	color: #fff
 }
 
 .pagination-small div .page-num+.page-confirm.btn-bordered.btn-danger {
-	border: 1px solid #e8351f;
-	color: #e8351f
+	border: 1px solid #595959;
+	color: #595959
 }
 
 .pagination-small div .page-num+.page-confirm.btn-bordered.btn-danger:hover,
 	.pagination-small div .page-num+.page-confirm.btn-bordered.btn-danger:focus
 	{
-	border: 1px solid #ed6a5a;
+	border: 1px solid #858585;
 	color: #fff;
-	background-color: #ed6a5a
+	background-color: #858585
 }
 
 .pagination-small div .page-num+.page-confirm.btn-bordered.btn-danger:active,
 	.pagination-small div .page-num+.page-confirm.btn-bordered.btn-danger.active
 	{
-	background-color: #e8402c;
-	border: 1px solid #e8402c;
+	background-color: #626262;
+	border: 1px solid #626262;
 	color: #fff
 }
 
 .pagination-small div .page-num+.page-confirm.btn-bordered.btn-success {
-	border: 1px solid #34c360;
-	color: #34c360
+	border: 1px solid #9d9d9d;
+	color: #9d9d9d
 }
 
 .pagination-small div .page-num+.page-confirm.btn-bordered.btn-success:hover,
 	.pagination-small div .page-num+.page-confirm.btn-bordered.btn-success:focus
 	{
-	border: 1px solid #49de79;
+	border: 1px solid #b7b7b7;
 	color: #fff;
-	background-color: #49de79
+	background-color: #b7b7b7
 }
 
 .pagination-small div .page-num+.page-confirm.btn-bordered.btn-success:active,
 	.pagination-small div .page-num+.page-confirm.btn-bordered.btn-success.active
 	{
-	background-color: #25cf5c;
-	border: 1px solid #25cf5c;
+	background-color: #a3a3a3;
+	border: 1px solid #a3a3a3;
 	color: #fff
 }
 
 .pagination-small div .page-num+.page-confirm.btn-bordered.btn-info {
-	border: 1px solid #46b8da;
-	color: #46b8da
+	border: 1px solid #a2a2a2;
+	color: #a2a2a2
 }
 
 .pagination-small div .page-num+.page-confirm.btn-bordered.btn-info:hover,
 	.pagination-small div .page-num+.page-confirm.btn-bordered.btn-info:focus
 	{
-	border: 1px solid #85d0e7;
+	border: 1px solid #c2c2c2;
 	color: #fff;
-	background-color: #85d0e7
+	background-color: #c2c2c2
 }
 
 .pagination-small div .page-num+.page-confirm.btn-bordered.btn-info:active,
 	.pagination-small div .page-num+.page-confirm.btn-bordered.btn-info.active
 	{
-	background-color: #5bc0de;
-	border: 1px solid #5bc0de;
+	background-color: #adadad;
+	border: 1px solid #adadad;
 	color: #fff
 }
 
@@ -11034,8 +11034,8 @@ button.btn.btn-mini, input[type=submit].btn.btn-mini {
 .pagination-small div .page-num+.page-confirm:hover, .pagination-small div .page-num+.page-confirm:focus
 	{
 	color: #fff;
-	background-color: #4cb9fc;
-	border: 1px solid #33affc
+	background-color: #a7a7a7;
+	border: 1px solid #9a9a9a
 }
 
 .pagination-small div .page-num+.page-confirm.disabled,
@@ -11055,8 +11055,8 @@ button.btn.btn-mini, input[type=submit].btn.btn-mini {
 
 .pagination-small div .page-num+.page-confirm:active, .pagination-small div .page-num+.page-confirm.active
 	{
-	background-color: #1299ec;
-	border: 1px solid #1089d4
+	background-color: #828282;
+	border: 1px solid #757575
 }
 
 .pagination-small div .page-num+.page-confirm .caret {
@@ -11072,7 +11072,7 @@ button.btn.btn-mini, input[type=submit].btn.btn-mini {
 }
 
 .pagination-naked>ul>li>a:hover, .pagination-naked>ul>li span:hover {
-	color: #28a3ef
+	color: #8e8e8e
 }
 
 .pagination-naked>ul>li>a>i, .pagination-naked>ul>li span>i {
@@ -11108,7 +11108,7 @@ button.btn.btn-mini, input[type=submit].btn.btn-mini {
 	padding: 7px 10px 5px;
 	margin-bottom: 0;
 	text-align: right;
-	background-color: #f1f4f5;
+	background-color: #f3f3f3;
 	-webkit-border-radius: 0 0 6px 6px;
 	-moz-border-radius: 0 0 6px 6px;
 	border-radius: 0 0 6px 6px;
@@ -11245,7 +11245,7 @@ button.btn.btn-mini, input[type=submit].btn.btn-mini {
 	padding: 7px 10px 5px;
 	margin-bottom: 0;
 	text-align: right;
-	background-color: #f1f4f5;
+	background-color: #f3f3f3;
 	-webkit-border-radius: 0 0 6px 6px;
 	-moz-border-radius: 0 0 6px 6px;
 	border-radius: 0 0 6px 6px;
@@ -11281,7 +11281,7 @@ button.btn.btn-mini, input[type=submit].btn.btn-mini {
 	padding: 7px 10px 5px;
 	margin-bottom: 0;
 	text-align: right;
-	background-color: #f1f4f5;
+	background-color: #f3f3f3;
 	-webkit-border-radius: 0 0 6px 6px;
 	-moz-border-radius: 0 0 6px 6px;
 	border-radius: 0 0 6px 6px;
@@ -11320,8 +11320,8 @@ button.btn.btn-mini, input[type=submit].btn.btn-mini {
 }
 
 .type-style.attention .tooltip-inner {
-	background-color: #fef1e3;
-	color: #d7842b
+	background-color: #f3f3f3;
+	color: #8f8f8f
 }
 
 .type-style .tooltip-inner {
@@ -11372,8 +11372,8 @@ button.btn.btn-mini, input[type=submit].btn.btn-mini {
 }
 
 .sui-tooltip.attention .tooltip-inner {
-	background-color: #fef1e3;
-	color: #d7842b
+	background-color: #f3f3f3;
+	color: #8f8f8f
 }
 
 .sui-tooltip .tooltip-inner {
@@ -11403,8 +11403,8 @@ button.btn.btn-mini, input[type=submit].btn.btn-mini {
 }
 
 .tooltip-only-arrow.attention .tooltip-inner {
-	background-color: #fef1e3;
-	color: #d7842b
+	background-color: #f3f3f3;
+	color: #8f8f8f
 }
 
 .tooltip-only-arrow .tooltip-inner {
@@ -11440,7 +11440,7 @@ button.btn.btn-mini, input[type=submit].btn.btn-mini {
 
 .sui-tooltip.top.attention .tooltip-arrow, .tooltip-only-arrow.top.attention .tooltip-arrow
 	{
-	border-top-color: #fef1e3;
+	border-top-color: #f3f3f3;
 	bottom: -5px
 }
 
@@ -11462,7 +11462,7 @@ button.btn.btn-mini, input[type=submit].btn.btn-mini {
 
 .sui-tooltip.right.attention .tooltip-arrow, .tooltip-only-arrow.right.attention .tooltip-arrow
 	{
-	border-right-color: #fef1e3;
+	border-right-color: #f3f3f3;
 	left: -5px
 }
 
@@ -11484,7 +11484,7 @@ button.btn.btn-mini, input[type=submit].btn.btn-mini {
 
 .sui-tooltip.left.attention .tooltip-arrow, .tooltip-only-arrow.left.attention .tooltip-arrow
 	{
-	border-left-color: #fef1e3;
+	border-left-color: #f3f3f3;
 	right: -5px
 }
 
@@ -11506,7 +11506,7 @@ button.btn.btn-mini, input[type=submit].btn.btn-mini {
 
 .sui-tooltip.bottom.attention .tooltip-arrow, .tooltip-only-arrow.bottom.attention .tooltip-arrow
 	{
-	border-bottom-color: #fef1e3;
+	border-bottom-color: #f3f3f3;
 	top: -5px
 }
 
@@ -11535,19 +11535,19 @@ button.btn.btn-mini, input[type=submit].btn.btn-mini {
 }
 
 .sui-label.label-danger {
-	background-color: #ea4a36
+	background-color: #6b6b6b
 }
 
 .sui-label.label-warning {
-	background-color: #f89406
+	background-color: #9f9f9f
 }
 
 .sui-label.label-success {
-	background-color: #22cd6e
+	background-color: #a2a2a2
 }
 
 .sui-label.label-info {
-	background-color: #2597dd
+	background-color: #848484
 }
 
 .sui-label.label-inverse {
@@ -11596,18 +11596,18 @@ button.btn.btn-mini, input[type=submit].btn.btn-mini {
 }
 
 .sui-tag>li:hover, .sui-tag>a:hover {
-	color: #28a3ef
+	color: #8e8e8e
 }
 
 .sui-tag>li.tag-selected, .sui-tag>a.tag-selected {
 	color: #fff;
-	background: #28a3ef;
-	border-color: #1299ec
+	background: #8e8e8e;
+	border-color: #828282
 }
 
 .sui-tag>li.tag-selected:hover, .sui-tag>a.tag-selected:hover {
-	background: #4cb9fc;
-	border-color: #33affc
+	background: #a7a7a7;
+	border-color: #9a9a9a
 }
 
 .sui-tag>li.with-x, .sui-tag>a.with-x {
@@ -11695,37 +11695,37 @@ button.btn.btn-mini, input[type=submit].btn.btn-mini {
 }
 
 .sui-steps .finished {
-	background-color: #28a3ef;
+	background-color: #8e8e8e;
 	color: #fff
 }
 
 .sui-steps .finished .triangle-right {
-	border-color: transparent transparent transparent #28a3ef
+	border-color: transparent transparent transparent #8e8e8e
 }
 
 .sui-steps .finished .round {
 	background-color: #fff;
 	background-color: transparent\9;
-	color: #28a3ef
+	color: #8e8e8e
 }
 
 .sui-steps .finished .round>i {
-	color: #28a3ef;
+	color: #8e8e8e;
 	font-size: 12px
 }
 
 .sui-steps .current {
-	background-color: #4cb9fc;
+	background-color: #a7a7a7;
 	color: #fff
 }
 
 .sui-steps .current .triangle-right {
-	border-color: transparent transparent transparent #4cb9fc
+	border-color: transparent transparent transparent #a7a7a7
 }
 
 .sui-steps .current .round {
 	background-color: #fff;
-	color: #4cb9fc;
+	color: #a7a7a7;
 	color: #FFF\9;
 	background-color: transparent\9
 }
@@ -11821,7 +11821,7 @@ button.btn.btn-mini, input[type=submit].btn.btn-mini {
 	line-height: 12px;
 	height: 12px;
 	margin-top: 6px;
-	color: #28a3ef;
+	color: #8e8e8e;
 	cursor: default;
 	text-align: center;
 	width: 50%;
@@ -11875,22 +11875,22 @@ button.btn.btn-mini, input[type=submit].btn.btn-mini {
 }
 
 .sui-steps-round>.finished .round {
-	border: 4px #28a3ef solid;
-	background-color: #28a3ef;
+	border: 4px #8e8e8e solid;
+	background-color: #8e8e8e;
 	color: #fff
 }
 
 .sui-steps-round>.finished .bar {
-	background-color: #28a3ef
+	background-color: #8e8e8e
 }
 
 .sui-steps-round>.current .round {
-	border: 4px #4cb9fc solid;
-	background-color: #4cb9fc
+	border: 4px #a7a7a7 solid;
+	background-color: #a7a7a7
 }
 
 .sui-steps-round>.current .bar {
-	background-color: #4cb9fc
+	background-color: #a7a7a7
 }
 
 .sui-steps-round>.todo>label {
@@ -12004,7 +12004,7 @@ to {
 	font-size: 12px;
 	text-align: center;
 	text-shadow: 0 -1px 0 rgba(0, 0, 0, .25);
-	background-color: #28a3ef;
+	background-color: #8e8e8e;
 	-webkit-box-sizing: border-box;
 	-moz-box-sizing: border-box;
 	box-sizing: border-box;
@@ -12046,7 +12046,7 @@ to {
 }
 
 .progress-striped .bar {
-	background-color: #28a3ef;
+	background-color: #8e8e8e;
 	background-image: -webkit-gradient(linear, 0 100%, 100% 0, color-stop(.25, rgba(255, 255,
 		255, .15)), color-stop(.25, transparent), color-stop(.5, transparent),
 		color-stop(.5, rgba(255, 255, 255, .15)),
@@ -12079,11 +12079,11 @@ to {
 }
 
 .progress-danger .bar, .sui-progress .bar-danger {
-	background-color: #ea4a36
+	background-color: #6b6b6b
 }
 
 .progress-danger.progress-striped .bar, .progress-striped .bar-danger {
-	background-color: #ea4a36;
+	background-color: #6b6b6b;
 	background-image: -webkit-gradient(linear, 0 100%, 100% 0, color-stop(.25, rgba(255, 255,
 		255, .15)), color-stop(.25, transparent), color-stop(.5, transparent),
 		color-stop(.5, rgba(255, 255, 255, .15)),
@@ -12104,12 +12104,12 @@ to {
 }
 
 .progress-success .bar, .sui-progress .bar-success {
-	background-color: #43cd6e
+	background-color: #a9a9a9
 }
 
 .progress-success.progress-striped .bar, .progress-striped .bar-success
 	{
-	background-color: #43cd6e;
+	background-color: #a9a9a9;
 	background-image: -webkit-gradient(linear, 0 100%, 100% 0, color-stop(.25, rgba(255, 255,
 		255, .15)), color-stop(.25, transparent), color-stop(.5, transparent),
 		color-stop(.5, rgba(255, 255, 255, .15)),
@@ -12130,11 +12130,11 @@ to {
 }
 
 .progress-info .bar, .sui-progress .bar-info {
-	background-color: #5bc0de
+	background-color: #adadad
 }
 
 .progress-info.progress-striped .bar, .progress-striped .bar-info {
-	background-color: #5bc0de;
+	background-color: #adadad;
 	background-image: -webkit-gradient(linear, 0 100%, 100% 0, color-stop(.25, rgba(255, 255,
 		255, .15)), color-stop(.25, transparent), color-stop(.5, transparent),
 		color-stop(.5, rgba(255, 255, 255, .15)),
@@ -12155,12 +12155,12 @@ to {
 }
 
 .progress-warning .bar, .sui-progress .bar-warning {
-	background-color: #fac603
+	background-color: #c3c3c3
 }
 
 .progress-warning.progress-striped .bar, .progress-striped .bar-warning
 	{
-	background-color: #fac603;
+	background-color: #c3c3c3;
 	background-image: -webkit-gradient(linear, 0 100%, 100% 0, color-stop(.25, rgba(255, 255,
 		255, .15)), color-stop(.25, transparent), color-stop(.5, transparent),
 		color-stop(.5, rgba(255, 255, 255, .15)),
@@ -12254,7 +12254,7 @@ to {
 	animation: rotation 2s infinite linear;
 	display: inline-block;
 	font-size: 50px;
-	color: #28a3ef
+	color: #8e8e8e
 }
 
 @-webkit-keyframes rotation {

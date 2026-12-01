@@ -3,25 +3,26 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Michael杂货铺后台 - 登录</title>
-    <link rel="stylesheet" href="https://unpkg.com/element-ui/lib/theme-chalk/index.css">
+    <title>ZMall 商家工作台 - 登录</title>
+    <link rel="stylesheet" href="css/element.css">
     <link rel="stylesheet" href="css/main.css">
+    <link rel="stylesheet" href="css/workbench.css">
 </head>
-<body>
+<body class="zma-admin">
     <div id="app">
         <div class="login-wrapper">
             <div class="login-card">
                 <div class="login-header">
-                    <h1>Michael杂货铺</h1>
-                    <p>后台管理系统</p>
+                    <h1>ZMall 商家工作台</h1>
+                    <p>登录后管理商品、交易与店铺运营</p>
                 </div>
                 <div class="login-body">
                     <el-form :model="loginForm" :rules="loginRules" ref="loginForm" @submit.native.prevent="handleLogin">
-                        <el-form-item prop="username">
-                            <el-input v-model="loginForm.username" prefix-icon="el-icon-user" placeholder="请输入用户名"></el-input>
+                        <el-form-item prop="username" label="用户名">
+                            <el-input v-model="loginForm.username" label="用户名" autocomplete="username" prefix-icon="el-icon-user" placeholder="请输入用户名"></el-input>
                         </el-form-item>
-                        <el-form-item prop="password">
-                            <el-input v-model="loginForm.password" prefix-icon="el-icon-lock" placeholder="请输入密码" type="password" show-password></el-input>
+                        <el-form-item prop="password" label="密码">
+                            <el-input v-model="loginForm.password" label="密码" autocomplete="current-password" prefix-icon="el-icon-lock" placeholder="请输入密码" type="password" show-password></el-input>
                         </el-form-item>
                         <el-form-item>
                             <el-button type="primary" :loading="loading" native-type="submit">登 录</el-button>
@@ -31,15 +32,16 @@
             </div>
         </div>
     </div>
-    <script src="https://unpkg.com/vue@2/dist/vue.js"></script>
-    <script src="https://unpkg.com/element-ui/lib/index.js"></script>
-    <script src="https://unpkg.com/axios/dist/axios.min.js"></script>
+    <script src="js/vendor/vue.js"></script>
+    <script src="js/vendor/element.js"></script>
+    <script src="js/vendor/axios.min.js"></script>
+    <script src="js/components/native-labels.js"></script>
     <script src="js/common.js"></script>
     <script>
         // M12 修复：自动跳转前先调用后端 /users/verify 校验 token 有效性
         // 避免仅靠 localStorage+cookie 存在就跳转，导致过期 token 在 index.html 触发 401 死循环
         (function() {
-            var token = localStorage.getItem('zm-admin-token');
+            var token = (typeof sessionStorage !== 'undefined' && sessionStorage.getItem('zm-admin-token') || localStorage.getItem('zm-admin-token'));
             var cookieToken = ZM.getCookie('zm_admin_token');
             if (!token) return; // 未登录，留在登录页
             if (!cookieToken) {
@@ -52,7 +54,7 @@
                 headers: { 'authorization': 'Bearer ' + token }
             }).then(function() {
                 // token 有效，跳转主页
-                window.location.href = '/index.html';
+                window.location.href = './index.html';
             }).catch(function(err) {
                 // token 无效或非商家，清除登录信息后留在登录页
                 ZM.clearLogin();
@@ -78,9 +80,13 @@
             },
             methods: {
                 handleLogin() {
+                    if (this.loading) return;
+                    this.loading = true;
                     this.$refs.loginForm.validate(valid => {
-                        if (!valid) return;
-                        this.loading = true;
+                        if (!valid) {
+                            this.loading = false;
+                            return;
+                        }
                         axios.post('/api/users/login', {
                             username: this.loginForm.username,
                             password: this.loginForm.password
@@ -100,7 +106,7 @@
                                     role: data.role
                                 });
                                 this.$message.success('登录成功');
-                                window.location.href = '/index.html';
+                                window.location.href = './index.html';
                             } else {
                                 this.$message.error(data?.msg || '登录失败');
                             }

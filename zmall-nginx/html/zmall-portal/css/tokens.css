@@ -1,0 +1,31 @@
+:root {
+  /* Neutral grayscale system: RGB channels stay equal in every surface token. */
+  --zm-bg: #FFFFFF;
+  --zm-surface: #FFFFFF;
+  --zm-surface-subtle: #FAFAFA;
+  --zm-surface-muted: #F5F5F5;
+  --zm-text: #333333;
+  --zm-text-strong: #171717;
+  --zm-muted: #666666;
+  --zm-border: #E5E5E5;
+  --zm-border-strong: #858585;
+  --zm-primary: #171717;
+  --zm-hover: #000000;
+  --zm-selected: #F0F0F0;
+  --zm-selected-strong: #EAEAEA;
+  --zm-focus: #333333;
+  --zm-error: #171717;
+  --zm-warning: #444444;
+  --zm-success: #333333;
+  --zm-disabled-bg: #F5F5F5;
+  --zm-disabled-text: #999999;
+  --zm-shadow-sm: 0 1px 2px rgba(0, 0, 0, .04);
+  --zm-shadow-md: 0 6px 20px rgba(0, 0, 0, .07);
+  --zm-control-radius: 6px;
+  --zm-radius: 10px;
+  --zm-gutter: 16px;
+  --zm-duration: 180ms;
+  --zm-font: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", "Hiragino Sans GB", sans-serif;
+}
+@media (min-width: 640px) { :root { --zm-gutter: 24px; } }
+@media (min-width: 960px) { :root { --zm-gutter: 32px; } }

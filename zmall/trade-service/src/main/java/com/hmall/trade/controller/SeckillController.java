@@ -144,7 +144,7 @@ public class SeckillController {
     @ApiOperation("查询秒杀优惠券列表")
     @GetMapping("/admin/coupon/list")
     public List<SeckillCouponVO> listSeckillCoupons() {
-        return seckillService.listSeckillCoupons();
+        return seckillService.listSeckillCouponsForAdmin();
     }
 
     @ApiOperation("预热秒杀优惠券库存")

@@ -15,7 +15,7 @@ public class PayStatusListener {
 
     private final IOrderService orderService;
 
-    @RabbitListener(bindings = @QueueBinding(
+    @RabbitListener(autoStartup = "${zmall.payment-events.enabled:${spring.rabbitmq.listener.simple.auto-startup:true}}", bindings = @QueueBinding(
             value = @Queue(name = "trade.pay.success.queue", durable = "true"),
             exchange = @Exchange(name = MqConstants.PAY_DIRECT_EXCHANGE),
             key = MqConstants.PAY_SUCCESS_KEY

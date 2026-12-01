@@ -7,14 +7,15 @@ Vue.component('goods-list-page', {
                 <h3>商品列表</h3>
                 <el-button type="primary" size="small" icon="el-icon-plus" @click="handleAdd">添加商品</el-button>
             </div>
+        <zma-request-state :requests="zmaRequests"></zma-request-state>
             <!-- 搜索栏 -->
             <div class="search-bar">
-                <el-input v-model="search.name" placeholder="商品名称" size="small" clearable></el-input>
-                <el-select v-model="search.status" placeholder="商品状态" size="small" clearable>
+                <el-input v-model="search.name" label="商品名称" placeholder="商品名称" size="small" clearable></el-input>
+                <el-select v-model="search.status" aria-label="商品状态" placeholder="商品状态" size="small" clearable>
                     <el-option label="已上架" :value="1"></el-option>
                     <el-option label="已下架" :value="2"></el-option>
                 </el-select>
-                <el-select v-model="search.itemType" placeholder="商品类型" size="small" clearable>
+                <el-select v-model="search.itemType" aria-label="商品类型" placeholder="商品类型" size="small" clearable>
                     <el-option label="普通商品" :value="1"></el-option>
                     <el-option label="秒杀商品" :value="2"></el-option>
                 </el-select>
@@ -23,10 +24,10 @@ Vue.component('goods-list-page', {
                 <el-button :type="search.onlyMine ? 'success' : ''" size="small" icon="el-icon-user" @click="toggleOnlyMine">
                     {{ search.onlyMine ? '仅看自己商品' : '查看全平台商品' }}
                 </el-button>
-                <span v-if="!search.onlyMine" style="font-size:12px;color:#909399;">（仅可查看他人商品，不可修改/删除/上下架）</span>
+                <span v-if="!search.onlyMine" style="font-size:12px;color:#666666;">（仅可查看他人商品，不可修改/删除/上下架）</span>
             </div>
             <!-- 表格 -->
-            <el-table :data="tableData" border stripe v-loading="loading" style="width:100%">
+            <el-table :empty-text="zmaEmptyText" :data="tableData" border stripe v-loading="loading" style="width:100%">
                 <el-table-column prop="id" label="ID" width="70" align="center"></el-table-column>
                 <el-table-column label="商品图片" width="90" align="center">
                     <template slot-scope="scope">
@@ -57,21 +58,21 @@ Vue.component('goods-list-page', {
                 <el-table-column label="操作" width="280" align="center" fixed="right">
                     <template slot-scope="scope">
                         <div style="display:flex;flex-wrap:wrap;gap:4px;justify-content:center;">
-                            <el-button size="mini" @click="handleEdit(scope.row)" :disabled="!isOwner(scope.row)">编辑</el-button>
-                            <el-button size="mini" :type="scope.row.status===1?'warning':'success'" @click="toggleStatus(scope.row)" :disabled="!isOwner(scope.row)">
+                            <el-button size="mini" @click="handleEdit(scope.row)" :disabled="!isOwner(scope.row)" :title="!isOwner(scope.row) ? '仅商品创建者可操作' : ''">编辑</el-button>
+                            <el-button size="mini" :type="scope.row.status===1?'warning':'success'" @click="toggleStatus(scope.row)" :disabled="!isOwner(scope.row)" :title="!isOwner(scope.row) ? '仅商品创建者可操作' : ''">
                                 {{scope.row.status===1?'下架':'上架'}}
                             </el-button>
-                            <el-button size="mini" :type="scope.row.itemType===2?'':'danger'" @click="handleSetSeckill(scope.row)" :disabled="!isOwner(scope.row)">
+                            <el-button size="mini" :type="scope.row.itemType===2?'':'danger'" @click="handleSetSeckill(scope.row)" :disabled="!isOwner(scope.row)" :title="!isOwner(scope.row) ? '仅商品创建者可操作' : ''">
                                 {{scope.row.itemType===2?'秒杀设置':'设为秒杀'}}
                             </el-button>
-                            <el-button size="mini" type="danger" @click="handleDelete(scope.row)" :disabled="!isOwner(scope.row)">删除</el-button>
+                            <el-button size="mini" type="danger" @click="handleDelete(scope.row)" :disabled="!isOwner(scope.row)" :title="!isOwner(scope.row) ? '仅商品创建者可操作' : ''">删除</el-button>
                         </div>
                     </template>
                 </el-table-column>
             </el-table>
             <!-- 分页 -->
             <div style="margin-top:16px;text-align:right;display:flex;align-items:center;justify-content:flex-end;gap:8px;">
-                <span style="font-size:13px;color:#606266;">共 {{total}} 条 / 共 {{totalPages}} 页，当前第 {{currentPage}} 页</span>
+                <span v-if="!zmaUnknown" style="font-size:14px;color:#666666;">共 {{total}} 条 / 共 {{totalPages}} 页，当前第 {{currentPage}} 页</span>
                 <el-pagination background layout="prev, pager, next, jumper" :pager-count="11" :total="total" :page-size="pageSize" :current-page.sync="currentPage" @current-change="loadList"></el-pagination>
             </div>
         </div>
@@ -79,24 +80,25 @@ Vue.component('goods-list-page', {
         <!-- 添加/编辑弹窗 -->
         <el-dialog :title="dialogTitle" :visible.sync="dialogVisible" width="800px" :close-on-click-modal="false">
             <el-form :model="form" :rules="formRules" ref="form" label-width="100px">
+                <h4 class="zma-form-section">基本信息与服装属性</h4>
                 <el-form-item label="商品名称" prop="name">
-                    <el-input v-model="form.name" placeholder="请输入商品名称"></el-input>
+                    <el-input v-model="form.name" label="请输入商品名称" placeholder="请输入商品名称"></el-input>
                 </el-form-item>
                 <el-form-item label="商品分类" prop="category">
-                    <el-select v-model="form.category" placeholder="请选择分类" style="width:100%">
+                    <el-select v-model="form.category" aria-label="请选择分类" placeholder="请选择分类" style="width:100%">
                         <el-option v-for="c in categories" :key="c.id" :label="c.name" :value="c.name"></el-option>
                     </el-select>
                 </el-form-item>
                 <el-form-item label="品牌" prop="brand">
-                    <el-input v-model="form.brand" placeholder="请输入品牌"></el-input>
+                    <el-input v-model="form.brand" label="请输入品牌" placeholder="请输入品牌"></el-input>
                 </el-form-item>
                 <el-form-item label="颜色">
-                    <el-select v-model="form.color" placeholder="请选择主色" clearable style="width:100%">
+                    <el-select v-model="form.color" aria-label="请选择主色" placeholder="请选择主色" clearable style="width:100%">
                         <el-option v-for="c in colorOptions" :key="c" :label="c" :value="c"></el-option>
                     </el-select>
                 </el-form-item>
                 <el-form-item label="季节">
-                    <el-select v-model="form.season" placeholder="请选择季节" clearable style="width:100%">
+                    <el-select v-model="form.season" aria-label="请选择季节" placeholder="请选择季节" clearable style="width:100%">
                         <el-option label="春季" value="spring"></el-option>
                         <el-option label="夏季" value="summer"></el-option>
                         <el-option label="秋季" value="autumn"></el-option>
@@ -106,32 +108,34 @@ Vue.component('goods-list-page', {
                 </el-form-item>
                 <el-form-item label="风格标签">
                     <el-select v-model="form.styleTags" multiple filterable allow-create
-                               default-first-option placeholder="选择或输入风格标签"
+                               default-first-option aria-label="选择或输入风格标签" placeholder="选择或输入风格标签"
                                style="width:100%">
                         <el-option v-for="t in styleTagOptions" :key="t" :label="t" :value="t"></el-option>
                     </el-select>
                 </el-form-item>
                 <el-form-item label="尺码">
                     <el-select v-model="form.sizes" multiple filterable allow-create
-                               default-first-option placeholder="选择或输入尺码（如 S/M/L/XL）"
+                               default-first-option aria-label="选择或输入尺码（如 S/M/L/XL）" placeholder="选择或输入尺码（如 S/M/L/XL）"
                                style="width:100%">
                         <el-option v-for="s in sizeOptions" :key="s" :label="s" :value="s"></el-option>
                     </el-select>
                 </el-form-item>
                 <el-form-item label="材质">
-                    <el-input v-model="form.material" placeholder="如 纯棉、涤纶、皮革"></el-input>
+                    <el-input v-model="form.material" label="如 纯棉、涤纶、皮革" placeholder="如 纯棉、涤纶、皮革"></el-input>
                 </el-form-item>
+                <h4 class="zma-form-section">价格与商品库存</h4>
                 <el-form-item label="价格" prop="price">
                     <el-input-number v-model="form.price" :min="0" :precision="2" style="width:100%"></el-input-number>
                 </el-form-item>
                 <el-form-item label="成本价">
-                    <el-input-number v-model="form.costPrice" :min="0" :precision="2" style="width:100%" placeholder="用于利润统计，前台不展示"></el-input-number>
-                    <div style="font-size:12px;color:#909399;margin-top:4px;">仅后台统计用，前台用户不可见；下单时快照到订单详情</div>
+                    <el-input-number v-model="form.costPrice" :min="0" :precision="2" style="width:100%" aria-label="用于利润统计，前台不展示" placeholder="用于利润统计，前台不展示"></el-input-number>
+                    <div style="font-size:12px;color:#666666;margin-top:4px;">仅后台统计用，前台用户不可见；下单时快照到订单详情</div>
                 </el-form-item>
                 <el-form-item label="库存" prop="stock">
                     <el-input-number v-model="form.stock" :min="0" style="width:100%"></el-input-number>
                 </el-form-item>
                 <el-divider content-position="left">图片信息</el-divider>
+                <h4 class="zma-form-section">商品图片</h4>
                 <el-form-item label="主图列表">
                     <div>
                         <el-upload
@@ -149,7 +153,7 @@ Vue.component('goods-list-page', {
                             :on-exceed="() => $message.warning('最多上传9张主图')">
                             <i class="el-icon-plus"></i>
                         </el-upload>
-                        <div style="font-size:12px;color:#909399;margin-top:4px;">最多9张，第一张为默认主图（兼容旧版 image 字段）</div>
+                        <div style="font-size:12px;color:#666666;margin-top:4px;">最多9张，第一张为默认主图（兼容旧版 image 字段）</div>
                     </div>
                 </el-form-item>
                 <el-form-item label="详情图列表">
@@ -169,31 +173,33 @@ Vue.component('goods-list-page', {
                             :on-exceed="() => $message.warning('详情图最多20张')">
                             <i class="el-icon-plus"></i>
                         </el-upload>
-                        <div style="font-size:12px;color:#909399;margin-top:4px;">商品详情页轮播展示，最多20张</div>
+                        <div style="font-size:12px;color:#666666;margin-top:4px;">商品详情页轮播展示，最多20张</div>
                     </div>
                 </el-form-item>
                 <el-divider content-position="left">商品属性</el-divider>
+                <h4 class="zma-form-section">商品详情</h4>
                 <el-form-item label="适合性别">
-                    <el-select v-model="form.targetGender" placeholder="请选择" clearable style="width:100%">
+                    <el-select v-model="form.targetGender" aria-label="请选择" placeholder="请选择" clearable style="width:100%">
                         <el-option label="男装" value="male"></el-option>
                         <el-option label="女装" value="female"></el-option>
                         <el-option label="中性" value="unisex"></el-option>
                     </el-select>
                 </el-form-item>
                 <el-form-item label="产地">
-                    <el-input v-model="form.origin" placeholder="如 广东省深圳市"></el-input>
+                    <el-input v-model="form.origin" label="如 广东省深圳市" placeholder="如 广东省深圳市"></el-input>
                 </el-form-item>
                 <el-form-item label="重量(克)">
-                    <el-input-number v-model="form.weight" :min="0" style="width:100%" placeholder="含包装重量"></el-input-number>
+                    <el-input-number v-model="form.weight" :min="0" style="width:100%" aria-label="含包装重量" placeholder="含包装重量"></el-input-number>
                 </el-form-item>
                 <el-form-item label="养护说明">
-                    <el-input v-model="form.careInstructions" placeholder="如 服装：30度以下机洗；茶叶：避光防潮；电子：避免进水"></el-input>
+                    <el-input v-model="form.careInstructions" label="如 服装：30度以下机洗；茶叶：避光防潮；电子：避免进水" placeholder="如 服装：30度以下机洗；茶叶：避光防潮；电子：避免进水"></el-input>
                 </el-form-item>
                 <el-form-item label="商品描述">
                     <el-input v-model="form.description" type="textarea" :rows="3"
                               maxlength="500" show-word-limit
-                              placeholder="请输入商品详细描述（前台商品详情页展示）"></el-input>
+                              label="请输入商品详细描述（前台商品详情页展示）" placeholder="请输入商品详细描述（前台商品详情页展示）"></el-input>
                 </el-form-item>
+                <h4 class="zma-form-section">销售方式与秒杀</h4>
                 <el-form-item label="商品类型">
                     <el-radio-group v-model="form.itemType">
                         <el-radio :label="1">普通商品</el-radio>
@@ -205,11 +211,11 @@ Vue.component('goods-list-page', {
                     <el-divider content-position="left">秒杀商品设置</el-divider>
                     <el-form-item label="秒杀价格" prop="seckillPrice">
                         <el-input-number v-model="form.seckillPrice" :min="0.01" :precision="2" style="width:100%"></el-input-number>
-                        <div style="font-size:12px;color:#909399;margin-top:4px;">原价: &yen;{{formatMoney(form.price * 100)}}</div>
+                        <div style="font-size:12px;color:#666666;margin-top:4px;">原价: &yen;{{formatMoney(form.price * 100)}}</div>
                     </el-form-item>
                     <el-form-item label="秒杀库存" prop="seckillStock">
                         <el-input-number v-model="form.seckillStock" :min="1" :max="form.stock" style="width:100%"></el-input-number>
-                        <div style="font-size:12px;color:#909399;margin-top:4px;">商品库存: {{form.stock}}（秒杀库存不能超过商品库存）</div>
+                        <div style="font-size:12px;color:#666666;margin-top:4px;">商品库存: {{form.stock}}（秒杀库存不能超过商品库存）</div>
                     </el-form-item>
                     <el-form-item label="每人限购" prop="seckillMaxPerUser">
                         <el-input-number v-model="form.seckillMaxPerUser" :min="1" style="width:100%"></el-input-number>
@@ -217,7 +223,7 @@ Vue.component('goods-list-page', {
                     <el-form-item label="秒杀时间" prop="seckillBegin">
                         <div style="display:flex;align-items:center;gap:8px;">
                             <el-date-picker v-model="form.seckillBegin" type="datetime" placeholder="开抢时间" style="flex:1" :picker-options="seckillBeginPickerOptions" default-time="10:00:00"></el-date-picker>
-                            <span style="color:#909399;">至</span>
+                            <span style="color:#666666;">至</span>
                             <el-date-picker v-model="form.seckillEnd" type="datetime" placeholder="结束时间" style="flex:1" :picker-options="seckillEndPickerOptions" default-time="22:00:00"></el-date-picker>
                         </div>
                     </el-form-item>
@@ -232,17 +238,17 @@ Vue.component('goods-list-page', {
         <!-- 设为秒杀弹窗 -->
         <el-dialog :title="itemSeckillForm.itemType===2?'秒杀设置':'设为秒杀商品'" :visible.sync="itemSeckillVisible" width="500px" :close-on-click-modal="false">
             <el-form :model="itemSeckillForm" :rules="itemSeckillRules" ref="itemSeckillForm" label-width="110px">
-                <p style="margin:0 0 15px;color:#909399;font-size:13px;" v-if="itemSeckillForm.itemType!==2">将商品设为秒杀类型，需设置秒杀相关信息。商品基础信息可选择修改。</p>
+                <p style="margin:0 0 15px;color:#666666;font-size:14px;" v-if="itemSeckillForm.itemType!==2">将商品设为秒杀类型，需设置秒杀相关信息。商品基础信息可选择修改。</p>
                 <el-form-item label="商品名称">
-                    <el-input v-model="itemSeckillForm.name" placeholder="可修改"></el-input>
+                    <el-input v-model="itemSeckillForm.name" label="可修改" placeholder="可修改"></el-input>
                 </el-form-item>
                 <el-form-item label="秒杀价格" prop="seckillPrice">
                     <el-input-number v-model="itemSeckillForm.seckillPrice" :min="0.01" :precision="2" style="width:100%"></el-input-number>
-                    <div style="font-size:12px;color:#909399;margin-top:4px;">原价: &yen;{{formatMoney(itemSeckillForm.originalPrice)}}</div>
+                    <div style="font-size:12px;color:#666666;margin-top:4px;">原价: &yen;{{formatMoney(itemSeckillForm.originalPrice)}}</div>
                 </el-form-item>
                 <el-form-item label="秒杀库存" prop="seckillStock">
                     <el-input-number v-model="itemSeckillForm.seckillStock" :min="1" style="width:100%"></el-input-number>
-                    <div style="font-size:12px;color:#909399;margin-top:4px;">当前库存: {{itemSeckillForm.currentStock}}</div>
+                    <div style="font-size:12px;color:#666666;margin-top:4px;">当前库存: {{itemSeckillForm.currentStock}}</div>
                 </el-form-item>
                 <el-form-item label="每人限购" prop="maxPerUser">
                     <el-input-number v-model="itemSeckillForm.maxPerUser" :min="1" style="width:100%"></el-input-number>
@@ -250,7 +256,7 @@ Vue.component('goods-list-page', {
                 <el-form-item label="秒杀时间" prop="rushBegin">
                     <div style="display:flex;align-items:center;gap:8px;">
                         <el-date-picker v-model="itemSeckillForm.rushBegin" type="datetime" placeholder="开抢时间" style="flex:1" :picker-options="itemRushBeginPickerOptions" default-time="10:00:00"></el-date-picker>
-                        <span style="color:#909399;">至</span>
+                        <span style="color:#666666;">至</span>
                         <el-date-picker v-model="itemSeckillForm.rushEnd" type="datetime" placeholder="结束时间" style="flex:1" :picker-options="itemRushEndPickerOptions" default-time="22:00:00"></el-date-picker>
                     </div>
                 </el-form-item>
@@ -266,6 +272,7 @@ Vue.component('goods-list-page', {
     data() {
         return {
             loading: false,
+            listRequestVersion: 0,
             tableData: [],
             total: 0,
             currentPage: 1,
@@ -313,7 +320,7 @@ Vue.component('goods-list-page', {
                 rushBegin: [{ required: true, message: '请选择秒杀时间', trigger: 'change' }]
             },
             // 图片上传
-            uploadHeaders: { 'authorization': 'Bearer ' + (localStorage.getItem('zm-admin-token') || '') }
+            uploadHeaders: { 'authorization': 'Bearer ' + ((typeof sessionStorage !== 'undefined' && sessionStorage.getItem('zm-admin-token') || localStorage.getItem('zm-admin-token')) || '') }
         };
     },
     computed: {
@@ -405,6 +412,7 @@ Vue.component('goods-list-page', {
             this.$message.error('图片上传失败，请重试');
         },
         loadList() {
+            const requestVersion = ++this.listRequestVersion;
             this.loading = true;
             const params = { page: this.currentPage, size: this.pageSize };
             if (this.search.name) params.name = this.search.name;
@@ -413,6 +421,7 @@ Vue.component('goods-list-page', {
             // onlyMine=true 仅看自己商品；false/不传 看全平台商品（CUD 操作按钮自动禁用）
             if (this.search.onlyMine) params.onlyMine = true;
             ZM.http.get('/items/admin/page', { params }).then(res => {
+                if (requestVersion !== this.listRequestVersion) return;
                 this.loading = false;
                 let data = res;
                 if (res && res.data && res.data.list) {
@@ -435,11 +444,13 @@ Vue.component('goods-list-page', {
                     this.loadList();
                 }
             }).catch(err => {
+                if (requestVersion !== this.listRequestVersion) return;
                 this.loading = false;
+                this.tableData = [];
+                this.total = 0;
                 const status = err.response && err.response.status;
                 if (status === 403) {
-                    this.$message.error('无权限访问，请重新登录');
-                    setTimeout(() => { ZM.clearLogin(); window.location.href = '/login.html'; }, 1500);
+                    this.$message.error('当前账号无权限访问商品列表');
                 } else {
                     this.$message.error('加载商品列表失败');
                 }
@@ -463,9 +474,7 @@ Vue.component('goods-list-page', {
         // 判断当前商品是否属于登录商家（用于禁用他人商品的操作按钮）
         isOwner(row) {
             if (!row) return false;
-            // onlyMine=true 时后端已按商家过滤，必定是自己商品
-            if (this.search.onlyMine) return true;
-            // 否则对比 creater 与当前登录用户ID
+            // 始终核对商品创建者，避免切换筛选时沿用的旧行被误判为本人商品
             const user = (typeof ZM !== 'undefined' && ZM.getUser) ? ZM.getUser() : {};
             return row.creater != null && row.creater === user.userId;
         },
@@ -518,7 +527,9 @@ Vue.component('goods-list-page', {
             this.detailImageFileList = detailImages.map((url, i) => ({ name: 'detail_' + i, url: this.getImageUrl(url) }));
             // 如果是秒杀商品，加载秒杀信息
             if (row.itemType === 2) {
+                const form = this.form;
                 ZM.http.get('/seckill/admin/item/list').then(res => {
+                    if (this.form !== form) return;
                     const list = Array.isArray(res) ? res : (res.records || []);
                     const existing = list.find(i => i.itemId === row.id);
                     if (existing) {
@@ -535,38 +546,51 @@ Vue.component('goods-list-page', {
             this.dialogVisible = true;
         },
         submitForm() {
+            if (!this.dialogVisible || this.submitLoading) return;
+            this.submitLoading = true;
+            const form = this.form;
             this.$refs.form.validate(valid => {
-                if (!valid) return;
+                if (!valid || !this.dialogVisible || this.form !== form) {
+                    this.submitLoading = false;
+                    return;
+                }
                 // 秒杀商品校验
                 if (this.form.itemType === 2) {
                     if (!this.form.seckillPrice || this.form.seckillPrice <= 0) {
+                        this.submitLoading = false;
                         this.$message.warning('请输入秒杀价格');
                         return;
                     }
                     if (!this.form.seckillStock || this.form.seckillStock <= 0) {
+                        this.submitLoading = false;
                         this.$message.warning('请输入秒杀库存');
                         return;
                     }
                     if (this.form.seckillStock > this.form.stock) {
+                        this.submitLoading = false;
                         this.$message.warning('秒杀库存不能超过商品库存');
                         return;
                     }
                     if (this.form.seckillPrice > this.form.price) {
+                        this.submitLoading = false;
                         this.$message.warning('秒杀价格不能超过原价（¥' + this.formatMoney(Math.round(this.form.price * 100)) + '）');
                         return;
                     }
                     if (!this.form.seckillBegin || !this.form.seckillEnd) {
+                        this.submitLoading = false;
                         this.$message.warning('请选择秒杀时间');
                         return;
                     }
                     if (new Date(this.form.seckillBegin).getTime() <= Date.now() + 300000) {
+                        this.submitLoading = false;
                         this.$message.warning('开抢时间请选择5分钟之后');
                         return;
                     }
                 }
-                this.submitLoading = true;
                 // 前端输入元，后端存储分
                 const data = { ...this.form };
+                const isEdit = !!data.id;
+                let itemSaved = false;
                 data.price = Math.round(this.form.price * 100);
                 data.costPrice = Math.round((this.form.costPrice || 0) * 100);
                 // styleTags/sizes：前端数组 → 后端 JSON 字符串
@@ -586,8 +610,12 @@ Vue.component('goods-list-page', {
                     ? ZM.http.put('/items/admin', data)
                     : ZM.http.post('/items/admin', data);
                 req.then(res => {
+                    itemSaved = true;
+                    // 保留服务端已创建的 ID，关联失败后重试只更新此商品。
+                    const newItemId = data.id || res;
+                    if (!data.id) form.id = newItemId;
                     // 如果是秒杀商品，创建/更新秒杀记录
-                    if (this.form.itemType === 2) {
+                    if (data.itemType === 2) {
                         const formatDateForApi = (val) => {
                             if (!val) return null;
                             if (typeof val === 'string') return val;
@@ -595,26 +623,27 @@ Vue.component('goods-list-page', {
                             const pad = n => n < 10 ? '0' + n : n;
                             return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds());
                         };
-                        const newItemId = this.form.id || res;
                         const seckillData = {
                             itemId: newItemId,
-                            seckillPrice: Math.round(this.form.seckillPrice * 100),
-                            seckillStock: this.form.seckillStock,
-                            maxPerUser: this.form.seckillMaxPerUser || 1,
-                            rushBeginTime: formatDateForApi(this.form.seckillBegin),
-                            rushEndTime: formatDateForApi(this.form.seckillEnd)
+                            seckillPrice: Math.round(data.seckillPrice * 100),
+                            seckillStock: data.seckillStock,
+                            maxPerUser: data.seckillMaxPerUser || 1,
+                            rushBeginTime: formatDateForApi(data.seckillBegin),
+                            rushEndTime: formatDateForApi(data.seckillEnd)
                         };
-                        ZM.http.post('/seckill/admin/item', seckillData).catch(err => {
-                            console.error('秒杀信息保存失败', err);
-                        });
+                        return ZM.http.post('/seckill/admin/item', seckillData);
                     }
-                    this.submitLoading = false;
-                    this.$message.success(this.form.id ? '修改成功' : '添加成功');
-                    this.dialogVisible = false;
+                }).then(() => {
+                    this.$message.success(isEdit ? '修改成功' : '添加成功');
+                    if (this.form === form) this.dialogVisible = false;
                     this.loadList();
                 }).catch(err => {
+                    const forbidden = err.response && err.response.status === 403;
+                    this.$message.error(itemSaved
+                        ? '商品已保存，但秒杀信息保存失败' + (forbidden ? '（当前账号无权限）' : '') + '，请重试'
+                        : forbidden ? '当前账号无权限保存此商品' : '操作失败，请重试');
+                }).finally(() => {
                     this.submitLoading = false;
-                    this.$message.error('操作失败');
                 });
             });
         },
@@ -643,7 +672,9 @@ Vue.component('goods-list-page', {
             };
             // 如果已是秒杀商品，加载已有秒杀信息
             if (row.itemType === 2) {
+                const form = this.itemSeckillForm;
                 ZM.http.get('/seckill/admin/item/list').then(res => {
+                    if (this.itemSeckillForm !== form) return;
                     const list = Array.isArray(res) ? res : (res.records || []);
                     const existing = list.find(i => i.itemId === row.id);
                     if (existing) {
@@ -660,21 +691,29 @@ Vue.component('goods-list-page', {
             this.itemSeckillVisible = true;
         },
         submitItemSeckill() {
+            if (!this.itemSeckillVisible || this.itemSeckillLoading) return;
+            this.itemSeckillLoading = true;
+            const form = this.itemSeckillForm;
             this.$refs.itemSeckillForm.validate(valid => {
-                if (!valid) return;
+                if (!valid || !this.itemSeckillVisible || this.itemSeckillForm !== form) {
+                    this.itemSeckillLoading = false;
+                    return;
+                }
                 if (!this.itemSeckillForm.rushBegin || !this.itemSeckillForm.rushEnd) {
+                    this.itemSeckillLoading = false;
                     this.$message.warning('请选择秒杀时间');
                     return;
                 }
                 if (new Date(this.itemSeckillForm.rushBegin).getTime() <= Date.now() + 300000) {
+                    this.itemSeckillLoading = false;
                     this.$message.warning('开抢时间请选择5分钟之后');
                     return;
                 }
                 if (this.itemSeckillForm.seckillPrice * 100 > this.itemSeckillForm.originalPrice) {
+                    this.itemSeckillLoading = false;
                     this.$message.warning('秒杀价格不能超过原价（¥' + this.formatMoney(this.itemSeckillForm.originalPrice) + '）');
                     return;
                 }
-                this.itemSeckillLoading = true;
                 const formatDateForApi = (val) => {
                     if (!val) return null;
                     if (typeof val === 'string') return val;
@@ -682,32 +721,37 @@ Vue.component('goods-list-page', {
                     const pad = n => n < 10 ? '0' + n : n;
                     return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds());
                 };
+                const data = {
+                    itemId: form.id,
+                    seckillStock: form.seckillStock,
+                    seckillPrice: Math.round(form.seckillPrice * 100),
+                    maxPerUser: form.maxPerUser,
+                    rushBeginTime: formatDateForApi(form.rushBegin),
+                    rushEndTime: formatDateForApi(form.rushEnd)
+                };
+                const isExistingSeckill = form.itemType === 2;
+                let typeUpdated = false;
                 // 1. 设置商品类型为秒杀
-                const setItemType = this.itemSeckillForm.itemType !== 2
-                    ? ZM.http.put('/items/admin/itemType/' + this.itemSeckillForm.id + '/2')
+                const setItemType = !isExistingSeckill
+                    ? ZM.http.put('/items/admin/itemType/' + form.id + '/2')
                     : Promise.resolve();
                 setItemType.then(() => {
+                    typeUpdated = !isExistingSeckill;
                     // 2. 创建/更新秒杀商品信息
-                    const data = {
-                        itemId: this.itemSeckillForm.id,
-                        seckillStock: this.itemSeckillForm.seckillStock,
-                        seckillPrice: Math.round(this.itemSeckillForm.seckillPrice * 100),
-                        maxPerUser: this.itemSeckillForm.maxPerUser,
-                        rushBeginTime: formatDateForApi(this.itemSeckillForm.rushBegin),
-                        rushEndTime: formatDateForApi(this.itemSeckillForm.rushEnd)
-                    };
-                    const req = this.itemSeckillForm.itemType === 2
+                    const req = isExistingSeckill
                         ? ZM.http.put('/seckill/admin/item', data)
                         : ZM.http.post('/seckill/admin/item', data);
                     return req;
                 }).then(() => {
-                    this.itemSeckillLoading = false;
                     this.$message.success('秒杀设置成功');
-                    this.itemSeckillVisible = false;
+                    if (this.itemSeckillForm === form) this.itemSeckillVisible = false;
                     this.loadList();
-                }).catch(() => {
+                }).catch(err => {
+                    const forbidden = err.response && err.response.status === 403;
+                    this.$message.error((typeUpdated ? '商品类型已更新，但秒杀信息保存失败' : '秒杀信息保存失败')
+                        + (forbidden ? '（当前账号无权限）' : '') + '，请重试');
+                }).finally(() => {
                     this.itemSeckillLoading = false;
-                    this.$message.error('操作失败');
                 });
             });
         },

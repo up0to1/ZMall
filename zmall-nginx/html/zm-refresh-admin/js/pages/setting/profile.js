@@ -6,6 +6,7 @@ Vue.component('shop-profile-page', {
             <div class="page-header">
                 <h3>商家信息</h3>
             </div>
+        <zma-request-state :requests="zmaRequests"></zma-request-state>
             <div v-loading="loading" style="max-width:600px;">
                 <el-form :model="form" :rules="formRules" ref="form" label-width="100px">
                     <el-form-item label="商家ID">
@@ -13,23 +14,23 @@ Vue.component('shop-profile-page', {
                     </el-form-item>
                     <el-form-item label="账号">
                         <el-input :value="user.username" disabled></el-input>
-                        <div style="font-size:12px;color:#909399;margin-top:4px;">账号不可修改</div>
+                        <div style="font-size:12px;color:#666666;margin-top:4px;">账号不可修改</div>
                     </el-form-item>
 
                     <!-- v3.2：钱包 + Credits 余额展示（充值 credits 扣减钱包） -->
                     <el-form-item label="钱包余额">
-                        <span style="font-size:18px;font-weight:bold;color:#e6a23c;">￥{{ walletYuan }}</span>
-                        <span style="font-size:12px;color:#909399;margin-left:8px;">{{ walletBalance }} 分</span>
+                        <span style="font-size:20px;font-weight:bold;color:#333333;">￥{{ walletYuan }}</span>
+                        <span style="font-size:12px;color:#666666;margin-left:8px;">{{ zmaCreditsKnown ? walletBalance + ' 分' : '余额未知，请重试加载' }}</span>
                         <el-button type="text" style="margin-left:12px;" @click="showWalletRechargeDialog = true">💰 钱包充值</el-button>
                     </el-form-item>
                     <el-form-item label="Credits">
-                        <span style="font-size:18px;font-weight:bold;color:#409eff;">{{ creditsBalance }} credits</span>
-                        <el-button type="text" style="margin-left:12px;" @click="showRechargeDialog = true">💎 充值</el-button>
-                        <div style="font-size:12px;color:#909399;margin-top:4px;">充值 credits 时从钱包余额扣减（1 元 = 5 credits）</div>
+                        <span style="font-size:20px;font-weight:bold;color:#171717;">{{ zmaCreditsKnown ? creditsBalance : '未知' }} credits</span>
+                        <el-button type="text" style="margin-left:12px;" :disabled="!zmaCreditsKnown" @click="showRechargeDialog = true">充值</el-button>
+                        <div style="font-size:12px;color:#666666;margin-top:4px;">充值 credits 时从钱包余额扣减（1 元 = 5 credits）</div>
                     </el-form-item>
 
                     <el-form-item label="店铺名称" prop="shopName">
-                        <el-input v-model="form.shopName" placeholder="请输入店铺名称"></el-input>
+                        <el-input v-model="form.shopName" label="请输入店铺名称" placeholder="请输入店铺名称"></el-input>
                     </el-form-item>
                     <el-form-item label="店铺Logo" prop="logo">
                         <div>
@@ -52,13 +53,13 @@ Vue.component('shop-profile-page', {
                         </div>
                     </el-form-item>
                     <el-form-item label="店铺简介" prop="description">
-                        <el-input v-model="form.description" type="textarea" :rows="4" placeholder="请输入店铺简介"></el-input>
+                        <el-input v-model="form.description" type="textarea" :rows="4" label="请输入店铺简介" placeholder="请输入店铺简介"></el-input>
                     </el-form-item>
                     <el-form-item label="联系电话" prop="contactPhone">
-                        <el-input v-model="form.contactPhone" placeholder="请输入联系电话"></el-input>
+                        <el-input v-model="form.contactPhone" label="请输入联系电话" placeholder="请输入联系电话"></el-input>
                     </el-form-item>
                     <el-form-item label="店铺地址" prop="address">
-                        <el-input v-model="form.address" placeholder="请输入店铺地址"></el-input>
+                        <el-input v-model="form.address" label="请输入店铺地址" placeholder="请输入店铺地址"></el-input>
                     </el-form-item>
                     <el-form-item>
                         <el-button type="primary" @click="handleSave" :loading="saving">保存信息</el-button>
@@ -75,7 +76,7 @@ Vue.component('shop-profile-page', {
                 <el-button type="primary" size="small" icon="el-icon-plus" @click="handleAddShipAddr">新增发货地址</el-button>
             </div>
             <div v-loading="shipAddrLoading">
-                <el-table :data="shipAddresses" border stripe style="width:100%" empty-text="暂无发货地址，请新增">
+                <el-table :empty-text="zmaEmptyText" :data="shipAddresses" border stripe style="width:100%">
                     <el-table-column label="联系人" prop="contact" width="100"></el-table-column>
                     <el-table-column label="联系电话" prop="mobile" width="130"></el-table-column>
                     <el-table-column label="发货地址" min-width="250">
@@ -98,7 +99,7 @@ Vue.component('shop-profile-page', {
                         </template>
                     </el-table-column>
                 </el-table>
-                <div style="margin-top:8px;font-size:12px;color:#909399;">
+                <div style="margin-top:8px;font-size:12px;color:#666666;">
                     可维护多个发货地址，仅一个为当前发货地址（前台商品详情页展示发货地）。新增/设置时自动取消其他默认。
                 </div>
             </div>
@@ -109,25 +110,25 @@ Vue.component('shop-profile-page', {
                    :visible.sync="shipAddrDialogVisible" width="500px" :close-on-click-modal="false">
             <el-form :model="shipAddrForm" :rules="shipAddrRules" ref="shipAddrForm" label-width="90px">
                 <el-form-item label="联系人" prop="contact">
-                    <el-input v-model="shipAddrForm.contact" placeholder="请输入联系人"></el-input>
+                    <el-input v-model="shipAddrForm.contact" label="请输入联系人" placeholder="请输入联系人"></el-input>
                 </el-form-item>
                 <el-form-item label="联系电话" prop="mobile">
-                    <el-input v-model="shipAddrForm.mobile" placeholder="请输入联系电话"></el-input>
+                    <el-input v-model="shipAddrForm.mobile" label="请输入联系电话" placeholder="请输入联系电话"></el-input>
                 </el-form-item>
                 <el-form-item label="省" prop="province">
-                    <el-input v-model="shipAddrForm.province" placeholder="如 广东省"></el-input>
+                    <el-input v-model="shipAddrForm.province" label="如 广东省" placeholder="如 广东省"></el-input>
                 </el-form-item>
                 <el-form-item label="市" prop="city">
-                    <el-input v-model="shipAddrForm.city" placeholder="如 深圳市"></el-input>
+                    <el-input v-model="shipAddrForm.city" label="如 深圳市" placeholder="如 深圳市"></el-input>
                 </el-form-item>
                 <el-form-item label="区/县" prop="town">
-                    <el-input v-model="shipAddrForm.town" placeholder="如 南山区"></el-input>
+                    <el-input v-model="shipAddrForm.town" label="如 南山区" placeholder="如 南山区"></el-input>
                 </el-form-item>
                 <el-form-item label="详细地址" prop="street">
-                    <el-input v-model="shipAddrForm.street" type="textarea" :rows="2" placeholder="街道门牌号"></el-input>
+                    <el-input v-model="shipAddrForm.street" type="textarea" :rows="2" label="街道门牌号" placeholder="街道门牌号"></el-input>
                 </el-form-item>
                 <el-form-item label="备注">
-                    <el-input v-model="shipAddrForm.notes" placeholder="如 仓库A、总仓（选填）"></el-input>
+                    <el-input v-model="shipAddrForm.notes" label="如 仓库A、总仓（选填）" placeholder="如 仓库A、总仓（选填）"></el-input>
                 </el-form-item>
                 <el-form-item label="设为当前">
                     <el-switch v-model="shipAddrForm.isDefault" :active-value="1" :inactive-value="0"></el-switch>
@@ -151,14 +152,14 @@ Vue.component('shop-profile-page', {
         <!-- v3.2：钱包充值对话框（与前台用户充值逻辑一致，调用 /users/recharge） -->
         <el-dialog title="💰 钱包充值" :visible.sync="showWalletRechargeDialog"
                    width="450px" :close-on-click-modal="false">
-            <div style="margin-bottom:16px;padding:12px;background:#f5f7fa;border-radius:4px;">
+            <div style="margin-bottom:16px;padding:12px;background:#FAFAFA;border-radius:4px;">
                 <p style="margin:0;"><strong>当前钱包余额：</strong>￥{{ walletYuan }}</p>
             </div>
             <el-form label-width="90px">
                 <el-form-item label="充值金额">
                     <el-input-number v-model="walletRechargeAmount" :min="1" :precision="2"
                                      :step="10" style="width:100%"></el-input-number>
-                    <div style="font-size:12px;color:#909399;margin-top:4px;">单位：元</div>
+                    <div style="font-size:12px;color:#666666;margin-top:4px;">单位：元</div>
                 </el-form-item>
                 <el-form-item label="快捷金额">
                     <div style="display:flex;gap:8px;flex-wrap:wrap;">
@@ -194,10 +195,10 @@ Vue.component('shop-profile-page', {
             formRules: {
                 shopName: [{ required: true, message: '请输入店铺名称', trigger: 'blur' }]
             },
-            uploadHeaders: { 'authorization': 'Bearer ' + (localStorage.getItem('zm-admin-token') || '') },
+            uploadHeaders: { 'authorization': 'Bearer ' + ((typeof sessionStorage !== 'undefined' && sessionStorage.getItem('zm-admin-token') || localStorage.getItem('zm-admin-token')) || '') },
             // v3.2：钱包 + Credits 余额（通过 /credits/balance 接口加载）
-            walletBalance: 0,          // 钱包余额（分，user.balance）
-            creditsBalance: 0,         // Credits 余额
+            walletBalance: null,       // 钱包余额未知
+            creditsBalance: null,      // Credits 余额未知
             firstGiftReceived: false,
             showRechargeDialog: false,
             // v3.2：钱包充值（调用 /users/recharge，与前台用户充值逻辑一致）
@@ -209,6 +210,7 @@ Vue.component('shop-profile-page', {
             shipAddrLoading: false,
             shipAddrDialogVisible: false,
             shipAddrSaving: false,
+            shipAddrVersion: 0,
             shipAddrForm: { id: null, contact: '', mobile: '', province: '', city: '', town: '', street: '', notes: '', isDefault: 0 },
             shipAddrRules: {
                 contact: [{ required: true, message: '请输入联系人', trigger: 'blur' }],
@@ -225,7 +227,7 @@ Vue.component('shop-profile-page', {
         },
         // v3.2：钱包余额元（用于展示）
         walletYuan() {
-            return (this.walletBalance / 100).toFixed(2);
+            return this.zmaCreditsKnown ? (this.walletBalance / 100).toFixed(2) : '未知';
         },
     },
     mounted() {
@@ -239,8 +241,8 @@ Vue.component('shop-profile-page', {
             const userId = (ZM.getUser() || {}).userId || 0;
             if (!userId) return;
             ZM.http.get('/credits/balance/' + userId).then(res => {
-                this.creditsBalance = (res && res.balance) || 0;
-                this.walletBalance = (res && res.walletBalance) || 0;
+                this.creditsBalance = res && Number.isFinite(res.balance) ? res.balance : null;
+                this.walletBalance = res && Number.isFinite(res.walletBalance) ? res.walletBalance : null;
                 this.firstGiftReceived = !!(res && res.firstGiftReceived);
             }).catch(() => {});
         },
@@ -250,19 +252,36 @@ Vue.component('shop-profile-page', {
         },
         // v3.2：钱包充值（与前台用户充值逻辑一致，调用 /users/recharge 接口）
         doWalletRecharge() {
+            if (this.walletRecharging) return;
             if (!this.walletRechargeAmount || this.walletRechargeAmount <= 0) {
                 this.$message.warning('请输入有效的充值金额');
                 return;
             }
-            this.walletRecharging = true;
             // 前端输入元，后端接收分（与前台 profile.html 逻辑一致）
             const amountFen = Math.round(this.walletRechargeAmount * 100);
-            ZM.http.post('/users/recharge', { amount: amountFen }).then(() => {
+            const currentUser = ZM.getUser() || {};
+            const userId = currentUser.userId || currentUser.id;
+            let attempt;
+            try {
+                attempt = window.ZMWalletRecharge.begin(userId, amountFen);
+            } catch (_) {
+                this.$message.error('无法准备安全的充值请求，请重新加载账户信息后重试');
+                return;
+            }
+            if (attempt.amount !== amountFen) {
+                this.walletRechargeAmount = attempt.amount / 100;
+                this.$message.warning('上次充值结果尚未确认，已恢复原金额；请按原金额重试以避免重复充值');
+                return;
+            }
+            this.walletRecharging = true;
+            ZM.http.post('/users/recharge', { amount: amountFen, rechargeKey: attempt.key }).then(() => {
+                window.ZMWalletRecharge.clear(userId, attempt.key);
                 this.walletRecharging = false;
                 this.$message.success(`充值成功！已充值 ￥${this.walletRechargeAmount}`);
                 this.showWalletRechargeDialog = false;
                 this.loadCredits();  // 刷新钱包余额
             }).catch(err => {
+                window.ZMWalletRecharge.releaseAfterDefinitiveFailure(userId, attempt.key, err);
                 this.walletRecharging = false;
                 const msg = (err.response && err.response.data && (err.response.data.msg || err.response.data.message)) || '充值失败';
                 this.$message.error(msg);
@@ -323,9 +342,13 @@ Vue.component('shop-profile-page', {
             });
         },
         handleSave() {
+            if (this.saving) return;
+            this.saving = true;
             this.$refs.form.validate(valid => {
-                if (!valid) return;
-                this.saving = true;
+                if (!valid) {
+                    this.saving = false;
+                    return;
+                }
                 ZM.http.put('/merchant/profile', this.form).then(() => {
                     this.saving = false;
                     this.$message.success('保存成功');
@@ -337,9 +360,13 @@ Vue.component('shop-profile-page', {
             });
         },
         handleCreate() {
+            if (this.saving) return;
+            this.saving = true;
             this.$refs.form.validate(valid => {
-                if (!valid) return;
-                this.saving = true;
+                if (!valid) {
+                    this.saving = false;
+                    return;
+                }
                 ZM.http.put('/merchant/profile', this.form).then(() => {
                     this.saving = false;
                     this.$message.success('创建成功');
@@ -362,29 +389,44 @@ Vue.component('shop-profile-page', {
             });
         },
         handleAddShipAddr() {
+            this.shipAddrVersion++;
+            this.shipAddrSaving = false;
             this.shipAddrForm = { id: null, contact: '', mobile: '', province: '', city: '', town: '', street: '', notes: '', isDefault: 0 };
             this.shipAddrDialogVisible = true;
             this.$nextTick(() => { this.$refs.shipAddrForm && this.$refs.shipAddrForm.clearValidate(); });
         },
         handleEditShipAddr(row) {
+            this.shipAddrVersion++;
+            this.shipAddrSaving = false;
             this.shipAddrForm = { ...row };
             this.shipAddrDialogVisible = true;
             this.$nextTick(() => { this.$refs.shipAddrForm && this.$refs.shipAddrForm.clearValidate(); });
         },
         handleSaveShipAddr() {
+            if (!this.shipAddrDialogVisible || this.shipAddrSaving) return;
+            const requestVersion = this.shipAddrVersion;
+            this.shipAddrSaving = true;
             this.$refs.shipAddrForm.validate(valid => {
-                if (!valid) return;
-                this.shipAddrSaving = true;
+                if (requestVersion !== this.shipAddrVersion) return;
+                if (!this.shipAddrDialogVisible || !valid) {
+                    this.shipAddrSaving = false;
+                    return;
+                }
                 const data = { ...this.shipAddrForm };
                 const req = data.id
                     ? ZM.http.put('/merchant/addresses/' + data.id, data)
                     : ZM.http.post('/merchant/addresses', data);
                 req.then(() => {
+                    if (requestVersion !== this.shipAddrVersion) {
+                        this.loadShipAddresses();
+                        return;
+                    }
                     this.shipAddrSaving = false;
                     this.$message.success(data.id ? '修改成功' : '新增成功');
                     this.shipAddrDialogVisible = false;
                     this.loadShipAddresses();
                 }).catch(() => {
+                    if (requestVersion !== this.shipAddrVersion) return;
                     this.shipAddrSaving = false;
                     this.$message.error(data.id ? '修改失败' : '新增失败');
                 });

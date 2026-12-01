@@ -15,6 +15,9 @@ import java.util.List;
 public class MerchantOrderVO {
     @ApiModelProperty("订单ID")
     private Long id;
+    private Boolean packageAware;
+    private Boolean crossShop;
+    private java.util.List<java.util.Map<String,Object>> packages;
     @ApiModelProperty("订单总金额（分，优惠后不含运费）")
     private Integer totalFee;
     @ApiModelProperty("运费（分，后台统计用，前台不展示）")
@@ -45,10 +48,25 @@ public class MerchantOrderVO {
     private Integer itemCount;
     @ApiModelProperty("订单类型：1-商品订单 2-优惠券购买订单 3-秒杀商品订单")
     private Integer orderType;
+    @ApiModelProperty("待发货订单包含其他店铺或归属未知的商品明细")
+    private Boolean crossShopOrder;
     @ApiModelProperty("订单明细列表")
     private List<OrderDetailVO> orderDetails;
     @ApiModelProperty("物流信息（仅商家后台详情接口返回）")
     private LogisticsVO logistics;
+    @ApiModelProperty("当前商家已授权的 SKU 退货收货明细，仅在商家详情中返回")
+    private List<ReturnReceiptLineVO> returnReceiptLines;
+
+    @Data
+    public static class ReturnReceiptLineVO {
+        private String orderDetailId;
+        private String skuId;
+        private String name;
+        private int ordered;
+        private int registered;
+        private int restored;
+        private int remaining;
+    }
 
     @Data
     public static class OrderDetailVO {

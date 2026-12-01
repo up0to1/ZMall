@@ -36,6 +36,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Duration;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.Arrays;
 import java.util.Collections;
@@ -146,6 +147,11 @@ public class SeckillServiceImpl implements ISeckillService {
         if (now.isAfter(seckillCoupon.getRushEndTime())) {
             return SeckillResult.ended(); // 已过抢购时间
         }
+        Coupon coupon = couponMapper.selectById(couponId);
+        if (coupon == null || !Integer.valueOf(2).equals(coupon.getCouponType())
+                || !Integer.valueOf(1).equals(coupon.getStatus())) {
+            return SeckillResult.stockNotEnough();
+        }
 
         // 秒杀优惠券每人限领1张
         int maxPerUser = 1;
@@ -163,25 +169,9 @@ public class SeckillServiceImpl implements ISeckillService {
             return r == 1 ? SeckillResult.stockNotEnough() : SeckillResult.repeatOrder();
         }
 
-        // 秒杀券：免费领取直接创建user_coupon，付费购买需要创建订单
-        Coupon coupon = getCouponFromCache(couponId);
-        if (coupon.getPurchasePrice() != null && coupon.getPurchasePrice() > 0) {
-            // 付费秒杀券：发送消息创建订单
-            SeckillCouponMessage message = new SeckillCouponMessage(couponId, userId);
-            rabbitMqHelper.sendMessageWithConfirm(
-                    MqConstants.SECKILL_DIRECT_EXCHANGE,
-                    MqConstants.SECKILL_COUPON_ORDER_KEY,
-                    message,
-                    3);
-        } else {
-            // 免费秒杀券：直接发送消息创建user_coupon
-            SeckillCouponMessage message = new SeckillCouponMessage(couponId, userId);
-            rabbitMqHelper.sendMessageWithConfirm(
-                    MqConstants.SECKILL_DIRECT_EXCHANGE,
-                    MqConstants.SECKILL_COUPON_ORDER_KEY,
-                    message,
-                    3);
-        }
+        SeckillCouponMessage message = new SeckillCouponMessage(couponId, userId);
+        rabbitMqHelper.sendMessageWithConfirm(
+                MqConstants.SECKILL_DIRECT_EXCHANGE, MqConstants.SECKILL_COUPON_ORDER_KEY, message, 3);
         return SeckillResult.success(couponId);
     }
 
@@ -215,7 +205,7 @@ public class SeckillServiceImpl implements ISeckillService {
         }
         ItemDTO item = itemClient.queryItemById(itemId);
         if (item == null) {
-            return; // 商品不存在交给上层处理
+            throw new BadRequestException("商品不存在: itemId=" + itemId);
         }
         if (item.getCreater() == null || !item.getCreater().equals(currentUserId)) {
             throw new BizIllegalException("无权操作他人商品的秒杀设置: itemId=" + itemId);
@@ -236,7 +226,7 @@ public class SeckillServiceImpl implements ISeckillService {
         }
         Coupon coupon = couponMapper.selectById(couponId);
         if (coupon == null) {
-            return; // 优惠券不存在交给上层处理
+            throw new BadRequestException("优惠券不存在: couponId=" + couponId);
         }
         if (coupon.getCreater() == null || !coupon.getCreater().equals(currentUserId)) {
             throw new BizIllegalException("无权操作他人优惠券的秒杀设置: couponId=" + couponId);
@@ -499,6 +489,14 @@ public class SeckillServiceImpl implements ISeckillService {
                     vo.setMaxPerUser(item.getMaxPerUser() != null ? item.getMaxPerUser() : 1);
                     vo.setRushBeginTime(item.getRushBeginTime() != null ? item.getRushBeginTime().format(formatter) : null);
                     vo.setRushEndTime(item.getRushEndTime() != null ? item.getRushEndTime().format(formatter) : null);
+                    LocalDateTime start = item.getRushBeginTime();
+                    LocalDateTime end = item.getRushEndTime();
+                    if (start != null && end != null && end.isAfter(start)) {
+                        // Activity times use the same wall clock as the purchase gate.
+                        ZoneId zone = ZoneId.systemDefault();
+                        vo.setPaidSoldCount(seckillItemMapper.countPaidActivityUnits(merchantId, item.getItemId(),
+                                start.atZone(zone).toEpochSecond(), end.atZone(zone).toEpochSecond()));
+                    }
                     String stockKey = RedisConstants.SECKILL_STOCK_KEY + item.getItemId();
                     String redisStock = stringRedisTemplate.opsForValue().get(stockKey);
                     if (redisStock != null) {
@@ -525,18 +523,17 @@ public class SeckillServiceImpl implements ISeckillService {
 
     @Override
     public int batchPreheatStock(List<Long> itemIds) {
-        List<SeckillItem> items;
-        if (itemIds == null || itemIds.isEmpty()) {
-            items = seckillItemMapper.selectList(null);
-        } else {
-            items = seckillItemMapper.selectBatchIds(itemIds);
+        if (UserContext.getUser() == null || itemIds == null || itemIds.isEmpty()) {
+            return 0;
         }
+        List<SeckillItem> items = seckillItemMapper.selectBatchIds(itemIds);
         if (items == null || items.isEmpty()) {
             return 0;
         }
         int count = 0;
         for (SeckillItem item : items) {
             try {
+                checkSeckillItemOwnership(item.getItemId());
                 doPreheatItem(item);
                 count++;
             } catch (Exception e) {
@@ -597,8 +594,7 @@ public class SeckillServiceImpl implements ISeckillService {
         // 计算TTL：到秒杀结束时间为止
         long ttlSeconds = Duration.between(LocalDateTime.now(), item.getRushEndTime()).getSeconds();
         if (ttlSeconds <= 0) {
-            log.warn("秒杀商品已过期，跳过预热: itemId={}, rushEndTime={}", item.getItemId(), item.getRushEndTime());
-            return;
+            throw new BadRequestException("秒杀商品活动已结束: itemId=" + item.getItemId());
         }
         // 1. 计算剩余可秒杀库存 = 总库存 - 已售库存
         int dbStock = item.getSeckillStock() != null ? item.getSeckillStock() : 0;
@@ -812,8 +808,16 @@ public class SeckillServiceImpl implements ISeckillService {
 
     @Override
     public List<SeckillCouponVO> listSeckillCoupons() {
-        // 按商家过滤：只返回当前商家创建的秒杀券预热信息
+        return listSeckillCoupons(null);
+    }
+
+    @Override
+    public List<SeckillCouponVO> listSeckillCouponsForAdmin() {
         Long merchantId = UserContext.getUser();
+        return merchantId == null ? Collections.emptyList() : listSeckillCoupons(merchantId);
+    }
+
+    private List<SeckillCouponVO> listSeckillCoupons(Long merchantId) {
         List<SeckillCoupon> coupons = seckillCouponMapper.selectList(null);
         DateTimeFormatter formatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
         return coupons.stream().map(c -> {
@@ -821,8 +825,8 @@ public class SeckillServiceImpl implements ISeckillService {
             if (coupon == null || coupon.getCouponType() == null || coupon.getCouponType() != 2) {
                 return null; // 过滤掉非秒杀券
             }
-            // 商家过滤：只返回当前商家创建的优惠券
-            if (merchantId != null && (coupon.getCreater() == null || !coupon.getCreater().equals(merchantId))) {
+            if (merchantId == null ? !Integer.valueOf(1).equals(coupon.getStatus())
+                    : !merchantId.equals(coupon.getCreater())) {
                 return null;
             }
             SeckillCouponVO vo = new SeckillCouponVO();
@@ -861,18 +865,17 @@ public class SeckillServiceImpl implements ISeckillService {
 
     @Override
     public int batchPreheatCouponStock(List<Long> couponIds) {
-        List<SeckillCoupon> coupons;
-        if (couponIds == null || couponIds.isEmpty()) {
-            coupons = seckillCouponMapper.selectList(null);
-        } else {
-            coupons = seckillCouponMapper.selectBatchIds(couponIds);
+        if (UserContext.getUser() == null || couponIds == null || couponIds.isEmpty()) {
+            return 0;
         }
+        List<SeckillCoupon> coupons = seckillCouponMapper.selectBatchIds(couponIds);
         if (coupons == null || coupons.isEmpty()) {
             return 0;
         }
         int count = 0;
         for (SeckillCoupon c : coupons) {
             try {
+                checkSeckillCouponOwnership(c.getCouponId());
                 doPreheatCoupon(c);
                 count++;
             } catch (Exception e) {
@@ -918,8 +921,7 @@ public class SeckillServiceImpl implements ISeckillService {
         // 计算TTL：到秒杀结束时间为止
         long ttlSeconds = Duration.between(LocalDateTime.now(), coupon.getRushEndTime()).getSeconds();
         if (ttlSeconds <= 0) {
-            log.warn("秒杀优惠券已过期，跳过预热: couponId={}, rushEndTime={}", coupon.getCouponId(), coupon.getRushEndTime());
-            return;
+            throw new BadRequestException("秒杀优惠券活动已结束: couponId=" + coupon.getCouponId());
         }
         // 1. 计算剩余可秒杀库存 = 总库存 - 已售库存
         int dbStock = coupon.getSeckillStock() != null ? coupon.getSeckillStock() : 0;

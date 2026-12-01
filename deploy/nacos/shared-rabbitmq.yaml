@@ -1,0 +1,17 @@
+{
+  "spring": {
+    "rabbitmq": {
+      "host": "${RABBITMQ_HOST:rabbitmq}",
+      "port": 5672,
+      "username": "zmall",
+      "password": "${RABBITMQ_PASSWORD}",
+      "virtual-host": "/hmall",
+      "publisher-confirm-type": "correlated",
+      "publisher-returns": true,
+      "template": {
+        "mandatory": true
+      }
+    }
+  }
+}
+

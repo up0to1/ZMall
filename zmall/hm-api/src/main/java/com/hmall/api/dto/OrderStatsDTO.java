@@ -4,6 +4,8 @@ import io.swagger.annotations.ApiModel;
 import io.swagger.annotations.ApiModelProperty;
 import lombok.Data;
 
+import java.util.Map;
+
 @Data
 @ApiModel(description = "订单统计")
 public class OrderStatsDTO {
@@ -17,4 +19,6 @@ public class OrderStatsDTO {
     private Long refunding;
     @ApiModelProperty("今日销售额（分）")
     private Long todaySales;
+    @ApiModelProperty("今日商品订单按当前状态分组的数量，键 0 表示未知状态")
+    private Map<Integer, Long> statusDistribution;
 }

@@ -10,7 +10,7 @@
 }
 
 .search-bar input {
-    border: 1px solid #df3033;
+    border: 1px solid #171717;
     width: 85%;
     height: 28px;
     line-height: 28px;
@@ -20,8 +20,8 @@
 
 .search-bar button {
     width: 20%;
-    border: 1px solid #df3033;
-    background-color: #df3033;
+    border: 1px solid #171717;
+    background-color: #171717;
     color: #fff;
     line-height: 28px;
     margin-left: -6px;
@@ -37,13 +37,13 @@
     position: absolute;
     z-index: 99;
     text-align: left;
-    border: 1px solid #f1f1f2;
+    border: 1px solid #F0F0F0;
     width: 336px;
     height: 120px;
     background-color: #fff;
 }
 em {
-  color:#df3033;
+  color:#171717;
 }
 #complete-box div {
     padding-left: 7px;
@@ -56,8 +56,8 @@ em {
     font-size: 16px;
     font-family: "Arial", "PingFang SC", "Microsoft Yahei", "SimSun", sans-serif;
     color: #FFF;
-    background: #df3033;
-    border-color: #df3033;
+    background: #171717;
+    border-color: #171717;
     vertical-align: top;
     text-align: center;
     display: inline-block;
@@ -114,11 +114,11 @@ em {
 
 a {
     text-decoration: none;
-    color: #999;
+    color:#666666;
 }
 
 .filter-item a:hover {
-    color: #df3033;
+    color: #171717;
 }
 
 .filter-items {
@@ -156,7 +156,7 @@ a {
 }
 
 .btn-arrow:hover {
-    background-color: #df3033;
+    background-color: #171717;
     color: whitesmoke;
 }
 .sort-item a{
@@ -217,7 +217,7 @@ a {
     font-size: 11px;
     font-weight: 700;
     line-height: 18px;
-    color: #999;
+    color:#666666;
     text-shadow: 0 1px 0 rgba(255, 255, 255, .5);
     text-transform: uppercase;
 }
@@ -249,7 +249,7 @@ body {
 }
 
 .order {
-    color: #2bba9e;
+    color: #171717;
     cursor: default;
     font: 12px/1.5 tahoma, arial, 'pingfang sc', 'Hiragino Sans GB', \5b8b\4f53, sans-serif;
 }
@@ -271,11 +271,11 @@ body {
 }
 
 .item-box:hover {
-    box-shadow: 0 1px 3px 1px rgba(223, 48, 51, 0.3);
+    box-shadow: 0 1px 3px 1px rgba(0,0,0,.12);
 }
 
 em {
-    color: #df3033;
+    color: #171717;
 }
 
 .ad-mark {
@@ -294,17 +294,17 @@ em {
     font-family: Verdana;
 }
 .item-comment {
-    color: #646fb0;
+    color: #444444;
     font-weight: 700;
 }
 
 .item-price {
-    color: #e4393c;
+    color: #171717;
     font-weight: 400;
     font-size: 20px
 }
 .item-sold {
-    color: #646fb0;
+    color: #444444;
     font-weight: 700;
 }
 .item-gray {
@@ -316,14 +316,14 @@ em {
 }
 .buy-btn {
     width: 92px;
-    color: #df3033;
+    color: #171717;
     line-height: 24px;
     font-size: 12px;
     text-align: center;
     border: 1px red solid;
 }
 .buy-btn:hover {
-    background-color: #df3033;
+    background-color: #171717;
     color: #fff;
     cursor: pointer;
 }

@@ -8,12 +8,16 @@ import com.hmall.api.dto.ProfitStatsDTO;
 import com.hmall.api.dto.ProfitTrendDTO;
 import com.hmall.api.dto.SalesTrendDTO;
 import com.hmall.api.dto.TopItemDTO;
-import com.hmall.common.utils.CollUtils;
+import com.hmall.common.exception.UnauthorizedException;
 import com.hmall.common.utils.UserContext;
 import com.hmall.trade.domain.dto.OrderFormDTO;
 import com.hmall.trade.domain.dto.ShipOrderDTO;
 import com.hmall.trade.domain.po.Order;
 import com.hmall.trade.service.IOrderService;
+import com.hmall.trade.service.CheckoutService;
+import com.hmall.trade.service.CheckoutException;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import io.swagger.annotations.Api;
 import io.swagger.annotations.ApiOperation;
 import io.swagger.annotations.ApiParam;
@@ -29,11 +33,44 @@ import java.util.List;
 public class OrderController {
 
     private final IOrderService orderService;
+    @Autowired(required=false)
+    private CheckoutService checkout;
+    @Autowired
+    private com.hmall.trade.service.CheckoutRequestStore buyerRequests;
+
+    @GetMapping("/internal/buyer-checkout/{reference}")
+    public java.util.Map<String,Object> buyerCheckoutStatus(@PathVariable("reference") String reference) {
+        Long buyer=UserContext.getUser();
+        if(buyer==null || buyer<=0) throw new UnauthorizedException("需要买家登录");
+        Long orderId=buyerRequests.committedBuyerOrder(buyer,reference);
+        MerchantOrderVO order=orderService.queryOrderById(orderId);
+        return java.util.Map.of("order_id",orderId.toString(),"status",order.getStatus(),
+                "status_text",order.getStatusText(),"payable_minor",order.getTotalFee());
+    }
+    @Autowired
+    private com.hmall.trade.service.BuyerQuoteProof buyerQuotes;
+
+    @PostMapping("/buyer-confirm")
+    public Long confirmBuyerPreview(@RequestBody OrderFormDTO form) {
+        String key = buyerQuotes.requestKey(form.getBuyerQuoteProof());
+        if (checkout == null)
+            throw new CheckoutException(503,"CHECKOUT_UNAVAILABLE","买家结算尚未启用");
+        return checkout.submit(form,key);
+    }
+
+    @PostMapping("/buyer-preview")
+    public org.springframework.http.ResponseEntity<?> previewBuyerOrder(@RequestBody OrderFormDTO form) {
+        return org.springframework.http.ResponseEntity.ok().cacheControl(org.springframework.http.CacheControl.noStore())
+                .body(orderService.previewBuyerOrder(form));
+    }
 
     @ApiOperation("创建商品订单")
     @PostMapping
-    public Long createOrder(@RequestBody OrderFormDTO orderFormDTO) {
-        return orderService.createOrder(orderFormDTO);
+    public Long createOrder(@RequestBody OrderFormDTO orderFormDTO,
+                            @RequestHeader(value="Idempotency-Key",required=false) String requestKey) {
+        if (orderFormDTO.getBuyerQuoteProof() != null) return confirmBuyerPreview(orderFormDTO);
+        if(checkout==null)throw new CheckoutException(503,"CHECKOUT_UNCONFIRMED","新下单流程未就绪，请稍后重试");
+        return checkout.submit(orderFormDTO, requestKey);
     }
 
     @ApiOperation("查询订单详情")
@@ -42,8 +79,19 @@ public class OrderController {
         return orderService.queryOrderById(orderId);
     }
 
+    @Autowired
+    private com.hmall.trade.mapper.OrderMapper evidenceOrders;
+
+    @GetMapping("/internal/{id}/balance-evidence")
+    public MerchantOrderVO balanceOrderEvidence(@PathVariable("id") Long orderId) {
+        Order order = evidenceOrders.selectById(orderId);
+        if (order == null) return null;
+        return new MerchantOrderVO().setId(order.getId()).setUserId(order.getUserId())
+                .setTotalFee(order.getTotalFee()).setStatus(order.getStatus());
+    }
+
     @ApiOperation("模拟支付成功")
-    @PutMapping("/{id}/pay")
+    @PutMapping("/internal/{id}/pay")
     public void markOrderPaySuccess(@PathVariable("id") Long orderId) {
         orderService.markOrderPaySuccess(orderId);
     }
@@ -51,6 +99,9 @@ public class OrderController {
     @ApiOperation("取消订单")
     @PutMapping("/{id}/cancel")
     public void cancelOrder(@PathVariable("id") Long orderId) {
+        if (UserContext.getUser() == null || UserContext.getUser() <= 0) {
+            throw new UnauthorizedException("请先登录");
+        }
         orderService.cancelOrder(orderId);
     }
 
@@ -128,8 +179,9 @@ public class OrderController {
             @RequestParam(value = "size", defaultValue = "10") int size,
             @RequestParam(value = "status", required = false) Integer status,
             @RequestParam(value = "beginTime", required = false) String beginTime,
-            @RequestParam(value = "endTime", required = false) String endTime) {
-        return orderService.queryMerchantOrderPage(page, size, status, beginTime, endTime);
+            @RequestParam(value = "endTime", required = false) String endTime,
+            @RequestParam(value = "orderId", required = false) String orderId) {
+        return orderService.queryMerchantOrderPage(page, size, status, beginTime, endTime, orderId);
     }
 
     @ApiOperation("商家后台-订单详情")
@@ -200,14 +252,25 @@ public class OrderController {
     @ApiOperation("查询用户已完成订单中的 item_id 去重列表（用于排除已购买的商品）")
     @GetMapping("/user/item-ids")
     public List<Long> queryUserOrderItemIds(
-            @ApiParam("用户ID（服务间调用时显式传入；用户端调用可不传，自动从 UserContext 获取）")
+            @ApiParam("可选当前用户ID；若提供必须与登录身份一致")
             @RequestParam(value = "userId", required = false) Long userId) {
-        // 同时支持 UserContext 用户端调用和服务间显式 userId 调用
-        Long targetUserId = userId != null ? userId : UserContext.getUser();
-        if (targetUserId == null) {
-            return CollUtils.emptyList();
+        Long currentUserId = UserContext.getUser();
+        if (currentUserId == null || currentUserId <= 0) {
+            throw new UnauthorizedException("请先登录");
         }
-        return orderService.queryUserOrderItemIds(targetUserId);
+        if (userId != null && !userId.equals(currentUserId)) {
+            throw new UnauthorizedException("无权查询其他用户的购买记录");
+        }
+        return orderService.queryUserOrderItemIds(currentUserId);
+    }
+
+    /** Internal recommendation helper. The gateway blocks this path from external callers. */
+    @GetMapping("/internal/user/item-ids")
+    public List<Long> queryUserOrderItemIdsInternal(@RequestParam("userId") Long userId) {
+        if (userId == null || userId <= 0) {
+            throw new IllegalArgumentException("用户ID无效");
+        }
+        return orderService.queryUserOrderItemIds(userId);
     }
 
     /**

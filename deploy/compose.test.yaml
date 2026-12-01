@@ -1,0 +1,243 @@
+{
+  "name": "zmall-test",
+  "services": {
+    "mysql": {
+      "container_name": "zmall-test-full-mysql-1",
+      "profiles": [
+        "full"
+      ],
+      "labels": {
+        "com.zmall.deploy.role": "full",
+        "com.zmall.deploy.mode": "${DEPLOY_MODE:?Prepared deployment mode required}"
+      }
+    },
+    "db-init": {
+      "container_name": "zmall-test-full-db-init-1",
+      "profiles": [
+        "full"
+      ],
+      "labels": {
+        "com.zmall.deploy.role": "full",
+        "com.zmall.deploy.mode": "${DEPLOY_MODE:?Prepared deployment mode required}"
+      }
+    },
+    "redis": {
+      "container_name": "zmall-test-full-redis-1",
+      "profiles": [
+        "full"
+      ],
+      "labels": {
+        "com.zmall.deploy.role": "full",
+        "com.zmall.deploy.mode": "${DEPLOY_MODE:?Prepared deployment mode required}"
+      }
+    },
+    "rabbitmq": {
+      "container_name": "zmall-test-full-rabbitmq-1",
+      "profiles": [
+        "full"
+      ],
+      "labels": {
+        "com.zmall.deploy.role": "full",
+        "com.zmall.deploy.mode": "${DEPLOY_MODE:?Prepared deployment mode required}"
+      }
+    },
+    "nacos": {
+      "container_name": "zmall-test-full-nacos-1",
+      "profiles": [
+        "full"
+      ],
+      "labels": {
+        "com.zmall.deploy.role": "full",
+        "com.zmall.deploy.mode": "${DEPLOY_MODE:?Prepared deployment mode required}"
+      }
+    },
+    "nacos-init": {
+      "container_name": "zmall-test-full-nacos-init-1",
+      "profiles": [
+        "full"
+      ],
+      "labels": {
+        "com.zmall.deploy.role": "full",
+        "com.zmall.deploy.mode": "${DEPLOY_MODE:?Prepared deployment mode required}"
+      }
+    },
+    "seata": {
+      "container_name": "zmall-test-full-seata-1",
+      "profiles": [
+        "full"
+      ],
+      "labels": {
+        "com.zmall.deploy.role": "full",
+        "com.zmall.deploy.mode": "${DEPLOY_MODE:?Prepared deployment mode required}"
+      }
+    },
+    "qdrant": {
+      "container_name": "zmall-test-full-qdrant-1",
+      "profiles": [
+        "full"
+      ],
+      "labels": {
+        "com.zmall.deploy.role": "full",
+        "com.zmall.deploy.mode": "${DEPLOY_MODE:?Prepared deployment mode required}"
+      }
+    },
+    "qdrant-check": {
+      "container_name": "zmall-test-full-qdrant-check-1",
+      "profiles": [
+        "full"
+      ],
+      "labels": {
+        "com.zmall.deploy.role": "full",
+        "com.zmall.deploy.mode": "${DEPLOY_MODE:?Prepared deployment mode required}"
+      }
+    },
+    "nginx": {
+      "container_name": "zmall-test-full-nginx-1",
+      "profiles": [
+        "full"
+      ],
+      "labels": {
+        "com.zmall.deploy.role": "full",
+        "com.zmall.deploy.mode": "${DEPLOY_MODE:?Prepared deployment mode required}"
+      }
+    },
+    "gateway": {
+      "container_name": "zmall-test-full-gateway-1",
+      "profiles": [
+        "full"
+      ],
+      "labels": {
+        "com.zmall.deploy.role": "full",
+        "com.zmall.deploy.mode": "${DEPLOY_MODE:?Prepared deployment mode required}"
+      }
+    },
+    "item-service": {
+      "container_name": "zmall-test-full-item-service-1",
+      "profiles": [
+        "full"
+      ],
+      "labels": {
+        "com.zmall.deploy.role": "full",
+        "com.zmall.deploy.mode": "${DEPLOY_MODE:?Prepared deployment mode required}"
+      }
+    },
+    "cart-service": {
+      "container_name": "zmall-test-full-cart-service-1",
+      "profiles": [
+        "full"
+      ],
+      "labels": {
+        "com.zmall.deploy.role": "full",
+        "com.zmall.deploy.mode": "${DEPLOY_MODE:?Prepared deployment mode required}"
+      }
+    },
+    "user-service": {
+      "container_name": "zmall-test-full-user-service-1",
+      "profiles": [
+        "full"
+      ],
+      "labels": {
+        "com.zmall.deploy.role": "full",
+        "com.zmall.deploy.mode": "${DEPLOY_MODE:?Prepared deployment mode required}"
+      }
+    },
+    "trade-service": {
+      "container_name": "zmall-test-full-trade-service-1",
+      "profiles": [
+        "full"
+      ],
+      "labels": {
+        "com.zmall.deploy.role": "full",
+        "com.zmall.deploy.mode": "${DEPLOY_MODE:?Prepared deployment mode required}"
+      }
+    },
+    "pay-service": {
+      "container_name": "zmall-test-full-pay-service-1",
+      "profiles": [
+        "full"
+      ],
+      "labels": {
+        "com.zmall.deploy.role": "full",
+        "com.zmall.deploy.mode": "${DEPLOY_MODE:?Prepared deployment mode required}"
+      }
+    },
+    "social-service": {
+      "container_name": "zmall-test-full-social-service-1",
+      "profiles": [
+        "full"
+      ],
+      "labels": {
+        "com.zmall.deploy.role": "full",
+        "com.zmall.deploy.mode": "${DEPLOY_MODE:?Prepared deployment mode required}"
+      }
+    },
+    "dashboard-service": {
+      "container_name": "zmall-test-full-dashboard-service-1",
+      "profiles": [
+        "full"
+      ],
+      "labels": {
+        "com.zmall.deploy.role": "full",
+        "com.zmall.deploy.mode": "${DEPLOY_MODE:?Prepared deployment mode required}"
+      }
+    },
+    "ai-models": {
+      "container_name": "zmall-test-full-ai-models-1",
+      "profiles": [
+        "full"
+      ],
+      "labels": {
+        "com.zmall.deploy.role": "full",
+        "com.zmall.deploy.mode": "${DEPLOY_MODE:?Prepared deployment mode required}"
+      }
+    },
+    "ai-outfit": {
+      "container_name": "zmall-test-full-ai-outfit-1",
+      "profiles": [
+        "full"
+      ],
+      "labels": {
+        "com.zmall.deploy.role": "full",
+        "com.zmall.deploy.mode": "${DEPLOY_MODE:?Prepared deployment mode required}"
+      }
+    },
+    "uploads-init": {
+      "container_name": "zmall-test-full-uploads-init-1",
+      "profiles": [
+        "full"
+      ],
+      "labels": {
+        "com.zmall.deploy.role": "full",
+        "com.zmall.deploy.mode": "${DEPLOY_MODE:?Prepared deployment mode required}"
+      }
+    }
+  },
+  "networks": {
+    "zmall-net": {
+      "name": "zmall-test_full-net"
+    }
+  },
+  "volumes": {
+    "mysql-data": {
+      "name": "zmall-test_full-mysql-data"
+    },
+    "redis-data": {
+      "name": "zmall-test_full-redis-data"
+    },
+    "rabbitmq-data": {
+      "name": "zmall-test_full-rabbitmq-data"
+    },
+    "nacos-logs": {
+      "name": "zmall-test_full-nacos-logs"
+    },
+    "qdrant-data": {
+      "name": "zmall-test_full-qdrant-data"
+    },
+    "qdrant-snapshots": {
+      "name": "zmall-test_full-qdrant-snapshots"
+    },
+    "uploads": {
+      "name": "zmall-test_full-uploads"
+    }
+  }
+}

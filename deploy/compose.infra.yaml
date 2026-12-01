@@ -1,0 +1,335 @@
+{
+  "services": {
+    "mysql": {
+      "restart": "unless-stopped",
+      "networks": [
+        "zmall-net"
+      ],
+      "logging": {
+        "driver": "json-file",
+        "options": {
+          "max-size": "10m",
+          "max-file": "3"
+        }
+      },
+      "image": "${MYSQL_IMAGE}",
+      "environment": {
+        "MYSQL_ROOT_PASSWORD": "${MYSQL_ROOT_PASSWORD}"
+      },
+      "volumes": [
+        "mysql-data:/var/lib/mysql"
+      ],
+      "healthcheck": {
+        "test": [
+          "CMD-SHELL",
+          "MYSQL_PWD=\"$$MYSQL_ROOT_PASSWORD\" mysql -uroot -e 'SELECT 1' >/dev/null"
+        ],
+        "interval": "5s",
+        "timeout": "5s",
+        "retries": 30,
+        "start_period": "60s"
+      }
+    },
+    "db-init": {
+      "networks": [
+        "zmall-net"
+      ],
+      "restart": "no",
+      "build": {
+        "context": ".",
+        "dockerfile": "docker/tools.Dockerfile",
+        "args": {
+          "PYTHON_IMAGE": "${PYTHON_IMAGE}"
+        }
+      },
+      "image": "zmall-tools:${APP_TAG}",
+      "env_file": [
+        "${RUNTIME_DIR}/compose.env"
+      ],
+      "volumes": [
+        "${RUNTIME_DIR}/db:/inputs/db:ro",
+        "./scripts:/tools:ro"
+      ],
+      "command": [
+        "python",
+        "/tools/init_db.py"
+      ],
+      "depends_on": {
+        "mysql": {
+          "condition": "service_healthy"
+        }
+      }
+    },
+    "redis": {
+      "restart": "unless-stopped",
+      "networks": [
+        "zmall-net"
+      ],
+      "logging": {
+        "driver": "json-file",
+        "options": {
+          "max-size": "10m",
+          "max-file": "3"
+        }
+      },
+      "image": "${REDIS_IMAGE}",
+      "environment": {
+        "REDIS_PASSWORD": "${REDIS_PASSWORD}"
+      },
+      "command": [
+        "sh",
+        "-c",
+        "exec redis-server --appendonly yes --appendfsync everysec --requirepass \"$$REDIS_PASSWORD\" --maxmemory-policy noeviction"
+      ],
+      "volumes": [
+        "redis-data:/data"
+      ],
+      "healthcheck": {
+        "test": [
+          "CMD-SHELL",
+          "REDISCLI_AUTH=\"$$REDIS_PASSWORD\" redis-cli ping | grep -q PONG"
+        ],
+        "interval": "5s",
+        "timeout": "3s",
+        "retries": 20
+      }
+    },
+    "rabbitmq": {
+      "restart": "unless-stopped",
+      "networks": [
+        "zmall-net"
+      ],
+      "logging": {
+        "driver": "json-file",
+        "options": {
+          "max-size": "10m",
+          "max-file": "3"
+        }
+      },
+      "hostname": "rabbitmq",
+      "build": {
+        "context": ".",
+        "dockerfile": "docker/rabbitmq.Dockerfile",
+        "args": {
+          "RABBITMQ_BASE_IMAGE": "${RABBITMQ_BASE_IMAGE}"
+        }
+      },
+      "image": "zmall-rabbitmq:3.13.7-delayed",
+      "environment": {
+        "RABBITMQ_DEFAULT_USER": "zmall",
+        "RABBITMQ_DEFAULT_PASS": "${RABBITMQ_PASSWORD}",
+        "RABBITMQ_DEFAULT_VHOST": "/hmall"
+      },
+      "volumes": [
+        "rabbitmq-data:/var/lib/rabbitmq"
+      ],
+      "healthcheck": {
+        "test": [
+          "CMD",
+          "rabbitmq-diagnostics",
+          "-q",
+          "ping"
+        ],
+        "interval": "10s",
+        "timeout": "10s",
+        "retries": 20,
+        "start_period": "30s"
+      }
+    },
+    "nacos": {
+      "restart": "unless-stopped",
+      "networks": [
+        "zmall-net"
+      ],
+      "logging": {
+        "driver": "json-file",
+        "options": {
+          "max-size": "10m",
+          "max-file": "3"
+        }
+      },
+      "image": "${NACOS_IMAGE}",
+      "environment": {
+        "MODE": "standalone",
+        "SPRING_DATASOURCE_PLATFORM": "mysql",
+        "MYSQL_SERVICE_HOST": "mysql",
+        "MYSQL_SERVICE_PORT": "3306",
+        "MYSQL_SERVICE_DB_NAME": "nacos",
+        "MYSQL_SERVICE_USER": "nacos",
+        "MYSQL_SERVICE_PASSWORD": "${NACOS_DB_PASSWORD}",
+        "MYSQL_SERVICE_DB_PARAM": "characterEncoding=utf8&connectTimeout=1000&socketTimeout=3000&autoReconnect=true&useSSL=false&allowPublicKeyRetrieval=true",
+        "NACOS_AUTH_ENABLE": "true",
+        "NACOS_AUTH_TOKEN": "${NACOS_AUTH_TOKEN}",
+        "NACOS_AUTH_IDENTITY_KEY": "zmall",
+        "NACOS_AUTH_IDENTITY_VALUE": "${NACOS_AUTH_IDENTITY_VALUE}",
+        "JVM_XMS": "256m",
+        "JVM_XMX": "512m",
+        "JVM_XMN": "128m"
+      },
+      "volumes": [
+        "nacos-logs:/home/nacos/logs"
+      ],
+      "depends_on": {
+        "db-init": {
+          "condition": "service_completed_successfully"
+        }
+      },
+      "healthcheck": {
+        "test": [
+          "CMD-SHELL",
+          "curl -fsS http://127.0.0.1:8848/nacos/v1/console/health/readiness >/dev/null"
+        ],
+        "interval": "10s",
+        "timeout": "5s",
+        "retries": 30,
+        "start_period": "60s"
+      }
+    },
+    "nacos-init": {
+      "networks": [
+        "zmall-net"
+      ],
+      "restart": "no",
+      "image": "zmall-tools:${APP_TAG}",
+      "build": {
+        "context": ".",
+        "dockerfile": "docker/tools.Dockerfile",
+        "args": {
+          "PYTHON_IMAGE": "${PYTHON_IMAGE}"
+        }
+      },
+      "environment": {
+        "NACOS_PASSWORD": "${NACOS_PASSWORD}"
+      },
+      "volumes": [
+        "${RUNTIME_DIR}/nacos:/inputs/nacos:ro",
+        "./scripts:/tools:ro"
+      ],
+      "command": [
+        "python",
+        "/tools/init_nacos.py"
+      ],
+      "depends_on": {
+        "nacos": {
+          "condition": "service_healthy"
+        }
+      }
+    },
+    "seata": {
+      "restart": "unless-stopped",
+      "networks": [
+        "zmall-net"
+      ],
+      "logging": {
+        "driver": "json-file",
+        "options": {
+          "max-size": "10m",
+          "max-file": "3"
+        }
+      },
+      "image": "zmall-seata:1.5.2",
+      "environment": {
+        "SEATA_IP": "${SEATA_IP}",
+        "SEATA_PORT": "8091",
+        "STORE_MODE": "db",
+        "SEATA_CONSOLE_PASSWORD": "${SEATA_DB_PASSWORD}",
+        "SEATA_SECURITY_SECRET": "${SEATA_SECURITY_SECRET}"
+      },
+      "volumes": [
+        "${RUNTIME_DIR}/seata.yaml:/seata-server/resources/application.yml:ro"
+      ],
+      "depends_on": {
+        "nacos-init": {
+          "condition": "service_completed_successfully"
+        }
+      },
+      "healthcheck": {
+        "test": [
+          "CMD",
+          "java",
+          "-cp",
+          "/opt/probe",
+          "TcpProbe",
+          "127.0.0.1",
+          "8091"
+        ],
+        "interval": "10s",
+        "timeout": "5s",
+        "retries": 30,
+        "start_period": "30s"
+      },
+      "build": {
+        "context": ".",
+        "dockerfile": "docker/seata.Dockerfile",
+        "args": {
+          "MAVEN_IMAGE": "${MAVEN_IMAGE}",
+          "SEATA_IMAGE": "${SEATA_IMAGE}"
+        }
+      }
+    },
+    "qdrant": {
+      "restart": "unless-stopped",
+      "networks": [
+        "zmall-net"
+      ],
+      "logging": {
+        "driver": "json-file",
+        "options": {
+          "max-size": "10m",
+          "max-file": "3"
+        }
+      },
+      "image": "${QDRANT_IMAGE}",
+      "environment": {
+        "QDRANT__SERVICE__API_KEY": "${QDRANT_API_KEY}"
+      },
+      "volumes": [
+        "qdrant-data:/qdrant/storage",
+        "qdrant-snapshots:/qdrant/snapshots"
+      ]
+    },
+    "qdrant-check": {
+      "networks": [
+        "zmall-net"
+      ],
+      "restart": "no",
+      "image": "zmall-tools:${APP_TAG}",
+      "build": {
+        "context": ".",
+        "dockerfile": "docker/tools.Dockerfile",
+        "args": {
+          "PYTHON_IMAGE": "${PYTHON_IMAGE}"
+        }
+      },
+      "environment": {
+        "QDRANT_API_KEY": "${QDRANT_API_KEY}"
+      },
+      "volumes": [
+        "./scripts:/tools:ro"
+      ],
+      "command": [
+        "python",
+        "/tools/wait_qdrant.py"
+      ],
+      "depends_on": {
+        "qdrant": {
+          "condition": "service_started"
+        }
+      }
+    }
+  },
+  "networks": {
+    "zmall-net": {
+      "driver": "bridge"
+    }
+  },
+  "volumes": {
+    "mysql-data": {},
+    "redis-data": {},
+    "rabbitmq-data": {},
+    "nacos-logs": {},
+    "qdrant-data": {},
+    "qdrant-snapshots": {},
+    "uploads": {}
+  }
+}

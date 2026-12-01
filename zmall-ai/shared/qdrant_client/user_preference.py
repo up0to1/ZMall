@@ -25,7 +25,9 @@ from typing import Any
 
 from qdrant_client.http.models import PointStruct, VectorParams, Distance
 
+from shared.memory_policy import style_key
 from shared.qdrant_client.client import QdrantClientWrapper
+from shared.qdrant_client.user_memory import ERASED_USER_KEY_PREFIX, delete_user_memories
 
 logger = logging.getLogger(__name__)
 
@@ -40,6 +42,7 @@ _PROFILE_CACHE_PREFIX = "ai:profile:user:"
 
 MEMORY_STATUS_ACTIVE = "active"
 MEMORY_STATUS_SUPERSEDED = "superseded"
+_STYLE_KINDS = {"like_style", "dislike_style"}
 
 
 def _new_memory(
@@ -70,8 +73,9 @@ def _legacy_memory_records(payload: dict) -> list[dict]:
     records: list[dict] = []
     for field, kind in (
         ("dislike_colors", "dislike_color"),
-        ("dislike_styles", "dislike_style"),
         ("like_styles", "like_style"),
+        # Legacy arrays have no per-value chronology. Honor an exclusion on ties.
+        ("dislike_styles", "dislike_style"),
     ):
         for index, value in enumerate(payload.get(field) or []):
             records.append({
@@ -101,7 +105,24 @@ def _memory_records(payload: dict) -> list[dict]:
     records = payload.get("memory_records")
     if not isinstance(records, list):
         records = _legacy_memory_records(payload)
-    return [dict(record) for record in records if isinstance(record, dict)]
+    records = [dict(record) for record in records if isinstance(record, dict)]
+    _resolve_style_history(records)
+    return records
+
+
+def _resolve_style_history(records: list[dict]) -> None:
+    """Repair legacy conflicts on read and persist the repair on the next write."""
+    active_styles = [r for r in _active_memory_records(records) if r.get("kind") in _STYLE_KINDS]
+    latest = {}
+    for record in sorted(active_styles, key=lambda r: (r.get("confirmed_at") or r.get("timestamp") or "",
+                                                       r["kind"] == "dislike_style")):
+        key = style_key(record.get("value"))
+        previous = latest.get(key)
+        if previous is not None:
+            previous.update(status=MEMORY_STATUS_SUPERSEDED,
+                            superseded_at=record.get("confirmed_at") or record.get("timestamp"),
+                            superseded_reason="style preference updated")
+        latest[key] = record
 
 
 def _active_memory_records(records: list[dict]) -> list[dict]:
@@ -134,6 +155,8 @@ def _preference_fields(records: list[dict]) -> dict:
             fields["dislike_styles"].append(value)
         elif kind == "like_style" and value not in fields["like_styles"]:
             fields["like_styles"].append(value)
+        elif kind == "purchase_budget":
+            fields["purchase_budget"] = value
         elif kind == "preferred_price_range":
             fields["preferred_price_range"] = value
     return fields
@@ -167,7 +190,7 @@ class UserPreferenceReader:
             try:
                 points = self.client.retrieve(
                     collection_name=COLLECTION_USER_PREFERENCE,
-                    ids=[str(user_id)],
+                    ids=[user_id],
                     with_payload=True,
                     with_vectors=False,
                 )
@@ -247,7 +270,7 @@ class UserPreferenceUpdater:
         dislike_colors: list[str] | None = None,
         dislike_styles: list[str] | None = None,
         like_styles: list[str] | None = None,
-        preferred_price_range: list | None = None,
+        preferred_price_range: list | dict | None = None,
     ) -> bool:
         """合并 upsert 用户偏好（与已有记录合并去重）
 
@@ -274,6 +297,51 @@ class UserPreferenceUpdater:
         if success:
             await self._invalidate_profile_cache(user_id)
         return success
+
+    async def remember_accepted_styles(self, user_id, styles, accepted_at, disliked=()):
+        """Replay an explicit acceptance preference at its original event time."""
+        from shared.distributed_lock import DistributedLock
+
+        if self._redis is None:
+            return await asyncio.to_thread(self._remember_styles_inner, user_id, styles, accepted_at, disliked)
+        async with DistributedLock(self._redis, f"{_PREF_LOCK_PREFIX}{user_id}",
+                                   wait_timeout=3, lease_timeout=-1) as acquired:
+            if not acquired:
+                return False
+            saved = await self._write_if_account_active(
+                user_id, self._remember_styles_inner, user_id, styles, accepted_at, disliked,
+            )
+        if saved:
+            await self._invalidate_profile_cache(user_id)
+        return saved
+
+    def _remember_styles_inner(self, user_id, styles, accepted_at, disliked=()):
+        from shared.memory_policy import style_key
+
+        records = _memory_records(self._read_existing(user_id))
+        active = _active_memory_records(records)
+        changed = False
+        choices = [("like_style", style) for style in styles]
+        choices.extend(("dislike_style", style) for style in disliked)
+        for kind, style in choices:
+            relevant = [r for r in records if r.get("kind") in ("like_style", "dislike_style")
+                        and style_key(r.get("value")) == style_key(style)]
+            if any(max(r.get(k) or "" for k in ("timestamp", "confirmed_at", "superseded_at")) >= accepted_at
+                   for r in relevant):
+                continue
+            same = next((r for r in relevant if r.get("kind") == kind and r in active), None)
+            if same:
+                same["confirmed_at"] = accepted_at
+            else:
+                previous = [r for r in relevant if r in active]
+                self._append_if_new(records, active, kind, style)
+                for record in previous:
+                    record["superseded_at"] = accepted_at
+                records[-1]["timestamp"] = accepted_at
+            changed = True
+        if changed:
+            self._write_records(user_id, records)
+        return True
 
     async def correct_preference(
         self,
@@ -330,19 +398,17 @@ class UserPreferenceUpdater:
         from shared.distributed_lock import DistributedLock
         lock_key = f"{_PREF_LOCK_PREFIX}{user_id}"
         try:
-            async with DistributedLock(self._redis, lock_key, wait_timeout=3, lease_timeout=10):
-                return await asyncio.to_thread(
-                    self._upsert_inner,
+            async with DistributedLock(self._redis, lock_key, wait_timeout=3, lease_timeout=10) as acquired:
+                if not acquired:
+                    return False
+                return await self._write_if_account_active(
+                    user_id, self._upsert_inner,
                     user_id, dislike_colors, dislike_styles,
                     like_styles, preferred_price_range,
                 )
         except Exception as e:
-            logger.warning("upsert 用户偏好获取锁失败（降级直写）: userId=%s, error=%s", user_id, e)
-            return await asyncio.to_thread(
-                self._upsert_inner,
-                user_id, dislike_colors, dislike_styles,
-                like_styles, preferred_price_range,
-            )
+            logger.warning("upsert 用户偏好获取锁失败: userId=%s, error=%s", user_id, e)
+            return False
 
     async def _correct_with_lock(
         self, user_id: int, memory_id: str,
@@ -352,15 +418,15 @@ class UserPreferenceUpdater:
         from shared.distributed_lock import DistributedLock
         lock_key = f"{_PREF_LOCK_PREFIX}{user_id}"
         try:
-            async with DistributedLock(self._redis, lock_key, wait_timeout=3, lease_timeout=10):
-                return await asyncio.to_thread(
-                    self._correct_inner, user_id, memory_id, replacement, reason,
+            async with DistributedLock(self._redis, lock_key, wait_timeout=3, lease_timeout=10) as acquired:
+                if not acquired:
+                    return False
+                return await self._write_if_account_active(
+                    user_id, self._correct_inner, user_id, memory_id, replacement, reason,
                 )
         except Exception as e:
             logger.warning("correct_preference 获取锁失败: userId=%s, error=%s", user_id, e)
-            return await asyncio.to_thread(
-                self._correct_inner, user_id, memory_id, replacement, reason,
-            )
+            return False
 
     async def _correct_by_value_with_lock(
         self, user_id: int, kind: str, old_value: Any,
@@ -369,17 +435,34 @@ class UserPreferenceUpdater:
         from shared.distributed_lock import DistributedLock
         lock_key = f"{_PREF_LOCK_PREFIX}{user_id}"
         try:
-            async with DistributedLock(self._redis, lock_key, wait_timeout=3, lease_timeout=10):
-                return await asyncio.to_thread(
-                    self._correct_by_value_inner,
+            async with DistributedLock(self._redis, lock_key, wait_timeout=3, lease_timeout=10) as acquired:
+                if not acquired:
+                    return False
+                return await self._write_if_account_active(
+                    user_id, self._correct_by_value_inner,
                     user_id, kind, old_value, replacement, reason,
                 )
         except Exception as e:
             logger.warning("按值纠正用户偏好获取锁失败: userId=%s, error=%s", user_id, e)
-            return await asyncio.to_thread(
-                self._correct_by_value_inner,
-                user_id, kind, old_value, replacement, reason,
-            )
+            return False
+
+    async def _is_user_erased(self, user_id: int) -> bool:
+        if self._redis is None:
+            return False
+        try:
+            return bool(await self._redis.exists(f"{ERASED_USER_KEY_PREFIX}{user_id}"))
+        except Exception as error:
+            logger.warning("读取账号删除墓碑失败，阻止偏好写入: userId=%s, error=%s", user_id, error)
+            return True
+
+    async def _write_if_account_active(self, user_id: int, operation, *args) -> bool:
+        if await self._is_user_erased(user_id):
+            return False
+        result = await asyncio.to_thread(operation, *args)
+        if await self._is_user_erased(user_id):
+            await asyncio.to_thread(delete_user_memories, self.client, user_id)
+            return False
+        return result
 
     def _upsert_inner(
         self,
@@ -387,7 +470,7 @@ class UserPreferenceUpdater:
         dislike_colors: list[str] | None,
         dislike_styles: list[str] | None,
         like_styles: list[str] | None,
-        preferred_price_range: list | None,
+        preferred_price_range: list | dict | None,
     ) -> bool:
         """实际的读-改-写逻辑（同步，在线程池中执行）"""
         try:
@@ -402,17 +485,16 @@ class UserPreferenceUpdater:
             for value in like_styles or []:
                 self._append_if_new(records, active, "like_style", value)
 
-            if preferred_price_range:
-                current = _preference_fields(records).get("preferred_price_range")
-                merged = self._merge_price_range(current, preferred_price_range)
+            # None leaves the budget unchanged; [] explicitly withdraws it.
+            if preferred_price_range is not None:
                 # 价格偏好是单值事实，新值覆盖旧值但保留旧记录审计链。
                 for record in records:
-                    if (record.get("kind") == "preferred_price_range"
+                    if (record.get("kind") in ("preferred_price_range", "purchase_budget")
                             and record.get("status", MEMORY_STATUS_ACTIVE) == MEMORY_STATUS_ACTIVE):
                         self._supersede_record(record, "price preference updated")
-                records.append(_new_memory(
-                    "preferred_price_range", merged, "explicit_feedback",
-                ))
+                if preferred_price_range:
+                    kind = "purchase_budget" if isinstance(preferred_price_range, dict) else "preferred_price_range"
+                    records.append(_new_memory(kind, preferred_price_range, "explicit_feedback"))
 
             self._write_records(user_id, records)
             fields = _preference_fields(records)
@@ -487,7 +569,8 @@ class UserPreferenceUpdater:
                 (
                     record for record in reversed(records)
                     if record.get("kind") == kind
-                    and record.get("value") == old_value
+                    and (style_key(record.get("value")) == style_key(old_value)
+                         if kind in _STYLE_KINDS else record.get("value") == old_value)
                     and record.get("status", MEMORY_STATUS_ACTIVE) == MEMORY_STATUS_ACTIVE
                 ),
                 None,
@@ -521,9 +604,21 @@ class UserPreferenceUpdater:
 
     @staticmethod
     def _append_if_new(records: list[dict], active: list[dict], kind: str, value: Any) -> None:
-        if any(record.get("kind") == kind and record.get("value") == value for record in active):
+        supersedes = None
+        if kind in _STYLE_KINDS:
+            for record in active:
+                if (record.get("status", MEMORY_STATUS_ACTIVE) != MEMORY_STATUS_ACTIVE
+                        or record.get("kind") not in _STYLE_KINDS
+                        or style_key(record.get("value")) != style_key(value)):
+                    continue
+                if record["kind"] == kind:
+                    record["confirmed_at"] = datetime.now().isoformat()
+                    return
+                UserPreferenceUpdater._supersede_record(record, "style preference updated")
+                supersedes = record.get("memory_id")
+        elif any(record.get("kind") == kind and record.get("value") == value for record in active):
             return
-        records.append(_new_memory(kind, value, "explicit_feedback"))
+        records.append(_new_memory(kind, value, "explicit_feedback", supersedes=supersedes))
         active.append(records[-1])
 
     @staticmethod
@@ -551,6 +646,7 @@ class UserPreferenceUpdater:
         return str(kind), replacement["value"], confidence
 
     def _write_records(self, user_id: int, records: list[dict]) -> None:
+        _resolve_style_history(records)
         fields = _preference_fields(records)
         payload = {
             "user_id": user_id,
@@ -562,7 +658,7 @@ class UserPreferenceUpdater:
             collection_name=COLLECTION_USER_PREFERENCE,
             points=[
                 PointStruct(
-                    id=str(user_id),
+                    id=user_id,
                     vector=_user_id_to_vector(user_id),
                     payload=payload,
                 )
@@ -579,19 +675,18 @@ class UserPreferenceUpdater:
             logger.warning("失效用户画像缓存失败: userId=%s, error=%s", user_id, e)
 
     def _read_existing(self, user_id: int) -> dict:
-        """读取现有偏好（内部用，失败返回空 dict）"""
-        try:
-            points = self.client.retrieve(
-                collection_name=COLLECTION_USER_PREFERENCE,
-                ids=[str(user_id)],
-                with_payload=True,
-                with_vectors=False,
-            )
-            if points:
-                return points[0].payload or {}
-        except Exception as e:
-            logger.debug("读取现有偏好失败（可能首次写入）: userId=%s, error=%s", user_id, e)
-        return {}
+        """Only a successful empty lookup represents a new profile."""
+        for attempt in range(2):
+            try:
+                points = self.client.retrieve(
+                    collection_name=COLLECTION_USER_PREFERENCE, ids=[user_id],
+                    with_payload=True, with_vectors=False,
+                )
+                return (points[0].payload or {}) if points else {}
+            except Exception:
+                if attempt:
+                    raise
+                logger.warning("读取旧偏好失败，重试读取: userId=%s", user_id)
 
     @staticmethod
     def _merge_unique(existing: list[str], new: list[str] | None) -> list[str]:

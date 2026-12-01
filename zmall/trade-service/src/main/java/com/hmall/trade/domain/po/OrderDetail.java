@@ -3,6 +3,7 @@ package com.hmall.trade.domain.po;
 import com.baomidou.mybatisplus.annotation.IdType;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
+import com.baomidou.mybatisplus.annotation.TableField;
 import lombok.Data;
 import lombok.EqualsAndHashCode;
 import lombok.experimental.Accessors;
@@ -46,6 +47,10 @@ public class OrderDetail implements Serializable {
      * SKU ID（多SKU商品的具体规格组合；NULL=兼容旧数据）
      */
     private Long skuId;
+
+    /** Quote version is persisted in sku_order_inventory.deduct_payload, not a new legacy order-detail column. */
+    @TableField(exist=false)
+    private Long skuRevision;
 
     /**
      * 购买数量

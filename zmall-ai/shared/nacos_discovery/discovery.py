@@ -30,7 +30,7 @@ class NacosDiscovery:
         try:
             resp = await self._client.post(
                 f"http://{self.server_addr}/nacos/v1/auth/login",
-                params={"username": self.username, "password": self.password},
+                data={"username": self.username, "password": self.password},
             )
             if resp.status_code == 200:
                 self._access_token = resp.json().get("accessToken")
@@ -55,14 +55,16 @@ class NacosDiscovery:
             await self._login()
 
         try:
-            resp = await self._client.get(
-                f"http://{self.server_addr}/nacos/v1/ns/instance/list",
-                params={
-                    "serviceName": service_name,
-                    "healthyOnly": str(healthy_only).lower(),
-                    **self._auth_params(),
-                },
-            )
+            for attempt in range(2):
+                resp = await self._client.get(
+                    f"http://{self.server_addr}/nacos/v1/ns/instance/list",
+                    params={"serviceName": service_name,
+                            "healthyOnly": str(healthy_only).lower(), **self._auth_params()},
+                )
+                if resp.status_code not in (401, 403) or not self.username or attempt:
+                    break
+                self._access_token = None
+                await self._login()
             if resp.status_code == 200:
                 data = resp.json()
                 hosts = data.get("hosts", [])

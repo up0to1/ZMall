@@ -2,7 +2,8 @@
 <html lang="zh-CN">
 <head>
   <meta charset="UTF-8">
-  <title>AI 随心搭 · 商品换装 - Michael杂货铺</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>AI 随心搭 · 商品换装 - ZMall</title>
   <link rel="stylesheet" type="text/css" href="./css/webbase.css"/>
 <link rel="stylesheet" type="text/css" href="./css/index.css"/>
 <link rel="stylesheet" type="text/css" href="./css/ai-outfit.css"/>
@@ -21,15 +22,15 @@
     transform: translateX(-50%); border: 5px solid transparent; border-top-color: #333;
   }
   .service-down-banner {
-    margin-top: 12px; padding: 10px 14px; background: #fff3e0;
-    border: 1px solid #ffb74d; color: #e65100; border-radius: 6px; font-size: 13px;
+    margin-top: 12px; padding: 10px 14px; background: #FAFAFA;
+    border: 1px solid #BDBDBD; color: #333333; border-radius: 6px; font-size: 13px;
   }
   .partial-failure-banner {
-    margin-bottom: 14px; padding: 10px 14px; background: #fff8e1;
-    border: 1px solid #ffe082; color: #ff9800; border-radius: 6px; font-size: 13px;
+    margin-bottom: 14px; padding: 10px 14px; background: #F0F0F0;
+    border: 1px solid #E5E5E5; color: #555555; border-radius: 6px; font-size: 13px;
   }
   .item-image-placeholder {
-    width: 60px; height: 60px; background: #f5f5f5; color: #999;
+    width: 60px; height: 60px; background: #f5f5f5; color:#666666;
     display: flex; align-items: center; justify-content: center;
     font-size: 12px; border-radius: 4px; border: 1px solid #eee;
   }
@@ -40,52 +41,65 @@
     background: #fff; cursor: pointer; font-size: 13px; color: #666;
     transition: all .2s;
   }
-  .outfit-tab:hover { border-color: #ff9800; color: #ff9800; }
+  .outfit-tab:hover { border-color: #555555; color: #555555; }
   .outfit-tab.active {
-    background: #ff9800; color: #fff; border-color: #ff9800; font-weight: bold;
+    background: #555555; color: #fff; border-color: #555555; font-weight: bold;
   }
-  .outfit-tab.failed { border-color: #e54346; color: #e54346; }
-  .outfit-tab.failed.active { background: #e54346; border-color: #e54346; }
+  .outfit-tab.failed { border-color: #171717; color: #171717; }
+  .outfit-tab.failed.active { background: #171717; border-color: #171717; }
   .round-badge {
     display: inline-block; padding: 2px 8px; font-size: 12px;
-    background: #fff3e0; color: #e65100; border-radius: 10px; margin-left: 8px;
+    background: #FAFAFA; color: #333333; border-radius: 10px; margin-left: 8px;
   }
   .item-replace-btn {
     margin-left: 6px; padding: 1px 8px; font-size: 11px;
-    background: #fff; color: #ff9800; border: 1px solid #ff9800;
+    background: #fff; color: #555555; border: 1px solid #555555;
     border-radius: 3px; cursor: pointer;
   }
-  .item-replace-btn:hover { background: #ff9800; color: #fff; }
+  .item-replace-btn:hover { background: #555555; color: #fff; }
   .item-replace-btn:disabled { color: #ccc; border-color: #ddd; cursor: not-allowed; background: #f5f5f5; }
   .accepted-banner {
-    margin-bottom: 14px; padding: 14px; background: #f0f9eb;
-    border: 1px solid #67c23a; color: #67c23a; border-radius: 6px;
+    margin-bottom: 14px; padding: 14px; background: #FAFAFA;
+    border: 1px solid #333333; color: #333333; border-radius: 6px;
     font-size: 14px; text-align: center;
   }
 </style>
+  <link rel="stylesheet" href="./css/tokens.css"/>
+  <link rel="stylesheet" href="./css/theme.css"/>
+  <link rel="stylesheet" href="./css/flows.css"/>
+  <script src="./js/studio.js" defer></script>
 </head>
-<body>
+<body class="zm-portal zm-page-outfit-product">
 <div id="app">
   <top></top>
   <div class="ai-container">
-    <h1 class="ai-page-title">AI 随心搭 · 商品换装</h1>
+    <h1 class="ai-page-title">AI 随心搭 · 商品换装</h1><p class="zm-page-intro">以当前商品为起点，准备试衣素材，再查看全身效果与关联单品。</p>
+    <div v-if="itemLoading" class="zm-state" role="status">正在加载主商品…</div>
+    <div v-else-if="itemLoadError" class="zm-state zm-state-error" role="alert"><h2>主商品加载失败</h2><p>暂时无法读取商品信息，请稍后重试。</p><button class="zm-button" @click="loadItem">重新加载商品</button></div>
+
+    <label>穿搭场景（选填） <input v-model.trim="sceneDesc" maxlength="100" placeholder="如：面试"></label>
 
     <!-- 顶部 CreditsBar（v3.2：商品驱动模式接入 v3 credits 体系） -->
     <credits-bar :balance="creditsBalance"
+                 :loading="creditsState === 'loading'"
+                 :error="creditsState === 'error'"
                  :expiring-soon="expiringSoon"
                  :nearest-expiry="nearestExpiry"
-                 @recharge="showRechargeDialog = true">
+                 @recharge="showRechargeDialog = true"
+                 @retry="loadCredits">
     </credits-bar>
 
+    <div class="flow-workspace">
+    <div class="flow-workspace-main">
     <!-- 主商品信息 -->
     <div class="ai-section" v-if="mainItem">
       <h3>主商品</h3>
       <div style="display:flex;gap:16px;">
-        <img :src="mainItem.image" :alt="mainItem.name" style="width:120px;height:120px;object-fit:cover;border-radius:6px;border:1px solid #eee;"/>
+        <img :src="mainItem.image" :alt="mainItem.name" style="width:120px;height:160px;object-fit:contain;border-radius:6px;"/>
         <div style="flex:1;">
           <div style="font-size:16px;font-weight:bold;color:#333;">{{ mainItem.name }}</div>
-          <div style="color:#999;font-size:13px;margin-top:4px;">{{ mainItem.category || '-' }} · {{ mainItem.brand || '-' }}</div>
-          <div style="color:#e54346;font-size:18px;font-weight:bold;margin-top:8px;">￥{{ formatPrice(mainItem.price) }}</div>
+          <div style="color:#666666;font-size:13px;margin-top:4px;">{{ mainItem.category || '-' }} · {{ mainItem.brand || '-' }}</div>
+          <div style="color:#171717;font-size:18px;font-weight:bold;margin-top:8px;">￥{{ formatPrice(mainItem.price) }}</div>
           <a href="javascript:void(0)" @click="backToDetail" class="btn-link" style="margin-top:8px;display:inline-block;">← 返回商品详情</a>
         </div>
       </div>
@@ -95,21 +109,19 @@
     <div class="ai-section">
       <h3>第 1 步：选择试衣照片</h3>
       <div class="photo-options">
-        <div class="photo-option" :class="{active: photoMode === 'default'}" @click="photoMode = 'default'">
-          <div class="option-icon">👗</div>
+        <button type="button" class="photo-option" :class="{active: photoMode === 'default'}" :aria-pressed="photoMode === 'default' ? 'true' : 'false'" @click="photoMode = 'default'">
           <div class="option-label">使用默认模特</div>
           <div class="option-desc">AI 自动选择契合的模特</div>
-        </div>
-        <div class="photo-option" :class="{active: photoMode === 'custom'}" @click="photoMode = 'custom'">
-          <div class="option-icon">📷</div>
+        </button>
+        <button type="button" class="photo-option" :class="{active: photoMode === 'custom'}" :aria-pressed="photoMode === 'custom' ? 'true' : 'false'" @click="photoMode = 'custom'">
           <div class="option-label">上传我的真人照片</div>
           <div class="option-desc">全身照效果更佳</div>
-        </div>
+        </button>
       </div>
 
       <!-- P1-1 系统模特选择（US-AT-58，复用 outfit-agent.html 代码）-->
       <div v-if="photoMode === 'default'" style="margin-top:16px;">
-        <div v-if="selectedSystemModel" style="display:flex;align-items:center;gap:12px;padding:12px;background:#f5f7fa;border-radius:6px;border:1px solid #dcdfe6;">
+        <div v-if="selectedSystemModel" style="display:flex;align-items:center;gap:12px;padding:12px;background:#FAFAFA;border-radius:6px;border:1px solid #D9D9D9;">
           <img :src="selectedSystemModel.imageUrl" alt="选定模特"
                style="width:64px;height:80px;object-fit:cover;border-radius:4px;"/>
           <div style="flex:1;font-size:13px;color:#333;">
@@ -117,7 +129,7 @@
               <strong>已选定模特</strong>
               <span class="gender-badge" :class="selectedSystemModel.gender"
                     style="margin-left:8px;padding:2px 8px;border-radius:10px;font-size:12px;color:#fff;"
-                    :style="{background: selectedSystemModel.gender === 'male' ? '#1976d2' : '#e91e63'}">
+                    :style="{background: selectedSystemModel.gender === 'male' ? '#333333' : '#666666'}">
                 {{ genderLabel(selectedSystemModel.gender) }}
               </span>
             </div>
@@ -126,24 +138,24 @@
               · {{ bodyTypeLabel(selectedSystemModel.bodyType) }}
               · {{ ageRangeLabel(selectedSystemModel.ageRange) }}
             </div>
-            <div v-if="selectedSystemModel.note" style="color:#999;margin-top:2px;font-size:12px;">
+            <div v-if="selectedSystemModel.note" style="color:#666666;margin-top:2px;font-size:12px;">
               {{ selectedSystemModel.note }}
             </div>
           </div>
           <div>
             <button class="btn-link" @click="openSystemModelPicker" style="font-size:13px;">更换</button>
-            <button class="btn-link" @click="clearSelectedSystemModel" style="margin-left:8px;font-size:13px;color:#999;">清除</button>
+            <button class="btn-link" @click="clearSelectedSystemModel" style="margin-left:8px;font-size:13px;color:#666666;">清除</button>
           </div>
         </div>
-        <div v-else style="padding:14px;background:#fafafa;border:1px dashed #dcdfe6;border-radius:6px;text-align:center;">
+        <div v-else style="padding:14px;background:#fafafa;border:1px dashed #D9D9D9;border-radius:6px;text-align:center;">
           <div style="font-size:13px;color:#666;margin-bottom:8px;">
             未选定具体模特，AI 将随机分配系统默认模特
           </div>
           <button class="btn-secondary" @click="openSystemModelPicker" style="font-size:13px;">
-            📋 选择男/女模特
+            选择系统模特
           </button>
         </div>
-        <div class="form-hint" style="margin-top:8px;color:#909399;">
+        <div class="form-hint" style="margin-top:8px;color:#767676;">
           提示：选定男模特 → AI 只配男款+中性款；选定女模特 → AI 只配女款+中性款
         </div>
       </div>
@@ -153,39 +165,51 @@
         <div class="photo-uploader" :class="{'has-photo': userPhotoUrl}" @click="triggerFileInput">
           <img v-if="userPhotoUrl" :src="userPhotoUrl" alt="我的照片"/>
           <div v-else>
-            <div class="upload-icon">📤</div>
             <div class="upload-text">点击上传真人全身照</div>
             <div class="upload-hint">支持 jpg/png，≤10MB</div>
           </div>
         </div>
         <input ref="fileInput" type="file" accept="image/jpeg,image/png" style="display:none;" @change="onFileChange"/>
-        <div v-if="userPhotoSessionKey" style="margin-top:8px;font-size:13px;color:#67c23a;">
+        <p v-if="photoBusy" class="photo-status form-hint" role="status">照片读取/上传中，请稍候</p>
+        <p v-if="photoError" class="photo-error form-hint" role="alert">{{ photoError }}</p>
+        <div v-if="userPhotoSessionKey" style="margin-top:8px;font-size:13px;color:#333333;">
           ✓ 照片已上传，会话有效 30 分钟
           <button class="btn-link" @click="clearPhoto">清除照片</button>
         </div>
       </div>
     </div>
 
+    </div>
     <!-- 立即生成 -->
-    <div class="ai-section">
-      <h3>第 2 步：生成换装效果</h3>
+    <aside class="flow-confirm" aria-label="换装确认">
+      <h2>确认本次换装</h2>
+      <img v-if="photoMode === 'custom' && userPhotoUrl" :src="userPhotoUrl" alt="本次试衣照片" class="flow-summary-photo"/>
+      <img v-else-if="photoMode === 'default' && selectedSystemModel" :src="selectedSystemModel.imageUrl" alt="本次系统模特" class="flow-summary-photo"/>
+      <dl class="flow-summary"><dt>商品</dt><dd>{{ mainItem ? mainItem.name : '商品尚未就绪' }}</dd><dt>试衣素材</dt><dd>{{ photoMode === 'default' ? (selectedSystemModel ? '已选系统模特' : '系统随机分配模特') : (userPhotoSessionKey ? '真人照片已上传' : '请上传真人全身照') }}</dd><dt>本次消耗</dt><dd class="flow-fee">5 credits</dd><dt>当前余额</dt><dd><template v-if="creditsState === 'ready'">{{ creditsBalance }} credits</template><template v-else>{{ creditsState === 'loading' ? '正在读取余额…' : '余额暂无法确认' }}</template></dd></dl>
+      <div class="flow-submit-panel">
       <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;">
         <!-- v3.1 §10.2：AI 服务故障时按钮置灰 + Tooltip -->
         <div class="btn-disabled-tip" v-if="!serviceAvailable">
           <button class="btn-ai-outfit" disabled>立即生成</button>
           <span class="tip-text">AI 服务暂不可用，请稍后重试</span>
         </div>
-        <button v-else class="btn-ai-outfit" :disabled="generating || creditsBalance < 5" @click="generate">
+        <button v-else class="btn-ai-outfit" :disabled="creditsState !== 'ready' || generating || creditsBalance < 5 || photoBusy || (photoMode === 'custom' && !userPhotoSessionKey)" @click="generate">
           {{ generating ? '生成中...' : '立即生成' }}
         </button>
-        <span class="ai-text-muted">单次扣 5 credits（v3 credits 积分制）</span>
-        <button v-if="creditsBalance < 5 && serviceAvailable" class="btn-ghost" @click="showRechargeDialog = true">充值</button>
+        <button v-if="creditsState === 'ready' && creditsBalance < 5 && serviceAvailable" class="btn-ghost" @click="showRechargeDialog = true">充值</button>
+        <button v-if="creditsState === 'error'" type="button" class="btn-link" @click="loadCredits">重试读取余额</button>
         <button v-if="!serviceAvailable" class="btn-ghost" @click="retryService">重试</button>
       </div>
+      <p v-if="generating" class="form-hint" role="status">正在等待生成结果，请勿重复提交。</p>
+      <p v-if="creditsState === 'ready' && creditsBalance < 5" class="form-hint">额度不足，请先充值。</p>
+      <p v-if="creditsState !== 'ready'" class="form-hint" role="status">{{ creditsState === 'loading' ? '余额读取中，暂不能提交生成。' : '余额暂无法确认，请重试读取后再生成。' }}</p>
+      <p v-if="photoMode === 'custom' && !userPhotoSessionKey" class="form-hint">生成前请上传真人全身照。</p>
       <!-- v3.1 §10.2：服务故障友好提示 -->
       <div v-if="!serviceAvailable" class="service-down-banner">
         ⚠ AI 换装服务暂时不可用，已自动为您保留页面，可点击"重试"重新发起生成。
       </div>
+    </div>
+    </aside>
     </div>
 
     <!-- 结果展示 -->
@@ -201,6 +225,7 @@
       <!-- v3.2：已采纳状态横幅 -->
       <div v-if="accepted" class="accepted-banner">
         ✅ 当前搭配已采纳，无法继续反馈。可点击"换一套"重新生成或返回商品详情。
+        <acceptance-memory-status :task-id="taskId"></acceptance-memory-status>
       </div>
 
       <!-- v3.1 §10.2：VTON 部分失败友好提示 -->
@@ -236,7 +261,7 @@
               <div class="outfit-item-info">
                 <div class="outfit-item-name">
                   {{ it.name }}
-                  <span v-if="it.isMain" class="wardrobe-tag" style="background:#e54346;">主商品</span>
+                  <span v-if="it.isMain" class="wardrobe-tag" style="background:#171717;">主商品</span>
                 </div>
                 <div class="outfit-item-meta">{{ it.category || '-' }} · {{ it.color || '-' }}</div>
                 <div class="outfit-item-price">￥{{ formatPrice(it.price) }}</div>
@@ -255,7 +280,7 @@
             <button v-if="canFeedback" class="btn-ghost" @click="openFeedback">
               💬 反馈调整（第 {{ round }} / {{ maxRounds }} 轮）
             </button>
-            <button class="btn-secondary" :disabled="generating || accepted" @click="generate">换一套</button>
+            <button class="btn-secondary" :disabled="creditsState !== 'ready' || generating || accepted" @click="generate">换一套</button>
             <button class="btn-primary" :disabled="generating || accepted" @click="addAllComplements">加购互补商品</button>
             <button class="btn-ghost" @click="backToDetail">返回商品详情</button>
           </div>
@@ -264,7 +289,7 @@
           </div>
         </div>
       </div>
-      <div v-else class="ai-no-data">暂无结果</div>
+      <div v-else-if="!accepted" class="ai-no-data">暂无结果</div>
     </div>
 
     <!-- v3.2：商品驱动模式多轮反馈对话框 -->
@@ -305,8 +330,8 @@
             <button class="chip" :class="{active: systemModelGenderFilter === 'female'}"
                     @click="switchSystemModelGenderFilter('female')">♀ 女模特</button>
           </div>
-          <div v-if="systemModelLoading" style="text-align:center;padding:40px 0;color:#999;">加载中...</div>
-          <div v-else-if="systemModelList.length === 0" style="text-align:center;padding:40px 0;color:#999;">
+          <div v-if="systemModelLoading" style="text-align:center;padding:40px 0;color:#666666;">加载中...</div>
+          <div v-else-if="systemModelList.length === 0" style="text-align:center;padding:40px 0;color:#666666;">
             暂无符合条件的模特图
           </div>
           <div v-else style="display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:12px;max-height:480px;overflow-y:auto;">
@@ -320,7 +345,7 @@
                      style="width:100%;height:200px;object-fit:cover;display:block;"/>
                 <span class="gender-badge" :class="m.gender"
                       style="position:absolute;top:6px;right:6px;padding:2px 8px;border-radius:10px;font-size:11px;color:#fff;"
-                      :style="{background: m.gender === 'male' ? '#1976d2' : '#e91e63'}">
+                      :style="{background: m.gender === 'male' ? '#333333' : '#666666'}">
                   {{ genderLabel(m.gender) }}
                 </span>
               </div>
@@ -328,7 +353,7 @@
                 <div v-if="m.height || m.bodyType || m.ageRange" style="color:#666;">
                   {{ m.height ? m.height + 'cm · ' : '' }}{{ bodyTypeLabel(m.bodyType) }} · {{ ageRangeLabel(m.ageRange) }}
                 </div>
-                <div v-if="m.note" style="color:#999;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
+                <div v-if="m.note" style="color:#666666;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
                   {{ m.note }}
                 </div>
               </div>
@@ -349,17 +374,17 @@
         <h3>位置信息授权</h3>
       </div>
       <div class="modal-body" style="padding:20px;text-align:center;">
-        <div style="font-size:48px;color:#4a90d9;margin-bottom:12px;">📍</div>
+        <div style="font-size:48px;color:#555555;margin-bottom:12px;">📍</div>
         <p style="font-size:15px;color:#333;line-height:1.7;margin:0 0 8px;">
           AI 随心搭需要获取您的所在城市，用于查询当地天气以推荐合适的穿搭。
         </p>
-        <p style="font-size:13px;color:#999;line-height:1.6;margin:0;">
+        <p style="font-size:13px;color:#666666;line-height:1.6;margin:0;">
           允许后将通过 IP 定位获取您所在城市；拒绝将使用默认城市（北京）。
         </p>
       </div>
       <div class="modal-actions" style="justify-content:center;gap:12px;">
         <button class="btn-cancel" @click="denyCityConsent">使用默认城市</button>
-        <button class="btn-secondary" style="background:#4a90d9;color:#fff;border-color:#4a90d9;" @click="allowCityConsent">允许获取</button>
+        <button class="btn-secondary" style="background:#555555;color:#fff;border-color:#555555;" @click="allowCityConsent">允许获取</button>
       </div>
     </div>
   </div>
@@ -368,6 +393,7 @@
 <script src="./js/vue.js"></script>
 <script src="./js/axios.min.js"></script>
 <script src="./js/common.js"></script>
+<script src="./js/components/acceptance-memory-status.js"></script>
 <script src="./js/top.js"></script>
 <script src="./js/components/credits-bar.js"></script>
 <script src="./js/components/recharge-dialog.js"></script>
@@ -377,10 +403,15 @@
 new Vue({
   el: "#app",
   data: {
+    sceneDesc: "",
     itemId: null,
     mainItem: null,
+    itemLoading: true,
+    itemLoadError: false,
     // v3.2 credits 余额（与风格驱动共享 user_id 配额池）
     creditsBalance: 0,
+    creditsState: 'loading',
+    creditsRequestVersion: 0,
     expiringSoon: 0,
     nearestExpiry: '',
     firstGiftReceived: false,
@@ -388,6 +419,10 @@ new Vue({
     showRechargeDialog: false,
     photoMode: 'default',  // default / custom
     userPhotoUrl: '',
+    photoBusy: false,
+    photoError: '',
+    photoRequestVersion: 0,
+    photoDeletePending: null,
     userPhotoSessionKey: util.getPhotoSession() || '',
     // 性别与服装匹配（2026-07-27 新增）：商品驱动模式也支持身体档案
     bodyProfile: null,          // 用户身体信息档案（用于性别过滤）
@@ -398,7 +433,8 @@ new Vue({
     ws: null,
     loading: null,
     poller: null,
-    _timeouts: [],              // setTimeout 引用（cleanup 时统一清除，防止内存泄漏）
+    listenVersion: 0,
+    timeouts: [],               // setTimeout 引用（Vue 不代理下划线开头的数据字段）
     // v3.1 §10.2：AI 服务可用性
     serviceAvailable: true,
     // IP 授权弹窗显示控制
@@ -446,6 +482,8 @@ new Vue({
     if (!util.isLogin()) { location.href = '/login.html'; return; }
     this.itemId = parseInt(util.getUrlParam('id'));
     if (!this.itemId) { util.toast('缺少商品 ID', 'error'); setTimeout(() => location.href = '/', 1500); return; }
+    this.taskId = util.getUrlParam('taskId') || '';
+    if (this.taskId) this.startPolling();
     this.loadItem();
     this.loadCredits();
     this.loadBodyProfile();
@@ -457,6 +495,7 @@ new Vue({
     this.initCityConsent();
   },
   beforeDestroy() {
+    this.photoRequestVersion++;
     this.cleanup();
   },
   methods: {
@@ -534,23 +573,35 @@ new Vue({
       return map[a] || a || '-';
     },
     loadItem() {
+      this.itemLoading = true; this.itemLoadError = false;
       axios.get('/items/' + this.itemId).then(res => {
         this.mainItem = res;
+        if (!res || !res.id) this.itemLoadError = true;
       }).catch(err => {
-        util.toast('商品信息加载失败', 'error');
-      });
+        this.itemLoadError = true;
+      }).finally(() => { this.itemLoading = false; });
     },
     // v3.2：加载 credits 余额（与风格驱动模式共用 Java 端 GET /credits/balance/{userId}）
     loadCredits() {
-      axios.get('/credits/balance/' + this.userId).then(res => {
-        this.creditsBalance = res.balance || 0;
+      const requestVersion = ++this.creditsRequestVersion;
+      this.creditsState = 'loading';
+      return axios.get('/credits/balance/' + this.userId).then(res => {
+        if (requestVersion !== this.creditsRequestVersion) return;
+        // 缺失或非法余额表示未知，不能当作真实的 0 credits。
+        if (!res || !Number.isSafeInteger(res.balance) || res.balance < 0) {
+          throw new Error('Invalid credits balance');
+        }
+        this.creditsBalance = res.balance;
         this.expiringSoon = res.expiringSoon || 0;
         this.nearestExpiry = res.nearestExpiry || '';
         this.firstGiftReceived = !!res.firstGiftReceived;
         // 钱包余额暂复用 credits 余额（项目无独立钱包接口）
         // P1-7 修复：1 元 = 5 credits，即 1 credit = 0.2 元 = 20 分
         this.walletBalance = res.walletBalance || 0;  // 真实 user.balance（分）
-      }).catch(() => {});
+        this.creditsState = 'ready';
+      }).catch(() => {
+        if (requestVersion === this.creditsRequestVersion) this.creditsState = 'error';
+      });
     },
     onRecharged(res) {
       this.loadCredits();
@@ -567,47 +618,100 @@ new Vue({
     },
     onFileChange(e) {
       const file = e.target.files[0];
+      e.target.value = '';
       if (!file) return;
-      if (file.size > 10 * 1024 * 1024) {
-        util.toast('图片不能超过 10MB', 'error');
+      if (!['image/jpeg', 'image/png'].includes(file.type)) {
+        this.photoError = '仅支持 JPG/PNG 图片，请重新选择';
+        util.toast(this.photoError, 'error');
         return;
       }
+      if (file.size > 10 * 1024 * 1024) {
+        this.photoError = '图片不能超过 10MB';
+        util.toast(this.photoError, 'error');
+        return;
+      }
+      const version = ++this.photoRequestVersion;
+      this.photoBusy = true;
+      this.photoError = '';
+      this.userPhotoUrl = '';
+      this.userPhotoSessionKey = '';
+      util.clearPhotoSession();
       const reader = new FileReader();
       reader.onload = (ev) => {
+        if (version !== this.photoRequestVersion) return;
         const base64 = ev.target.result;
         this.userPhotoUrl = base64;
-        this.uploadPhoto(base64);
+        this.uploadPhoto(base64, version);
       };
-      reader.readAsDataURL(file);
-      // P2 修复：清空 input value，允许重复选择同一文件
-      e.target.value = '';
+      reader.onerror = reader.onabort = () => {
+        if (version !== this.photoRequestVersion) return;
+        this.photoBusy = false;
+        this.photoError = '照片读取失败，请重新选择重试';
+        util.toast(this.photoError, 'error');
+      };
+      try { reader.readAsDataURL(file); } catch (err) { reader.onerror(); }
     },
-    uploadPhoto(base64) {
-      axios.post('/v1/outfit/photo', { photo: base64 }).then(res => {
-        this.userPhotoSessionKey = res.photoSessionKey;
-        util.savePhotoSession(res.photoSessionKey);
+    uploadPhoto(base64, version = this.photoRequestVersion) {
+      // DELETE /photo 清除该用户全部会话，必须结束后才创建新会话。
+      if (this.photoDeletePending) {
+        return this.photoDeletePending.then(() => {
+          if (version === this.photoRequestVersion) return this.uploadPhoto(base64, version);
+        });
+      }
+      return axios.post('/v1/outfit/photo', { photo: base64 }).then(res => {
+        if (version !== this.photoRequestVersion) return;
+        const key = res && typeof res.photoSessionKey === 'string' ? res.photoSessionKey.trim() : '';
+        if (!key) throw new Error('照片上传未完成，请重新选择重试');
+        this.userPhotoSessionKey = key;
+        this.photoBusy = false;
+        this.photoError = '';
+        util.savePhotoSession(key);
         util.toast('照片上传成功', 'success');
       }).catch(err => {
+        if (version !== this.photoRequestVersion) return;
         const msg = (err.response && err.response.data && (err.response.data.msg || err.response.data.detail)) || '上传失败';
+        this.photoBusy = false;
+        this.photoError = msg + '，请重新选择重试';
         util.toast(msg, 'error');
         this.userPhotoUrl = '';
+        this.userPhotoSessionKey = '';
+        util.clearPhotoSession();
       });
     },
     clearPhoto() {
-      axios.delete('/v1/outfit/photo').then(() => {
+      const version = ++this.photoRequestVersion;
+      this.userPhotoUrl = '';
+      this.userPhotoSessionKey = '';
+      this.photoBusy = false;
+      this.photoError = '';
+      util.clearPhotoSession();
+      const deletion = this.photoDeletePending
+        ? this.photoDeletePending.then(() => axios.delete('/v1/outfit/photo'))
+        : axios.delete('/v1/outfit/photo');
+      const pending = deletion.then(() => {
+        if (version !== this.photoRequestVersion) return;
         this.userPhotoUrl = '';
         this.userPhotoSessionKey = '';
         util.clearPhotoSession();
         util.toast('照片已清除', 'info');
       }).catch(() => {
+        if (version !== this.photoRequestVersion) return;
         // 即使后端失败也清除本地
         this.userPhotoUrl = '';
         this.userPhotoSessionKey = '';
         util.clearPhotoSession();
       });
+      this.photoDeletePending = pending;
+      pending.then(() => {
+        if (this.photoDeletePending === pending) this.photoDeletePending = null;
+      });
     },
     async generate() {
-      if (this.generating) return;
+      if (this.generating || this.creditsState !== 'ready') return;
+      if (this.photoBusy) {
+        util.toast('照片读取/上传中，请稍候', 'warning');
+        return;
+      }
       if (this.photoMode === 'custom' && !this.userPhotoSessionKey) {
         util.toast('请先上传真人照片', 'warning');
         return;
@@ -640,7 +744,9 @@ new Vue({
           + '）与身体档案性别（' + this.genderLabel(this.bodyProfile.gender) + '）不一致，请重新选择', 'error');
         return;
       }
+      const photoVersion = this.photoRequestVersion;
       this.generating = true;
+      this.taskId = '';
       this.result = null;
       // v3.2：新一轮生成重置反馈状态（与风格驱动模式一致）
       this.round = 1;
@@ -650,11 +756,19 @@ new Vue({
       this.presetItemIndex = null;
       this.cleanup();
 
+      const version = this.listenVersion;
       try {
         // 天气服务：提交前校验城市缓存，过期则静默刷新定位
         const { city: userCity, country: userCountry } = await util.ensureCityFresh();
+        if (version !== this.listenVersion) return;
+        if (photoVersion !== this.photoRequestVersion || this.photoBusy) {
+          this.generating = false;
+          util.toast('照片已变更，请等待上传完成后重新生成', 'warning');
+          return;
+        }
         const body = {
           itemIds: [this.itemId],
+          sceneDesc: (this.sceneDesc || '').trim() || null,
           photoSessionKey: this.photoMode === 'custom' ? this.userPhotoSessionKey : null,
           // P1-1 系统模特选择（US-AT-58）：传递用户选定的系统模特信息
           // 主商品不参与性别过滤（用户已选定），仅互补商品按性别过滤
@@ -675,19 +789,50 @@ new Vue({
           userCountry: userCountry,
         };
         const res = await axios.post('/v1/outfit/generate', body, { timeout: 120000 });
-        this.taskId = res.taskId;
+        if (version !== this.listenVersion) return;
+        if (res && res.status === 'FAILED') {
+          this.generating = false;
+          util.toast(res.errorMsg || res.msg || '生成失败，请重试', 'error');
+          return;
+        }
+        const taskId = res && typeof res.taskId === 'string' ? res.taskId.trim() : '';
+        if (!taskId) {
+          this.generating = false;
+          util.toast('生成服务未返回有效任务编号，请重试', 'error');
+          return;
+        }
+        this.taskId = taskId;
+        try {
+          const resultUrl = new URL(location.href);
+          resultUrl.searchParams.set('taskId', taskId);
+          history.replaceState(null, '', resultUrl);
+        } catch (error) {
+          console.warn('无法保存刷新恢复地址', error);
+        }
         // 启动 Loading
         this.loading = new AiOutfitLoading();
         this.loading.show();
         // 启动 WS
         this.startWS();
       } catch (err) {
+        if (version !== this.listenVersion) return;
         this.generating = false;
         const status = err.response && err.response.status;
         const data = err.response && err.response.data || {};
         if (status === 403) {
-          // v3.2：配额不足弹充值对话框（与风格驱动模式一致）
-          this.showRechargeDialog = true;
+          // 商品驱动 API 将并发拒绝、配额故障和真实额度不足都映射为 403，
+          // 需要结合后端 detail 区分，避免把非余额问题误导为充值。
+          const detail = String(data.detail || data.msg || '');
+          if (data.errorCode === 'CONCURRENT' || /上一条搭配还在生成中|正在处理上一条/.test(detail)) {
+            util.toast(detail || '上一条搭配还在生成中，请稍候', 'warning');
+          } else if (data.errorCode === 'QUOTA_UNAVAILABLE' || /配额服务不可用/.test(detail)) {
+            this.serviceAvailable = false;
+            util.toast(detail || 'AI 服务暂不可用，请稍后重试', 'error');
+          } else if (data.errorCode === 'INSUFFICIENT_CREDITS' || /次数或余额不足|额度不足|余额不足/.test(detail)) {
+            this.showRechargeDialog = true;
+          } else {
+            util.toast(detail || '生成失败，请稍后重试', 'error');
+          }
         } else if (status === 429) {
           util.toast(data.detail || data.msg || '上一条搭配还在生成中，请稍候', 'warning');
         } else if (!err.response || status >= 500) {
@@ -706,15 +851,18 @@ new Vue({
     },
     startWS() {
       const self = this;
+      const version = this.listenVersion;
+      const taskId = this.taskId;
+      const active = () => version === self.listenVersion && taskId === self.taskId;
       this.ws = new AiOutfitWS(this.userId, this.taskId, {
-        onMessage(msg) { self.handleMessage(msg); },
-        onClose() { self.startPolling(); },
+        onMessage(msg) { if (active()) self.handleMessage(msg); },
+        onClose() { if (active()) self.startPolling(); },
       });
       this.ws.connect();
       // 安全兜底：30s 后强制启动轮询（防止 WS 静默）
       // P1 修复：跟踪 setTimeout 引用，cleanup 时统一清除，防止组件销毁后定时器仍引用已销毁实例
-      this._timeouts.push(setTimeout(() => {
-        if (self.generating && !self.result) {
+      this.timeouts.push(setTimeout(() => {
+        if (active() && self.generating && !self.result) {
           self.startPolling();
         }
       }, 30000));
@@ -722,20 +870,25 @@ new Vue({
     startPolling() {
       if (this.poller) return;  // 已启动
       const self = this;
+      const version = this.listenVersion;
+      const taskId = this.taskId;
+      const active = () => version === self.listenVersion && taskId === self.taskId;
       // P0 修复：商品驱动模式结果查询走 /v1/outfit/result/（非 /v1/outfit/agent/result/）
       this.poller = new AiOutfitPoller(this.taskId, {
         resultPath: '/v1/outfit/result/',
-        onResult(res) { self.handlePollResult(res); },
+        onResult(res) { if (active()) self.handlePollResult(res); },
         onTimeout() {
+          if (!active()) return;
           if (!self.result) {
             self.generating = false;
-            if (self.loading) self.loading.hide();
+            self.cleanup();
             util.toast('生成超时，请稍后重试', 'error');
           }
         },
         onNotFound() {
+          if (!active()) return;
           self.generating = false;
-          if (self.loading) self.loading.hide();
+          self.cleanup();
           util.toast('任务不存在或已过期', 'error');
         },
       });
@@ -743,6 +896,7 @@ new Vue({
     },
     handleMessage(msg) {
       if (!msg || msg.type !== 'OUTFIT_PRODUCT') return;
+      if (msg.taskId && msg.taskId !== this.taskId) return;
       console.log('[WS] type=' + msg.type + ', status=' + msg.status + ', taskId=' + (msg.taskId || 'N/A'));
       if (msg.status === 'SUCCESS') {
         this.result = msg;
@@ -756,6 +910,8 @@ new Vue({
         util.toast('换装完成', 'success');
       } else if (msg.status === 'ACCEPTED') {
         // v3.2：用户在反馈对话框中触发 action=accept，搭配已采纳
+        this.result = this.result || msg;
+        this.currentOutfitIndex = msg.outfitIndex || 0;
         this.accepted = true;
         this.generating = false;
         if (this.loading) this.loading.hide();
@@ -770,6 +926,7 @@ new Vue({
     },
     handlePollResult(res) {
       if (!res) return;
+      if (res.taskId && res.taskId !== this.taskId) return;
       if (res.status === 'SUCCESS') {
         // v3.2：刷新页面恢复时，后端可能返回 accepted=true 标记
         if (res.accepted) {
@@ -796,12 +953,14 @@ new Vue({
       }
     },
     cleanup() {
+      this.listenVersion++;
+      if (this.loading) this.loading.hide();
       if (this.ws) { this.ws.close(); this.ws = null; }
       if (this.poller) { this.poller.stop(); this.poller = null; }
       // P1 修复：清除所有未触发的 setTimeout，防止组件销毁后回调访问已销毁实例
-      if (this._timeouts && this._timeouts.length) {
-        this._timeouts.forEach(id => clearTimeout(id));
-        this._timeouts = [];
+      if (this.timeouts && this.timeouts.length) {
+        this.timeouts.forEach(id => clearTimeout(id));
+        this.timeouts = [];
       }
     },
     addToCart(itemId) {
@@ -890,7 +1049,7 @@ new Vue({
       this.startWS();
       // 安全兜底：30s 后若仍无结果，解除 generating（防止卡死）
       // P1 修复：跟踪 setTimeout 引用，cleanup 时统一清除
-      this._timeouts.push(setTimeout(() => {
+      this.timeouts.push(setTimeout(() => {
         if (this.generating && !this.result) {
           this.generating = false;
           if (this.loading) this.loading.hide();

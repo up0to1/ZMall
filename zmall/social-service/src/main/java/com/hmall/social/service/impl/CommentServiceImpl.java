@@ -11,6 +11,8 @@ import com.hmall.api.client.ItemClient;
 import com.hmall.api.vo.CommentStatsVO;
 import com.hmall.api.vo.CommentVO;
 import com.hmall.common.exception.BadRequestException;
+import com.hmall.common.exception.ForbiddenException;
+import com.hmall.common.utils.UserContext;
 import com.hmall.social.domain.po.Comment;
 import com.hmall.social.mapper.CommentMapper;
 import com.hmall.social.service.ICommentService;
@@ -21,7 +23,6 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
-import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.Map;
@@ -65,9 +66,14 @@ public class CommentServiceImpl implements ICommentService {
 
     @Override
     public PageDTO<CommentVO> queryAllComments(int page, int size, String content) {
+        List<Long> itemIds = currentMerchantItemIds();
+        if (itemIds.isEmpty()) {
+            return PageDTO.empty(0L, 0L);
+        }
         LambdaQueryWrapper<Comment> wrapper = new LambdaQueryWrapper<Comment>()
-                .like(StrUtil.isNotBlank(content), Comment::getContent, content)
-                .orderByDesc(Comment::getCreateTime);
+                .in(Comment::getItemId, itemIds)
+                .apply(StrUtil.isNotBlank(content), "LOCATE({0}, content) > 0", content)
+                .orderByDesc(Comment::getCreateTime, Comment::getId);
         Page<Comment> commentPage = commentMapper.selectPage(new Page<>(page, size), wrapper);
         return toVOPage(commentPage);
     }
@@ -75,58 +81,60 @@ public class CommentServiceImpl implements ICommentService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void replyComment(Long commentId, CommentReplyDTO dto) {
-        Comment comment = commentMapper.selectById(commentId);
-        if (comment == null) {
-            throw new BadRequestException("评价不存在");
-        }
-        comment.setReply(dto.getReply());
-        comment.setReplyTime(LocalDateTime.now());
-        commentMapper.updateById(comment);
+        requireOwnComment(commentId);
+        commentMapper.updateById(new Comment().setId(commentId)
+                .setReply(dto.getReply()).setReplyTime(LocalDateTime.now()));
         log.info("商家回复评价: commentId={}", commentId);
     }
 
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void hideComment(Long commentId) {
-        Comment comment = commentMapper.selectById(commentId);
-        if (comment == null) {
-            throw new BadRequestException("评价不存在");
-        }
-        comment.setIsHidden(1);
-        commentMapper.updateById(comment);
+        requireOwnComment(commentId);
+        commentMapper.updateById(new Comment().setId(commentId).setIsHidden(1));
     }
 
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void showComment(Long commentId) {
+        requireOwnComment(commentId);
+        commentMapper.updateById(new Comment().setId(commentId).setIsHidden(0));
+    }
+
+    private List<Long> currentMerchantItemIds() {
+        Long merchantId = UserContext.getUser();
+        if (merchantId == null) {
+            throw new ForbiddenException("缺少商家身份");
+        }
+        return itemClient.queryItemIdsByCreater(merchantId);
+    }
+
+    private void requireOwnComment(Long commentId) {
         Comment comment = commentMapper.selectById(commentId);
         if (comment == null) {
             throw new BadRequestException("评价不存在");
         }
-        comment.setIsHidden(0);
-        commentMapper.updateById(comment);
+        if (!currentMerchantItemIds().contains(comment.getItemId())) {
+            throw new ForbiddenException("无权管理该评价");
+        }
     }
 
     @Override
     public CommentStatsVO getCommentStats() {
-        LocalDateTime todayStart = LocalDateTime.of(LocalDate.now(), LocalTime.MIN);
         CommentStatsVO stats = new CommentStatsVO();
-        stats.setTotalComments(commentMapper.selectCount(null));
-        stats.setTodayNew(commentMapper.selectCount(
-                new LambdaQueryWrapper<Comment>().ge(Comment::getCreateTime, todayStart)));
-        stats.setPendingReply(commentMapper.selectCount(
-                new LambdaQueryWrapper<Comment>().isNull(Comment::getReply)));
-
-        // 计算平均评分
-        List<Comment> allComments = commentMapper.selectList(null);
-        if (allComments != null && !allComments.isEmpty()) {
-            double avg = allComments.stream()
-                    .mapToInt(c -> c.getRating() != null ? c.getRating() : 5)
-                    .average().orElse(5.0);
-            stats.setAvgRating(Math.round(avg * 10.0) / 10.0);
-        } else {
-            stats.setAvgRating(5.0);
+        List<Long> itemIds = currentMerchantItemIds();
+        if (itemIds.isEmpty()) {
+            return stats;
         }
+        LocalDateTime todayStart = LocalDate.now().atStartOfDay();
+        LambdaQueryWrapper<Comment> scope = new LambdaQueryWrapper<Comment>().in(Comment::getItemId, itemIds);
+        stats.setTotalComments(commentMapper.selectCount(scope));
+        stats.setTodayNew(commentMapper.selectCount(scope.clone().ge(Comment::getCreateTime, todayStart)));
+        stats.setPendingReply(commentMapper.selectCount(scope.clone().isNull(Comment::getReply)));
+        double avg = commentMapper.selectList(scope.select(Comment::getRating)).stream()
+                .mapToInt(c -> c.getRating() != null ? c.getRating() : 5)
+                .average().orElse(0);
+        stats.setAvgRating(Math.round(avg * 10.0) / 10.0);
         return stats;
     }
 

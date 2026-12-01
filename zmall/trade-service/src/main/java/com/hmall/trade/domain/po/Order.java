@@ -112,5 +112,11 @@ public class Order implements Serializable {
      */
     private Integer userDeleted;
 
+    /** Stock accounting recorded at checkout. */
+    private String inventoryMode;
+
+    public boolean usesSkuInventory() {
+        return "SKU".equals(inventoryMode);
+    }
 
 }

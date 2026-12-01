@@ -19,8 +19,9 @@ public class DefaultFeignConfig {
         return new RequestInterceptor() {
             @Override
             public void apply(RequestTemplate template) {
+                template.removeHeader("user-info");
                 Long userId = UserContext.getUser();
-                if (userId != null){
+                if (userId != null && userId > 0){
                     template.header("user-info", userId.toString());
                 }
             }

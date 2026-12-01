@@ -20,6 +20,7 @@ import asyncio
 import base64
 import json
 import logging
+import re
 import time
 import uuid
 from contextlib import asynccontextmanager
@@ -34,6 +35,8 @@ from app.api.deps import (
     get_user_episode_store,
     get_qdrant_searcher, get_embed_client,
 )
+from app.services.generation_recovery import GenerationRecovery, active_run
+from app.services.acceptance_outbox import AcceptanceOutbox
 from app.services.photo_session import PHOTO_SESSION_URL_PREFIX
 from app.services.task_checkpoint import (
     build_task_checkpoint,
@@ -61,7 +64,9 @@ from shared.outfit_common import (
 )
 # 共享模块：品类中文↔英文映射
 from shared.qdrant_client.category_mapping import to_cn
-from shared.memory_policy import should_persist_preference
+from shared.memory_policy import (PurchaseBudget, durable_field, durable_style_changes,
+                                  excludes_style, feedback_budget, feedback_style_changes)
+from shared.qdrant_client.color_mapping import normalize_color_values
 # 共享模块：分布式锁（对齐 Java 侧 Redisson RLock，编程式 tryLock/unlock）
 from shared.distributed_lock import DistributedLock
 
@@ -188,7 +193,9 @@ class AgentService:
 
     def __init__(self, redis: aioredis.Redis):
         self.redis = redis
+        self.acceptance_outbox = AcceptanceOutbox(redis, self._write_accepted_memory)
         # 待执行的异步任务集合，防止被 GC 回收（Python 文档要求）
+        self.recovery = GenerationRecovery(redis)
         self._pending_tasks: set[asyncio.Task] = set()
 
     # ============================================================
@@ -205,6 +212,7 @@ class AgentService:
         user_body_profile_id: int | None = None,
         user_city: str | None = None,
         user_country: str | None = None,
+        scene_desc: str | None = None,
     ) -> tuple[str, str | None]:
         """U1 统一架构：商品驱动模式入口（原 ai-models outfit_service.generate_outfit 迁移）
 
@@ -249,7 +257,8 @@ class AgentService:
             # 1. v3 credits 预扣（5 credits，OUTFIT_VTON 类型，与风格驱动阶段二对齐）
             if need_deduct:
                 java_client = await get_java_client()
-                credits_result = await java_client.credits_deduct(
+                credits_result = await self.recovery.deduct(
+                    java_client, task_type="OUTFIT_PRODUCT",
                     user_id=user_id,
                     quota_type=QUOTA_TYPE_VTON,
                     task_id=task_id,
@@ -278,12 +287,13 @@ class AgentService:
         # 2. 写入任务状态到 Redis
         status = json.dumps({
             "status": "PROCESSING",
+            "generationManaged": True,
             "taskId": task_id,
             "userId": user_id,
             "taskType": "OUTFIT_PRODUCT",
             "createdAt": datetime.now().isoformat(),
         }, ensure_ascii=False)
-        await self.redis.set(f"{TASK_STATUS_PREFIX}{task_id}", status, ex=TASK_STATUS_TTL)
+        await self.recovery.processing(task_id, status)
 
         # 3. 启动异步 LangGraph 工作流（mode="product"）
         # stage="vton" 让 _notify_mq 走 credits 路径（phase="vton"）
@@ -299,7 +309,9 @@ class AgentService:
             user_body_profile_id=user_body_profile_id,
             user_city=user_city,
             user_country=user_country,
+            scene_desc=scene_desc,
         ))
+        self.recovery.track(task_id, task)
         self._pending_tasks.add(task)
         task.add_done_callback(self._pending_tasks.discard)
 
@@ -308,6 +320,26 @@ class AgentService:
                      task_id, user_id, item_ids, need_deduct,
                      system_model_id, system_model_gender)
         return task_id, None
+
+    async def _initial_budget(self, user_id, preference, *texts):
+        task_budget, durable = feedback_budget(*texts)
+        if durable is not None:
+            await self._persist_user_preference(user_id, preferred_price_range=durable.memory_value())
+        return task_budget or PurchaseBudget.from_preference(preference)
+
+    async def _initial_styles(self, user_id, preference, selected, *texts):
+        saved_likes = preference.get("like_styles") or []
+        saved_dislikes = preference.get("dislike_styles") or []
+        candidates = {"like_styles": saved_likes, "dislike_styles": saved_dislikes, "want_style_tags": selected}
+        liked, disliked = durable_style_changes(candidates, *texts)
+        if liked or disliked:
+            await self._persist_user_preference(user_id, like_styles=liked or None, dislike_styles=disliked or None)
+        task_likes, task_dislikes = feedback_style_changes(candidates, *texts)
+        requested = list(dict.fromkeys(list(selected or []) + task_likes))
+        blocked = [tag for tag in saved_dislikes if not excludes_style([tag], requested)]
+        blocked = list(dict.fromkeys(blocked + task_dislikes))
+        styles = [tag for tag in dict.fromkeys(requested + saved_likes) if not excludes_style([tag], blocked)]
+        return styles, blocked
 
     async def _async_generate_outfit(
         self,
@@ -322,13 +354,14 @@ class AgentService:
         user_body_profile_id: int | None = None,
         user_city: str | None = None,
         user_country: str | None = None,
+        scene_desc: str | None = None,
     ):
         """U1 统一架构：商品驱动模式异步执行 LangGraph 工作流
 
         与 _async_recommend 的差异：
         - initial_state 携带 mode="product" + main_item_ids，不携带 style_tags/scene_desc 等风格驱动字段
         - 节点1 走 _intent_understanding_product 分支（拉主商品 + encode_text + 推导互补品类）
-        - 不读取用户偏好（商品驱动主商品已锁定，无需偏好增强召回）
+        - 从用户偏好加载互补商品的排除条件与需购预算
         - 不解析衣橱三类 ID（商品驱动用户已选定主商品）
         - _on_success/_on_failure 传 mode="product"
 
@@ -344,7 +377,7 @@ class AgentService:
                 "main_item_ids": list(item_ids),
                 "photo_session_key": photo_session_key,
                 "style_tags": [],       # 商品驱动不依赖 style_tags
-                "scene_desc": None,
+                "scene_desc": scene_desc,
                 "color": None,
                 "categories": [],
                 "shop_ids": None,
@@ -362,6 +395,17 @@ class AgentService:
                 "user_city": user_city,
                 "user_country": user_country,
             }
+
+            if scene_desc:
+                initial_state["recent_episodes"] = await self._load_recent_episodes(user_id, scene_desc=scene_desc)
+            reader = await get_user_preference_reader()
+            preference = await asyncio.to_thread(reader.get_preference, user_id) or {}
+            initial_state["user_dislike_colors"] = preference.get("dislike_colors") or []
+            initial_state["want_style_tags"], initial_state["user_dislike_styles"] = await self._initial_styles(
+                user_id, preference, [], scene_desc,
+            )
+            budget = await self._initial_budget(user_id, preference, scene_desc)
+            initial_state.update(budget.state_fields())
 
             # 超时控制：整个 LangGraph 工作流 ASYNC_TIMEOUT 秒
             # 全局并发槽位：限制同时运行的生成工作流数量
@@ -464,7 +508,7 @@ class AgentService:
             return task_id, "任务类型不匹配，无法反馈", "NOT_FOUND"
 
         # 检查 finished 标记（accept 后不允许再次反馈）
-        if prev_state.get("finished"):
+        if prev_state.get("finished") or await self.acceptance_outbox.receipt(user_id, task_id):
             logger.info("[商品驱动] 任务已采纳完结，拒绝再次反馈: taskId=%s", task_id)
             return task_id, "当前搭配已采纳，无法继续反馈", "FINISHED"
 
@@ -492,7 +536,7 @@ class AgentService:
                     task_id, user_id, mode="product")
                 if prev_state is None:
                     return task_id, "原任务不存在或已过期，无法继续反馈", "NOT_FOUND"
-            if prev_state.get("finished"):
+            if prev_state.get("finished") or await self.acceptance_outbox.receipt(user_id, task_id):
                 return task_id, "当前搭配已采纳，无法继续反馈", "FINISHED"
             prev_round = prev_state.get("round", 1)
             if prev_round >= max_rounds:
@@ -503,7 +547,8 @@ class AgentService:
             # 3. credits 预扣（每轮反馈扣 credits，与风格驱动反馈轮一致）
             # 复用 QUOTA_TYPE_VTON + CREDITS_VTON_PER_OUTFIT（5 credits/轮）
             java_client = await get_java_client()
-            credits_result = await java_client.credits_deduct(
+            credits_result = await self.recovery.deduct(
+                java_client, task_type="OUTFIT_PRODUCT",
                 user_id=user_id,
                 quota_type=QUOTA_TYPE_VTON,
                 task_id=task_id,
@@ -517,7 +562,7 @@ class AgentService:
                 msg = credits_result.get("msg", "AI 生成次数或余额不足")
                 logger.warning("[商品驱动] 反馈轮 credits 预扣被拒绝: taskId=%s, userId=%s, msg=%s",
                                task_id, user_id, msg)
-                return task_id, msg, None
+                return task_id, msg, credits_result.get("code")
 
             record_quota_check(quota_type=QUOTA_TYPE_VTON, result="ok")
             logger.info("[商品驱动] 反馈轮 credits 预扣成功: taskId=%s, userId=%s, round=%d, credits=%d, balance=%s",
@@ -531,13 +576,14 @@ class AgentService:
             # 4. 写入 Redis 任务状态为 PROCESSING
             status = json.dumps({
                 "status": "PROCESSING",
+                "generationManaged": True,
                 "taskId": task_id,
                 "userId": user_id,
                 "taskType": "OUTFIT_PRODUCT",
                 "round": new_round,
                 "createdAt": datetime.now().isoformat(),
             }, ensure_ascii=False)
-            await self.redis.set(f"{TASK_STATUS_PREFIX}{task_id}", status, ex=TASK_STATUS_TTL)
+            await self.recovery.processing(task_id, status)
 
         # 用户画像不写入任务快照，启动反馈工作流前从长期画像重新加载
         prev_state = await self._restore_feedback_runtime(prev_state, user_id)
@@ -556,6 +602,7 @@ class AgentService:
             note=note,
             new_round=new_round,
         ))
+        self.recovery.track(task_id, task)
         self._pending_tasks.add(task)
         task.add_done_callback(self._pending_tasks.discard)
 
@@ -590,6 +637,8 @@ class AgentService:
         prev_round = new_round - 1
 
         try:
+            if await self.acceptance_outbox.receipt(user_id, task_id):
+                return
             # ----- 1. LLM 解析反馈 -----
             try:
                 llm_client = await get_llm_client()
@@ -632,26 +681,12 @@ class AgentService:
                          parsed.get("retry_vton_item_ids"), feedback[:50])
 
             # ----- 3. action=accept：用户满意，不重新生成 -----
+            current_budget = await self._apply_feedback_preferences(user_id, parsed, feedback, note)
+            if current_budget is not None:
+                prev_state.update(current_budget.state_fields())
             if action == "accept":
-                await self._ws_push(user_id, {
-                    "taskId": task_id,
-                    "type": "OUTFIT_PRODUCT",
-                    "status": "ACCEPTED",
-                    "msg": "已采纳当前搭配",
-                })
-                accept_status = json.dumps({
-                    "status": "SUCCESS",
-                    "userId": user_id,
-                    "taskType": "OUTFIT_PRODUCT",
-                    "round": new_round,
-                    "accepted": True,
-                    "finished": True,
-                    "finishedAt": datetime.now().isoformat(),
-                }, ensure_ascii=False)
-                await self.redis.set(f"{TASK_STATUS_PREFIX}{task_id}", accept_status, ex=TASK_STATUS_TTL)
-                prev_state["finished"] = True
-                prev_state["round"] = new_round
-                await self._save_state(task_id, prev_state)
+                await self._accept_feedback(task_id, user_id, prev_state, parsed, new_round,
+                                            "OUTFIT_PRODUCT", feedback, note)
                 self._record_workflow_metrics_product(start_time, "SUCCESS")
                 return
 
@@ -662,26 +697,6 @@ class AgentService:
             if merged_dislike_colors != prev_dislike_colors:
                 logger.info("[商品驱动] user_dislike_colors 累积: taskId=%s, %s → %s",
                              task_id, prev_dislike_colors, merged_dislike_colors)
-
-            # 提取 dislike_styles 和 preferred_price_range
-            new_dislike_styles: list[str] = list(parsed.get("dislike_styles") or [])
-            new_price_range = parsed.get("preferred_price_range") or None
-            allow_long_term_memory = should_persist_preference(
-                feedback,
-                note,
-                explicit_user_field=dislike_colors is not None,
-            )
-
-            # 异步持久化用户偏好（dislike_colors / dislike_styles / preferred_price_range）
-            if allow_long_term_memory and (new_dislike_colors or new_dislike_styles or new_price_range):
-                pref_task = asyncio.create_task(self._persist_user_preference(
-                    user_id=user_id,
-                    dislike_colors=new_dislike_colors or None,
-                    dislike_styles=new_dislike_styles or None,
-                    preferred_price_range=new_price_range,
-                ))
-                self._pending_tasks.add(pref_task)
-                pref_task.add_done_callback(self._pending_tasks.discard)
 
             # ----- 5. 构造新一轮 initial_state -----
             target_category = parsed.get("target_category")
@@ -732,6 +747,20 @@ class AgentService:
                     merged_dislike_colors=merged_dislike_colors,
                 )
 
+            initial_state["scene_desc"] = prev_state.get("scene_desc")
+            for key in ("color_is_explicit", "wardrobe_item_sources", "user_profile"):
+                if key in prev_state:
+                    initial_state[key] = prev_state[key]
+            initial_state.update(PurchaseBudget.from_state(prev_state).state_fields())
+            requested = (parsed.get("want_style_tags") or []) + (parsed.get("new_style_tags") or [])
+            initial_state["user_dislike_styles"] = list(dict.fromkeys(
+                tag for tag in (prev_state.get("user_dislike_styles") or []) + (parsed.get("dislike_styles") or [])
+                if not excludes_style([tag], requested)
+            ))
+            initial_state["want_style_tags"] = [
+                tag for tag in dict.fromkeys(requested + (prev_state.get("want_style_tags") or []))
+                if not excludes_style([tag], initial_state["user_dislike_styles"])
+            ]
             # 反馈任务使用锁内推进后的 checkpoint 版本，避免异步结果覆盖后续反馈。
             initial_state["checkpoint_version"] = prev_state.get("checkpoint_version", 0)
 
@@ -1018,11 +1047,12 @@ class AgentService:
             (taskId, errorMsg, errorCode)：
               - 成功：(taskId, None, None)
               - 并发限流：(taskId, "上一条搭配还在生成中，请稍候", "CONCURRENT")
-              - credits 不足：(taskId, "AI 生成次数或余额不足", None)
-              - 服务异常：(taskId, "配额服务不可用", None)
+              - credits 不足：(taskId, "AI 生成次数或余额不足", "INSUFFICIENT_CREDITS")
+              - 服务异常：(taskId, "配额服务不可用", "QUOTA_UNAVAILABLE")
             errorCode 供 API 层映射不同 HTTP 状态码：
               - CONCURRENT → 429（并发限流）
-              - None → 403（credits 不足 / 配额服务不可用）
+              - INSUFFICIENT_CREDITS → 403（余额不足）
+              - QUOTA_UNAVAILABLE → 503（配额服务不可用）
         """
         task_id = str(uuid.uuid4())
 
@@ -1058,7 +1088,8 @@ class AgentService:
 
             if need_deduct:
                 java_client = await get_java_client()
-                credits_result = await java_client.credits_deduct(
+                credits_result = await self.recovery.deduct(
+                    java_client, task_type=quota_type_deduct,
                     user_id=user_id,
                     quota_type=quota_type_deduct,
                     task_id=task_id,
@@ -1068,14 +1099,14 @@ class AgentService:
                     # 扣费失败，回滚计数
                     await decr_session_count(self.redis, user_id)
                     record_quota_check(quota_type=quota_type_deduct, result="failed")
-                    return task_id, "配额服务不可用，请稍后重试", None
+                    return task_id, "配额服务不可用，请稍后重试", "QUOTA_UNAVAILABLE"
                 if not credits_result.get("success"):
                     await decr_session_count(self.redis, user_id)
                     msg = credits_result.get("msg", "AI 生成次数或余额不足")
                     logger.warning("credits 预扣被拒绝: userId=%s, taskId=%s, msg=%s",
                                     user_id, task_id, msg)
                     record_quota_check(quota_type=quota_type_deduct, result="insufficient")
-                    return task_id, msg, None
+                    return task_id, msg, credits_result.get("code") or "INSUFFICIENT_CREDITS"
 
                 record_quota_check(quota_type=quota_type_deduct, result="ok")
                 logger.info("credits 预扣成功: userId=%s, taskId=%s, type=%s, credits=%d, balance=%s",
@@ -1096,13 +1127,14 @@ class AgentService:
         task_type = "OUTFIT_VTON" if is_user_picked else "OUTFIT_DIRECT"
         status = json.dumps({
             "status": "PROCESSING",
+            "generationManaged": True,
             "taskId": task_id,
             "userId": user_id,
             "taskType": task_type,
             "stage": stage,
             "createdAt": datetime.now().isoformat(),
         }, ensure_ascii=False)
-        await self.redis.set(f"{TASK_STATUS_PREFIX}{task_id}", status, ex=TASK_STATUS_TTL)
+        await self.recovery.processing(task_id, status)
 
         # 3. 启动异步 LangGraph 工作流（不阻塞 HTTP 响应）
         # 保存引用防止被 GC 回收，任务完成后从集合移除
@@ -1131,6 +1163,7 @@ class AgentService:
             user_city=user_city,
             user_country=user_country,
         ))
+        self.recovery.track(task_id, task)
         self._pending_tasks.add(task)
         task.add_done_callback(self._pending_tasks.discard)
 
@@ -1179,22 +1212,12 @@ class AgentService:
             # ----- 读取用户偏好（跨会话持久化）-----
             # 失败不阻塞主流程，仅记日志
             user_pref_dislike_colors: list[str] = []
-            user_pref_dislike_styles: list[str] = []
-            user_pref_like_styles: list[str] = []
-            user_pref_budget_max: float | None = None
+            pref = {}
             try:
                 reader = await get_user_preference_reader()
                 pref = await asyncio.to_thread(reader.get_preference, user_id)
                 if pref:
                     user_pref_dislike_colors = list(pref.get("dislike_colors") or [])
-                    user_pref_dislike_styles = list(pref.get("dislike_styles") or [])
-                    user_pref_like_styles = list(pref.get("like_styles") or [])
-                    price_range = pref.get("preferred_price_range")
-                    if (isinstance(price_range, list) and len(price_range) == 2
-                            and price_range[1] > 0):
-                        user_pref_budget_max = float(price_range[1])
-                    logger.info("已加载用户偏好: userId=%s, dislikeColors=%s, dislikeStyles=%s, likeStyles=%s, budgetMax=%s",
-                                 user_id, user_pref_dislike_colors, user_pref_dislike_styles, user_pref_like_styles, user_pref_budget_max)
             except Exception as e:
                 logger.warning("读取用户偏好失败（不影响主流程）: %s", e)
 
@@ -1202,9 +1225,14 @@ class AgentService:
             # - like_styles 合并到 style_tags（增强召回）
             # - dislike_colors 注入 user_dislike_colors（节点2 must_not 过滤）
             # - dislike_styles 注入 user_dislike_styles（节点3 LLM 决策参考，避免推荐不喜欢的风格）
-            # - preferred_price_range.max → budget_max（节点3 价格过滤）
-            merged_style_tags = list(dict.fromkeys(list(style_tags) + user_pref_like_styles))
-            merged_budget_max = user_pref_budget_max
+            # - 用户明确给出的本次预算优先于长期预算
+            requested_colors = set(normalize_color_values(color))
+            user_pref_dislike_colors = [c for c in normalize_color_values(user_pref_dislike_colors)
+                                        if c not in requested_colors]
+            merged_style_tags, user_pref_dislike_styles = await self._initial_styles(
+                user_id, pref or {}, style_tags, scene_desc, note,
+            )
+            merged_budget = await self._initial_budget(user_id, pref or {}, note, scene_desc)
 
             # ----- 个性化推荐画像 -----
             # 加载用户画像（懒加载 + Redis 缓存 24h），合并 top_styles 增强召回，
@@ -1223,13 +1251,6 @@ class AgentService:
                         merged_style_tags = list(dict.fromkeys(
                             merged_style_tags + profile_top_styles[:2]
                         ))
-                    # 画像 price_distribution.median 作为 budget_max 兜底
-                    # （用户未设显式偏好且画像有价格数据时）
-                    if merged_budget_max is None:
-                        price_dist = user_profile.get("price_distribution") or {}
-                        median_price = price_dist.get("median")
-                        if median_price and median_price > 0:
-                            merged_budget_max = float(median_price)
                 logger.info(
                     "已加载用户画像: userId=%s, confidence=%s, topStyles=%s, topColors=%s, mergedStyleTags=%s",
                     user_id, user_profile.get("profile_confidence"),
@@ -1238,6 +1259,8 @@ class AgentService:
                 )
             except Exception as e:
                 logger.warning("加载用户画像失败（不影响主流程）: %s", e)
+
+            merged_style_tags = [tag for tag in merged_style_tags if not excludes_style([tag], user_pref_dislike_styles)]
 
             # ----- 衣橱功能：解析三类 ID → 合并为商品 ID 列表 -----
             # wardrobe_entry_ids 是 user_wardrobe.id（非商品 ID），需调 WardrobeClient 解析：
@@ -1407,7 +1430,7 @@ class AgentService:
                 "categories": categories or [],
                 "shop_ids": shop_ids,
                 "note": note,
-                "budget_max": merged_budget_max,
+                **merged_budget.state_fields(),
                 "round": 1,
                 "error": None,
                 # 用户偏好字段
@@ -1526,6 +1549,11 @@ class AgentService:
                 "style_tags": final_state.get("style_tags") or [],
                 "scene_desc": final_state.get("scene_desc"),
                 "color": final_state.get("color"),
+                "color_is_explicit": final_state.get("color_is_explicit"),
+                **PurchaseBudget.from_state(final_state).state_fields(),
+                "user_dislike_styles": final_state.get("user_dislike_styles"),
+                "user_dislike_colors": final_state.get("user_dislike_colors"),
+                "user_profile": final_state.get("user_profile"),
                 "season": final_state.get("season"),
                 "use_default_model": final_state.get("use_default_model", False),
                 "user_visual_profile": final_state.get("user_visual_profile"),
@@ -1812,8 +1840,8 @@ class AgentService:
               - 阶段一任务不存在：(taskId, "阶段一任务不存在或已过期", "NOT_FOUND")
               - 阶段一未完结：(taskId, "阶段一任务尚未完成", "NOT_FINISHED")
               - 索引越界：(taskId, "选定的搭配索引不合法", "BAD_INDEX")
-              - credits 不足：(taskId, "AI credits 余额不足")
-              - 服务异常：(taskId, "配额服务不可用")
+              - credits 不足：(taskId, "AI credits 余额不足", "INSUFFICIENT_CREDITS")
+              - 服务异常：(taskId, "配额服务不可用", "QUOTA_UNAVAILABLE")
         """
         task_id = str(uuid.uuid4())
 
@@ -1846,7 +1874,8 @@ class AgentService:
                 return task_id, "上一条搭配还在生成中，请稍候", "CONCURRENT"
 
             java_client = await get_java_client()
-            credits_result = await java_client.credits_deduct(
+            credits_result = await self.recovery.deduct(
+                java_client, task_type="OUTFIT_VTON",
                 user_id=user_id,
                 quota_type=QUOTA_TYPE_VTON,
                 task_id=task_id,
@@ -1854,13 +1883,13 @@ class AgentService:
             )
             if credits_result is None:
                 record_quota_check(quota_type=QUOTA_TYPE_VTON, result="failed")
-                return task_id, "配额服务不可用，请稍后重试", None
+                return task_id, "配额服务不可用，请稍后重试", "QUOTA_UNAVAILABLE"
             if not credits_result.get("success"):
                 msg = credits_result.get("msg", "AI credits 余额不足")
                 logger.warning("阶段二 credits 预扣被拒绝: userId=%s, taskId=%s, msg=%s",
                                 user_id, task_id, msg)
                 record_quota_check(quota_type=QUOTA_TYPE_VTON, result="insufficient")
-                return task_id, msg, None
+                return task_id, msg, credits_result.get("code") or "INSUFFICIENT_CREDITS"
 
             record_quota_check(quota_type=QUOTA_TYPE_VTON, result="ok")
             logger.info("阶段二 credits 预扣成功: userId=%s, taskId=%s, selectedCount=%d, credits=%d, balance=%s",
@@ -1870,6 +1899,7 @@ class AgentService:
         # 4. 写任务状态到 Redis（阶段二，stage="vton"）
         status = json.dumps({
             "status": "PROCESSING",
+            "generationManaged": True,
             "taskId": task_id,
             "userId": user_id,
             "taskType": "OUTFIT_VTON",
@@ -1878,7 +1908,7 @@ class AgentService:
             "selectedOutfitIndexes": selected_indexes,
             "createdAt": datetime.now().isoformat(),
         }, ensure_ascii=False)
-        await self.redis.set(f"{TASK_STATUS_PREFIX}{task_id}", status, ex=TASK_STATUS_TTL)
+        await self.recovery.processing(task_id, status)
 
         # 5. 启动异步 VTON 工作流
         # 用户照片会话 Key：优先用前端传入，否则回退用阶段一 photo_session_key
@@ -1893,6 +1923,7 @@ class AgentService:
             photo_session_key=actual_photo_session_key,
             credits_consumed=credits_to_deduct,
         ))
+        self.recovery.track(task_id, task)
         self._pending_tasks.add(task)
         task.add_done_callback(self._pending_tasks.discard)
 
@@ -1940,6 +1971,11 @@ class AgentService:
                 "style_tags": parent_state.get("style_tags") or [],
                 "scene_desc": parent_state.get("scene_desc"),
                 "color": parent_state.get("color"),
+                "color_is_explicit": parent_state.get("color_is_explicit"),
+                **PurchaseBudget.from_state(parent_state).state_fields(),
+                "user_dislike_styles": parent_state.get("user_dislike_styles"),
+                "user_dislike_colors": parent_state.get("user_dislike_colors"),
+                "user_profile": parent_state.get("user_profile"),
                 "season": parent_state.get("season"),
                 # 节点4 场景 A 判断：use_default_model
                 "use_default_model": parent_state.get("use_default_model", False),
@@ -2108,6 +2144,8 @@ class AgentService:
                 logger.info("accept 并发限流：taskId=%s 锁被占用", task_id)
                 return task_id, "正在处理采纳请求，请稍候", "CONCURRENT"
 
+            if await self.acceptance_outbox.receipt(user_id, task_id):
+                return task_id, "当前搭配已采纳", "FINISHED"
             # 1. 读取阶段二 state 快照
             state = await self._load_state(task_id, expected_user_id=user_id)
             db_record_fallback: dict | None = None  # DB 兜底记录
@@ -2200,6 +2238,17 @@ class AgentService:
                 if not vton_result_url:
                     return task_id, "该搭配未生成 VTON 效果图，无法入库", "BAD_INDEX"
 
+            accepted_at = datetime.now().isoformat()
+            memory_receipt = dict(status="SUCCESS", taskId=task_id, userId=user_id, accepted=True,
+                                  finished=True, outfitIndex=outfit_index, acceptedAction=accepted_action,
+                                  finishedAt=accepted_at)
+            saved = await self.acceptance_outbox.enqueue(
+                user_id, task_id, self._accepted_memory_payload(target_outfit, state or {}, accepted_at),
+                memory_receipt, TASK_STATUS_PREFIX + task_id, "", TASK_STATUS_TTL)
+            if not saved:
+                if await self.acceptance_outbox.receipt(user_id, task_id):
+                    return task_id, "当前搭配已采纳", "FINISHED"
+                return task_id, "账号不可用", "ACCOUNT_ERASED"
             # 锁内提前标记 finished，防止并发请求通过 finished 检查
             # 后续业务逻辑（入库/WS推送/事件发送）在锁外执行，不影响响应时间
             if state is not None:
@@ -2376,23 +2425,6 @@ class AgentService:
             "recordId": record.get("id") if record else None,
             "msg": "已采纳并加入" + ("购物车" if accepted_action == "cart" else "下单流程"),
         })
-
-        # 7. O3 优化：异步记录搭配事件到 Qdrant（EpisodicMemory）
-        # 下次进入随心搭时读取作为"上次推荐回顾"，提升复购率
-        try:
-            accepted_items = target_outfit.get("items") or []
-            episode_task = asyncio.create_task(self._record_episode(
-                user_id=user_id,
-                task_id=task_id,
-                accepted_items=accepted_items,
-                style_tags=state.get("style_tags", []) if state else [],
-                scene_desc=state.get("scene_desc") if state else None,
-                season=state.get("season") if state else None,
-            ))
-            self._pending_tasks.add(episode_task)
-            episode_task.add_done_callback(self._pending_tasks.discard)
-        except Exception as e:
-            logger.warning("[EpisodicMemory] 记录搭配事件失败（不影响主流程）: %s", e)
 
         # 8. 个性化推荐画像：发送 OUTFIT_ACCEPT 用户行为事件 + 主动失效画像缓存
         # 业务价值：用户采纳的搭配是最强信号（权重 3.0），写入 Qdrant user_behavior 后，
@@ -2717,11 +2749,11 @@ class AgentService:
             outfits=outfit_models,
             finishedAt=finished_at,
         )
-        await self.redis.set(
-            f"{TASK_STATUS_PREFIX}{task_id}",
-            task_result.model_dump_json(),
-            ex=TASK_STATUS_TTL,
-        )
+        if active_run.get():
+            if not await self.recovery.finish(task_id, task_result.status, task_result.model_dump_json()):
+                raise asyncio.CancelledError("生成任务已中断")
+        else:
+            await self.redis.set(f"{TASK_STATUS_PREFIX}{task_id}", task_result.model_dump_json(), ex=TASK_STATUS_TTL)
 
         # 3. WebSocket 推送（WsOutfitMessage 结构化）
         ws_msg = WsOutfitMessage(
@@ -2737,7 +2769,8 @@ class AgentService:
         if not need_deduct:
             logger.warning("need_deduct=False 不应出现（已禁用免费重试）: taskId=%s", task_id)
             return
-        await self._notify_mq(task_id, user_id, "SUCCESS", mode=mode, stage=stage)
+        if not active_run.get():
+            await self._notify_mq(task_id, user_id, "SUCCESS", mode=mode, stage=stage)
 
         logger.info("%s推理成功: taskId=%s, userId=%s, stage=%s, outfits=%d",
                      "商品驱动" if mode == "product" else "风格驱动",
@@ -2785,11 +2818,11 @@ class AgentService:
             errorMsg=error_msg,
             finishedAt=finished_at,
         )
-        await self.redis.set(
-            f"{TASK_STATUS_PREFIX}{task_id}",
-            task_result.model_dump_json(),
-            ex=TASK_STATUS_TTL,
-        )
+        if active_run.get():
+            if not await self.recovery.finish(task_id, task_result.status, task_result.model_dump_json()):
+                raise asyncio.CancelledError("生成任务已中断")
+        else:
+            await self.redis.set(f"{TASK_STATUS_PREFIX}{task_id}", task_result.model_dump_json(), ex=TASK_STATUS_TTL)
 
         # 2. WebSocket 推送失败提示（WsOutfitMessage 结构化）
         ws_msg = WsOutfitMessage(
@@ -2801,7 +2834,7 @@ class AgentService:
         )
         # 兼容前端老逻辑：保留 msg 字段
         ws_dict = ws_msg.model_dump()
-        ws_dict["msg"] = "生成失败，已退还 credits" if need_deduct else "生成失败"
+        ws_dict["msg"] = "生成失败，积分将原路退还" if need_deduct else "生成失败"
         await self._ws_push(user_id, ws_dict)
 
         # 3. MQ 通知 Java 回滚配额（need_deduct 恒为 True，不支持免费重试）
@@ -2809,8 +2842,9 @@ class AgentService:
             logger.warning("need_deduct=False 不应出现（已禁用免费重试）: taskId=%s", task_id)
             return
         # 携带 errorMsg 供 Java 侧写入 ai_task 表
-        await self._notify_mq(task_id, user_id, "FAILED", error_msg=error_msg,
-                              mode=mode, stage=stage)
+        if not active_run.get():
+            await self._notify_mq(task_id, user_id, "FAILED", error_msg=error_msg,
+                                  mode=mode, stage=stage)
 
         logger.warning("%s推理失败: taskId=%s, userId=%s, stage=%s, error=%s",
                         "商品驱动" if mode == "product" else "风格驱动",
@@ -2943,6 +2977,17 @@ class AgentService:
                     logger.error("写 Redis 告警标记也失败: taskId=%s, error=%s", task_id, alert_e)
 
     async def get_task_result(self, task_id: str, expected_user_id: int | None = None) -> dict | None:
+        receipt = await self.acceptance_outbox.receipt(expected_user_id, task_id) if expected_user_id is not None else None
+        if receipt:
+            # A receipt survives checkpoint/result expiry. Bypass stale PROCESSING recovery.
+            raw = await self.redis.get(TASK_STATUS_PREFIX + task_id)
+            result = json.loads(raw) if raw else await self._get_result_from_db(task_id, expected_user_id)
+            if result and result.get("userId") == expected_user_id:
+                return {**result, **receipt}
+            return receipt
+        return await self._read_task_result(task_id, expected_user_id)
+
+    async def _read_task_result(self, task_id, expected_user_id):
         """查询任务状态（兜底轮询用）
 
         Args:
@@ -2992,7 +3037,7 @@ class AgentService:
         # 僵尸任务检测：PROCESSING 状态超时自动标记为 FAILED
         # 场景：服务重启/进程崩溃导致异步任务中断，Redis 中 PROCESSING 状态残留（TTL=1h）
         # 前端轮询会一直看到 PROCESSING，无法显示结果
-        if task_result.status == "PROCESSING":
+        if task_result.status == "PROCESSING" and not (task_result.model_extra or {}).get("generationManaged"):
             created_at = task_result.model_extra.get("createdAt") if task_result.model_extra else None
             if not created_at:
                 # 无 createdAt 字段（极老数据），用 Redis TTL 兜底判断
@@ -3314,7 +3359,6 @@ class AgentService:
                 "shop_ids": None,
                 "categories": None,
                 "category_constraints": ["上衣", "下装", "鞋"],
-                "budget_max": None,
                 "season": None,
                 # 节点1 输出：丢失，节点1 会重新计算
                 "query_vector": None,
@@ -3345,6 +3389,14 @@ class AgentService:
                 "user_profile": {},
                 "error": None,
             }
+
+            # 任务快照已过期时，重新读取仍然有效的长期预算。
+            try:
+                reader = await get_user_preference_reader()
+                preference = await asyncio.to_thread(reader.get_preference, user_id)
+                fallback_state.update(PurchaseBudget.from_preference(preference or {}).state_fields())
+            except Exception as e:
+                logger.warning("[DB 兜底] 无法恢复长期预算: taskId=%s, error=%s", task_id, e)
 
             # 商品驱动模式专用字段
             if mode == "product":
@@ -3469,7 +3521,7 @@ class AgentService:
         user_id: int,
         dislike_colors: list[str] | None = None,
         like_styles: list[str] | None = None,
-        preferred_price_range: list | None = None,
+        preferred_price_range: list | dict | None = None,
         dislike_styles: list[str] | None = None,
     ) -> None:
         """异步持久化用户偏好到 Qdrant（跨会话累积）
@@ -3492,6 +3544,87 @@ class AgentService:
         except Exception as e:
             logger.warning("持久化用户偏好失败（不影响主流程）: userId=%s, error=%s", user_id, e)
 
+    async def _accept_feedback(self, task_id, user_id, state, parsed, new_round, task_type, feedback, note):
+        outfits = state.get("final_outfits") or state.get("outfit_candidates") or []
+        index = parsed.get("outfit_index")
+        if index is None:
+            index = 0
+        if not isinstance(index, int) or not 0 <= index < len(outfits):
+            raise ValueError("未找到选定的搭配，请刷新结果后重试")
+        now = datetime.now().isoformat()
+        receipt = dict(status="SUCCESS", taskId=task_id, userId=user_id, taskType=task_type,
+                       round=new_round, accepted=True, finished=True, outfitIndex=index, finishedAt=now)
+        display = {"outfits": state.get("final_outfits") or []}
+        payload = self._accepted_memory_payload(outfits[index], state, now, feedback, note)
+        saved = await self.acceptance_outbox.enqueue(
+            user_id, task_id, payload, receipt, TASK_STATUS_PREFIX + task_id,
+            json.dumps({**receipt, **display}, ensure_ascii=False), TASK_STATUS_TTL,
+        )
+        if not saved:
+            return
+        state.update(finished=True, round=new_round, accepted_outfit_index=saved["outfitIndex"])
+        await self._save_state(task_id, state)
+        await self._ws_push(user_id, {
+            **saved, **display, "type": "OUTFIT_AGENT_FEEDBACK" if task_type == "OUTFIT_AGENT" else task_type,
+            "status": "ACCEPTED", "msg": "已采纳当前搭配",
+        })
+
+    @staticmethod
+    def _accepted_memory_payload(outfit, state, accepted_at, *feedback):
+        items = outfit.get("items") or []
+        styles = []
+        for item in items:
+            tags = item.get("styleTags") or []
+            if isinstance(tags, str):
+                try:
+                    tags = json.loads(tags)
+                except ValueError:
+                    tags = [tags]
+            if isinstance(tags, list):
+                styles.extend(tag for tag in tags if isinstance(tag, str))
+        styles = list(dict.fromkeys(styles))
+        from shared.memory_policy import durable_style_changes
+
+        liked, disliked = durable_style_changes({"want_style_tags": styles}, *feedback)
+        remember_outfit = durable_field(("记住这种风格", "记住这个风格", "记住这套风格"), *feedback)
+        remembered = [tag for tag in styles if (remember_outfit or tag in liked)
+                      and not excludes_style([tag], disliked)]
+        return dict(items=[{k: item[k] for k in ("itemId", "item_id", "name", "category", "color", "price")
+                            if k in item} for item in items],
+                    styles=styles, remembered=remembered, disliked=disliked, scene=state.get("scene_desc"),
+                    season=state.get("season"), acceptedAt=accepted_at)
+
+    async def _write_accepted_memory(self, user_id, task_id, payload):
+        if not await self._record_episode(user_id, task_id, payload["items"], payload["styles"],
+                                          payload["scene"], payload["season"], payload["acceptedAt"]):
+            return False
+        if payload["remembered"] or payload.get("disliked"):
+            updater = await get_user_preference_updater()
+            return await updater.remember_accepted_styles(
+                user_id, payload["remembered"], payload["acceptedAt"], payload.get("disliked") or (),
+            )
+        return True
+
+    async def _apply_feedback_preferences(self, user_id, parsed, feedback, note):
+        texts = (feedback, note)
+        colors = [v for v in parsed.get("dislike_colors") or [] if durable_field((v, *normalize_color_values(v)), *texts)]
+        liked, disliked = durable_style_changes(parsed, *texts)
+        task_likes, task_dislikes = feedback_style_changes(parsed, *texts)
+        # Use explicit words to correct the model's direction before this round is built.
+        if task_likes or task_dislikes:
+            requested = [v for v in parsed.get("want_style_tags") or [] if not excludes_style([v], task_dislikes)]
+            excluded = [v for v in parsed.get("dislike_styles") or [] if not excludes_style([v], task_likes)]
+            parsed["want_style_tags"] = list(dict.fromkeys(requested + task_likes))
+            parsed["dislike_styles"] = list(dict.fromkeys(excluded + task_dislikes))
+            if parsed.get("new_style_tags"):
+                parsed["new_style_tags"] = [v for v in parsed["new_style_tags"] if not excludes_style([v], task_dislikes)]
+        budget, durable = feedback_budget(*texts)
+        if colors or liked or disliked or durable is not None:
+            await self._persist_user_preference(user_id=user_id, dislike_colors=colors or None,
+                                                like_styles=liked or None, dislike_styles=disliked or None,
+                                                preferred_price_range=durable.memory_value() if durable is not None else None)
+        return budget
+
     async def _record_episode(
         self,
         user_id: int,
@@ -3500,7 +3633,8 @@ class AgentService:
         style_tags: list[str],
         scene_desc: str | None,
         season: str | None,
-    ) -> None:
+        accepted_at: str | None = None,
+    ) -> bool:
         """O3 优化：异步记录用户搭配事件到 Qdrant（EpisodicMemory）
 
         - accept 时调用：记录用户采纳的搭配详情
@@ -3508,18 +3642,38 @@ class AgentService:
         - fire-and-forget：失败不阻塞主流程
         """
         try:
-            episode_store = await get_user_episode_store()
-            await asyncio.to_thread(
-                episode_store.add_episode,
-                user_id,
-                task_id,
-                accepted_items,
-                style_tags,
-                scene_desc,
-                season,
-            )
+            from app.api.deps import get_qdrant_searcher, get_redis
+            from shared.distributed_lock import DistributedLock
+            from shared.qdrant_client.user_memory import ERASED_USER_KEY_PREFIX, delete_user_memories
+
+            redis = await get_redis()
+            if await redis.exists(f"{ERASED_USER_KEY_PREFIX}{user_id}"):
+                return False
+            async with DistributedLock(
+                redis, f"lock:user_preference:{user_id}", wait_timeout=10, lease_timeout=30,
+            ) as acquired:
+                if not acquired or await redis.exists(f"{ERASED_USER_KEY_PREFIX}{user_id}"):
+                    return False
+                episode_store = await get_user_episode_store()
+                success = await asyncio.to_thread(
+                    episode_store.add_episode,
+                    user_id,
+                    task_id,
+                    accepted_items,
+                    style_tags,
+                    scene_desc,
+                    season,
+                    accepted_at,
+                )
+                # A background task can overlap the account-erasure request.
+                if await redis.exists(f"{ERASED_USER_KEY_PREFIX}{user_id}"):
+                    searcher = await get_qdrant_searcher()
+                    await asyncio.to_thread(delete_user_memories, searcher.client, user_id)
+                    return False
+                return success
         except Exception as e:
             logger.warning("[EpisodicMemory] 记录搭配事件失败（不影响主流程）: %s", e)
+            return False
 
     async def _load_recent_episodes(
         self,
@@ -3529,14 +3683,12 @@ class AgentService:
         season: str | None = None,
         categories: list[str] | None = None,
     ) -> list[dict]:
-        """O3 优化：读取用户最近的搭配事件（首轮推荐时调用）
-
-        Returns:
-            最近 5 条搭配事件（按时间降序），失败返回空列表
-        """
+        """从有效采纳历史中选出与当前请求相关的最多五套搭配。"""
+        if not any((style_tags, scene_desc, categories)):
+            return []
         try:
             episode_store = await get_user_episode_store()
-            episodes = await asyncio.to_thread(episode_store.get_recent_episodes, user_id)
+            episodes = await asyncio.to_thread(episode_store.get_recent_episodes, user_id, limit=None)
             episodes = self._filter_relevant_episodes(
                 episodes,
                 style_tags=style_tags,
@@ -3560,12 +3712,7 @@ class AgentService:
         season: str | None = None,
         categories: list[str] | None = None,
     ) -> list[dict]:
-        """过滤明显不相关的历史事件，避免把旧场景直接灌给 LLM。
-
-        事件记忆仍按最近时间读取，但当前季节冲突且风格、场景、品类都没有
-        重合时不召回；其余事件按相关性排序后最多保留 5 条。历史数据缺少
-        新字段时兼容为普通最近事件。
-        """
+        """按场景、风格和品类召回；同分保留传入的时间倒序。"""
         if not episodes:
             return []
 
@@ -3577,15 +3724,30 @@ class AgentService:
                 return {str(part).strip().casefold() for part in value if str(part).strip()}
             return set()
 
+        def scene_terms(value):
+            text = (value or "").strip().casefold()
+            tokens = set(re.findall(r"[a-z0-9]+|[\u4e00-\u9fff]+", text))
+            for occasion, words in (
+                ("面试", ("面试", "interview")), ("通勤", ("通勤", "上班")),
+                ("约会", ("约会",)), ("婚礼", ("婚礼", "婚宴", "wedding")),
+                ("旅行", ("旅行", "旅游", "度假")), ("海边", ("海边", "沙滩")),
+                ("聚会", ("聚会", "聚餐")), ("上课", ("上课",)),
+                ("运动", ("健身", "运动")), ("露营", ("露营",)), ("登山", ("登山", "爬山")),
+            ):
+                if any(word in text for word in words):
+                    tokens.add(occasion)
+            return tokens.difference(("the", "a", "an", "for", "to", "at", "on", "my", "with",
+                                      "今天", "明天", "想穿", "下周"))
+
         current_styles = terms(style_tags)
-        current_scene = terms(scene_desc)
+        current_scene = scene_terms(scene_desc)
         current_categories = terms(categories)
         ranked: list[tuple[int, int, dict]] = []
         for position, episode in enumerate(episodes):
             if not isinstance(episode, dict):
                 continue
             episode_styles = terms(episode.get("style_tags"))
-            episode_scene = terms(episode.get("scene_desc"))
+            episode_scene = scene_terms(episode.get("scene_desc"))
             episode_categories = terms([
                 item.get("category") for item in episode.get("accepted_items", [])
                 if isinstance(item, dict)
@@ -3593,13 +3755,14 @@ class AgentService:
             score = 0
             score += 3 * len(current_styles & episode_styles)
             score += 2 * len(current_categories & episode_categories)
-            score += len(current_scene & episode_scene)
+            scene_match = bool(current_scene & episode_scene)
+            if current_scene and not scene_match:
+                continue
             episode_season = episode.get("season")
-            season_conflict = bool(season and episode_season and season != episode_season)
-            if season_conflict and score == 0:
+            if not scene_match and score == 0:
                 continue
             if season and episode_season == season:
-                score += 2
+                score += 1
             ranked.append((score, -position, episode))
 
         ranked.sort(key=lambda item: (item[0], item[1]), reverse=True)
@@ -3726,6 +3889,8 @@ class AgentService:
               - 已采纳终态：(taskId, "当前搭配已采纳", "FINISHED")
               - 并发限流：(taskId, "正在处理上一条反馈", "CONCURRENT")
               - 轮次超限：(taskId, "已达到最大反馈轮次", "ROUND_LIMIT")
+              - credits 不足：(taskId, "AI credits 余额不足", "INSUFFICIENT_CREDITS")
+              - 配额服务不可用：(taskId, "配额服务不可用", "QUOTA_UNAVAILABLE")
               - 其他错误：(taskId, "具体错误信息", None)
             errorCode 供 API 层映射不同 HTTP 状态码（见 outfit_agent.py）
 
@@ -3779,7 +3944,7 @@ class AgentService:
             logger.info("[DB 兜底] Redis state 过期，从 DB 构造降级 state: taskId=%s", task_id)
 
         # 检查 finished 标记，accept 后不允许再次反馈
-        if prev_state.get("finished"):
+        if prev_state.get("finished") or await self.acceptance_outbox.receipt(user_id, task_id):
             logger.info("任务已采纳完结，拒绝再次反馈: taskId=%s", task_id)
             return task_id, "当前搭配已采纳，无法继续反馈", "FINISHED"
 
@@ -3811,7 +3976,7 @@ class AgentService:
                 prev_state = await self._build_fallback_state_from_db(task_id, user_id)
                 if prev_state is None:
                     return task_id, "原任务不存在或已过期，无法继续反馈", "NOT_FOUND"
-            if prev_state.get("finished"):
+            if prev_state.get("finished") or await self.acceptance_outbox.receipt(user_id, task_id):
                 return task_id, "当前搭配已采纳，无法继续反馈", "FINISHED"
             prev_round = prev_state.get("round", 1)
             if prev_round >= max_rounds:
@@ -3823,7 +3988,8 @@ class AgentService:
             # 复用 QUOTA_TYPE_VTON + CREDITS_VTON_PER_OUTFIT（5 credits/轮），
             # Java 侧 CreditsService 按 OUTFIT_VTON 类型处理扣费/回滚
             java_client = await get_java_client()
-            credits_result = await java_client.credits_deduct(
+            credits_result = await self.recovery.deduct(
+                java_client, task_type="OUTFIT_AGENT",
                 user_id=user_id,
                 quota_type=QUOTA_TYPE_VTON,
                 task_id=task_id,
@@ -3832,12 +3998,12 @@ class AgentService:
             if credits_result is None:
                 logger.warning("反馈轮 credits 预扣失败（服务不可用）: taskId=%s, userId=%s",
                                task_id, user_id)
-                return task_id, "配额服务不可用，请稍后重试", None
+                return task_id, "配额服务不可用，请稍后重试", "QUOTA_UNAVAILABLE"
             if not credits_result.get("success"):
                 msg = credits_result.get("msg", "AI 生成次数或余额不足")
                 logger.warning("反馈轮 credits 预扣被拒绝: taskId=%s, userId=%s, msg=%s",
                                task_id, user_id, msg)
-                return task_id, msg, None
+                return task_id, msg, credits_result.get("code") or "INSUFFICIENT_CREDITS"
 
             record_quota_check(quota_type=QUOTA_TYPE_VTON, result="ok")
             logger.info("反馈轮 credits 预扣成功: taskId=%s, userId=%s, round=%d, credits=%d, balance=%s",
@@ -3853,13 +4019,14 @@ class AgentService:
             # 4. 写入 Redis 任务状态为 PROCESSING（立即返回 task_id，前端可轮询）
             status = json.dumps({
                 "status": "PROCESSING",
+                "generationManaged": True,
                 "taskId": task_id,
                 "userId": user_id,
                 "taskType": "OUTFIT_AGENT",
                 "round": new_round,
                 "createdAt": datetime.now().isoformat(),
             }, ensure_ascii=False)
-            await self.redis.set(f"{TASK_STATUS_PREFIX}{task_id}", status, ex=TASK_STATUS_TTL)
+            await self.recovery.processing(task_id, status)
 
         # 用户画像不写入任务快照，启动反馈工作流前从长期画像重新加载
         prev_state = await self._restore_feedback_runtime(prev_state, user_id)
@@ -3879,6 +4046,7 @@ class AgentService:
             note=note,
             new_round=new_round,
         ))
+        self.recovery.track(task_id, task)
         self._pending_tasks.add(task)
         task.add_done_callback(self._pending_tasks.discard)
 
@@ -3955,6 +4123,8 @@ class AgentService:
         prev_round = new_round - 1
 
         try:
+            if await self.acceptance_outbox.receipt(user_id, task_id):
+                return
             # ----- 1. 反馈解析：note 非空走 ReAct（P2），否则走 parse_feedback -----
             try:
                 llm_client = await get_llm_client()
@@ -3969,10 +4139,9 @@ class AgentService:
                         "prev_outfits": prev_state.get("outfit_candidates", []),
                         "recent_episodes": prev_state.get("recent_episodes", []),
                     }
-                    allow_long_term_memory = should_persist_preference(note)
                     tool_executor = ToolExecutor(
                         user_id=user_id,
-                        allow_persistent_memory=allow_long_term_memory,
+                        correction_text=note,
                     )
                     parsed = await llm_client.react_feedback(
                         note=note.strip(),
@@ -4012,7 +4181,7 @@ class AgentService:
             # 明确不喜欢某件商品时，同时弃用该商品对应的历史行为信号。
             # 当前任务仍由 dislike_item_ids 过滤，长期画像则异步纠正，失败不阻塞换装流程。
             disliked_item_ids = parsed.get("dislike_item_ids") or []
-            if disliked_item_ids:
+            if disliked_item_ids and durable_field(("单品", "商品", "这件", "这双"), feedback, note):
                 correction_task = asyncio.create_task(
                     self._supersede_disliked_item_behaviors(
                         user_id=user_id,
@@ -4033,56 +4202,12 @@ class AgentService:
                          feedback[:50])
 
             # ----- 3. action=accept：用户满意，不重新生成 -----
+            current_budget = await self._apply_feedback_preferences(user_id, parsed, feedback, note)
+            if current_budget is not None:
+                prev_state.update(current_budget.state_fields())
             if action == "accept":
-                await self._ws_push(user_id, {
-                    "taskId": task_id,
-                    "type": "OUTFIT_AGENT_FEEDBACK",
-                    "status": "ACCEPTED",
-                    "msg": "已采纳当前搭配",
-                })
-                # accept 时更新 task status 为 SUCCESS（无 outfits 字段）
-                accept_status = json.dumps({
-                    "status": "SUCCESS",
-                    "userId": user_id,
-                    "taskType": "OUTFIT_AGENT",
-                    "round": new_round,
-                    "accepted": True,
-                    "finished": True,  # 标记已完结，阻止再次反馈
-                    "finishedAt": datetime.now().isoformat(),
-                }, ensure_ascii=False)
-                await self.redis.set(f"{TASK_STATUS_PREFIX}{task_id}", accept_status, ex=TASK_STATUS_TTL)
-                # 同步更新 state 快照中的 finished 标记
-                # 否则 feedback() 入口读 prev_state 时 finished 字段缺失，可再次触发反馈
-                prev_state["finished"] = True
-                prev_state["round"] = new_round
-                await self._save_state(task_id, prev_state)
-
-                # O3 优化：EpisodicMemory - accept 时记录搭配事件到 Qdrant
-                # 下次进入随心搭时读取作为"上次推荐回顾"，提升复购率
-                # fire-and-forget，失败不阻塞主流程
-                try:
-                    prev_outfits = prev_state.get("outfit_candidates", [])
-                    if prev_outfits:
-                        # 用户采纳的是 outfit_index 指定的搭配，默认第 0 套
-                        # 边界保护：LLM 可能返回 null/负数/越界值，统一回退到第 0 套
-                        outfit_idx = parsed.get("outfit_index", 0)
-                        if not isinstance(outfit_idx, int) or outfit_idx < 0 or outfit_idx >= len(prev_outfits):
-                            outfit_idx = 0
-                        accepted_outfit = prev_outfits[outfit_idx]
-                        accepted_items = accepted_outfit.get("items", [])
-                        episode_task = asyncio.create_task(self._record_episode(
-                            user_id=user_id,
-                            task_id=task_id,
-                            accepted_items=accepted_items,
-                            style_tags=prev_state.get("style_tags", []),
-                            scene_desc=prev_state.get("scene_desc"),
-                            season=prev_state.get("season"),
-                        ))
-                        self._pending_tasks.add(episode_task)
-                        episode_task.add_done_callback(self._pending_tasks.discard)
-                except Exception as e:
-                    logger.warning("[EpisodicMemory] 记录搭配事件失败（不影响主流程）: %s", e)
-
+                await self._accept_feedback(task_id, user_id, prev_state, parsed, new_round,
+                                            "OUTFIT_AGENT", feedback, note)
                 self._record_workflow_metrics(start_time, "SUCCESS")
                 return
 
@@ -4107,44 +4232,6 @@ class AgentService:
             if merged_dislike_colors != prev_dislike_colors:
                 logger.info("[用户偏好] taskId=%s, user_dislike_colors 累积: %s → %s",
                              task_id, prev_dislike_colors, merged_dislike_colors)
-
-            # ----- 5. 异步 upsert 用户偏好到 Qdrant-----
-            # - dislike_colors/dislike_styles/preferred_price_range 在 ReAct 路径下由 Tool 已写过，跳过避免双写
-            # - like_styles（accept 时）无论是否 ReAct 路径都持久化（避免 ReAct 路径下
-            #   LLM 未调 update_user_preference Tool 导致 like_styles 丢失）
-            # 补齐 dislike_styles 和 preferred_price_range 持久化
-            new_dislike_styles: list[str] = list(parsed.get("dislike_styles") or [])
-            new_price_range = parsed.get("preferred_price_range") or None
-            is_react_path = bool(note and note.strip())
-            allow_long_term_memory = should_persist_preference(
-                feedback,
-                note,
-                explicit_user_field=dislike_colors is not None,
-            )
-            should_persist_dislike = (
-                not is_react_path and allow_long_term_memory and bool(new_dislike_colors)
-            )
-            should_persist_dislike_styles = (
-                not is_react_path and allow_long_term_memory and bool(new_dislike_styles)
-            )
-            should_persist_price = (
-                not is_react_path and allow_long_term_memory and bool(new_price_range)
-            )
-            # 单次 accept 属于强行为信号，不直接把整套风格写成长期显式偏好；
-            # 用户明确说“以后喜欢/记住这个风格”时才持久化。
-            should_persist_like = action == "accept" and allow_long_term_memory
-            if should_persist_dislike or should_persist_like or should_persist_dislike_styles or should_persist_price:
-                # 保存 Task 引用防止被 GC 回收（对齐 _async_recommend 模式）
-                pref_task = asyncio.create_task(self._persist_user_preference(
-                    user_id=user_id,
-                    dislike_colors=new_dislike_colors if should_persist_dislike else None,
-                    like_styles=(list(prev_state.get("style_tags", []))
-                                  if should_persist_like else None),
-                    dislike_styles=new_dislike_styles if should_persist_dislike_styles else None,
-                    preferred_price_range=new_price_range if should_persist_price else None,
-                ))
-                self._pending_tasks.add(pref_task)
-                pref_task.add_done_callback(self._pending_tasks.discard)
 
             # ----- 6. 构造新一轮 initial_state -----
             target_category = parsed.get("target_category")
@@ -4194,7 +4281,7 @@ class AgentService:
                     "season": prev_state.get("season"),
                     "categories": prev_state.get("categories", []),
                     "category_constraints": categories,
-                    "budget_max": prev_state.get("budget_max"),
+                    **PurchaseBudget.from_state(prev_state).state_fields(),
                     "round": new_round,
                     "feedback": feedback,
                     "feedback_parsed": parsed,
@@ -4220,6 +4307,16 @@ class AgentService:
                     "error": None,
                 }
 
+            initial_state["scene_desc"] = prev_state.get("scene_desc")
+            for key in ("color_is_explicit", "wardrobe_item_sources", "user_profile"):
+                if key in prev_state:
+                    initial_state[key] = prev_state[key]
+            initial_state.update(PurchaseBudget.from_state(prev_state).state_fields())
+            requested = (parsed.get("want_style_tags") or []) + (parsed.get("new_style_tags") or [])
+            initial_state["user_dislike_styles"] = list(dict.fromkeys(
+                tag for tag in (prev_state.get("user_dislike_styles") or []) + (parsed.get("dislike_styles") or [])
+                if not excludes_style([tag], requested)
+            ))
             # 反馈任务使用锁内推进后的 checkpoint 版本，避免异步结果覆盖后续反馈。
             initial_state["checkpoint_version"] = prev_state.get("checkpoint_version", 0)
 
@@ -4352,7 +4449,7 @@ class AgentService:
             "season": prev_state.get("season"),
             "categories": prev_state.get("categories", []),
             "category_constraints": categories,
-            "budget_max": prev_state.get("budget_max"),
+            **PurchaseBudget.from_state(prev_state).state_fields(),
             "round": new_round,
             "feedback": feedback,
             "feedback_parsed": parsed,

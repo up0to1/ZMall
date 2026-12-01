@@ -17,7 +17,7 @@ import logging
 import threading
 from typing import Any
 
-from shared.mq_client.consumer import MqConsumer
+from shared.mq_client.consumer import MqConsumer, connect_while_running
 from shared.qdrant_client.indexer import QdrantIndexer
 from shared.qdrant_client.client import QdrantClientWrapper
 from shared.qdrant_client.category_mapping import CN_TO_EN, to_en
@@ -116,7 +116,8 @@ class ItemSyncDlqConsumer:
                 password=settings.rabbitmq_password,
                 virtual_host=settings.rabbitmq_vhost,
             )
-            self._consumer.connect()
+            if not connect_while_running(self._consumer, lambda: self._running):
+                return
 
             # 声明 DLQ（与主消费者一致，确保队列存在）
             # 注意：DLQ 本身不需要 x-dead-letter-exchange（避免死循环）

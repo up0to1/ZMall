@@ -93,26 +93,27 @@ Vue.component('recharge-dialog', {
         </div>
         <div style="margin: 16px 0 8px; font-weight: bold; color: #333;">选择充值套餐：</div>
         <div class="recharge-packages">
-          <div v-for="pkg in packages" :key="pkg.id"
+          <button type="button" v-for="pkg in packages" :key="pkg.id"
                class="recharge-package"
                :class="{ selected: selectedPkg === pkg.id }"
+               :aria-pressed="selectedPkg === pkg.id ? 'true' : 'false'"
                @click="selectPkg(pkg.id)">
             <span v-if="pkg.recommended" class="pkg-badge">⭐ 推荐</span>
-            <div class="pkg-credits">{{ pkg.credits }} credits</div>
-            <div class="pkg-price">￥{{ pkg.priceYuan }}</div>
-            <div class="pkg-desc">{{ pkg.desc }}</div>
-          </div>
+            <span class="pkg-credits">{{ pkg.credits }} credits</span>
+            <span class="pkg-price">￥{{ pkg.priceYuan }}</span>
+            <span class="pkg-desc">{{ pkg.desc }}</span>
+          </button>
         </div>
-        <div style="background: #fff8e1; padding: 10px; border-radius: 4px; font-size: 13px; color: #666;">
+        <div style="background: #FAFAFA; padding: 10px; border-radius: 4px; font-size: 13px; color: #666;">
           首充赠送 50 credits{{ firstGiftTip }}
         </div>
         <div style="margin-top: 16px; padding-top: 12px; border-top: 1px solid #eee;">
           <p style="margin: 4px 0; font-size: 14px; color: #555;">
             <strong>应付：</strong>￥{{ selectedPackage.priceYuan }}
           </p>
-          <p style="margin: 4px 0; font-size: 13px; color: #999;">
+          <p style="margin: 4px 0; font-size: 13px; color:#666666;">
             支付方式：钱包余额（￥{{ walletYuan }}）
-            <span v-if="walletBalance < selectedPackage.priceFen" style="color: #e54346;">余额不足，请先充值钱包</span>
+            <span v-if="walletBalance < selectedPackage.priceFen" style="color: #171717;">余额不足，请先充值钱包</span>
           </p>
         </div>
         <div class="modal-actions">

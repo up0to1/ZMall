@@ -9,9 +9,12 @@ import com.hmall.api.dto.AiTaskDTO;
 import com.hmall.api.dto.AiTaskTrendDTO;
 import com.hmall.api.dto.ItemDTO;
 import com.hmall.api.dto.OrderDetailDTO;
+import com.hmall.api.dto.InventoryCommandDTO;
+import com.hmall.api.dto.InventoryCommandResultDTO;
 import com.hmall.common.domain.PageDTO;
 import com.hmall.common.domain.PageQuery;
 import com.hmall.common.exception.BizIllegalException;
+import com.hmall.common.exception.CommonException;
 import com.hmall.common.utils.CollUtils;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.cloud.openfeign.FallbackFactory;
@@ -25,6 +28,10 @@ public class ItemClientFallbackFactory implements FallbackFactory<ItemClient> {
     @Override
     public ItemClient create(Throwable cause) {
         return new ItemClient() {
+            @Override
+            public InventoryCommandResultDTO executeInventory(InventoryCommandDTO command) {
+                throw new BizIllegalException("库存服务不可用，操作结果待核验", cause);
+            }
             // ========== 前台接口 ==========
 
             @Override
@@ -161,20 +168,17 @@ public class ItemClientFallbackFactory implements FallbackFactory<ItemClient> {
 
             @Override
             public AiModelStatsDTO getAiModelStatsOverview() {
-                log.error("远程调用ItemClient#getAiModelStatsOverview方法出现异常", cause);
-                return new AiModelStatsDTO();
+                throw new CommonException("商品服务不可用，无法读取 AI 概览", cause, 503);
             }
 
             @Override
             public List<AiTaskTrendDTO> getAiStatsTrend(int days) {
-                log.error("远程调用ItemClient#getAiStatsTrend方法出现异常，参数：days={}", days, cause);
-                return CollUtils.emptyList();
+                throw new CommonException("商品服务不可用，无法读取 AI 趋势", cause, 503);
             }
 
             @Override
             public List<AiRatingDistDTO> getAiRatingDist() {
-                log.error("远程调用ItemClient#getAiRatingDist方法出现异常", cause);
-                return CollUtils.emptyList();
+                throw new CommonException("商品服务不可用，无法读取 AI 评分分布", cause, 503);
             }
 
             // ========== AI 随心搭订单联动接口（服务间调用） ==========
@@ -188,6 +192,12 @@ public class ItemClientFallbackFactory implements FallbackFactory<ItemClient> {
             @Override
             public void revertOutfitOrder(Long orderId, Long userId) {
                 log.error("远程调用ItemClient#revertOutfitOrder方法出现异常（仅告警，不影响取消），参数：orderId={}", orderId, cause);
+            }
+
+            @Override
+            public void eraseUserAiData(Long userId) {
+                log.error("远程调用ItemClient#eraseUserAiData方法出现异常，参数：{}", userId, cause);
+                throw new BizIllegalException("商品服务不可用，无法完成 AI 用户数据删除", cause);
             }
         };
     }

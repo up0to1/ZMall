@@ -39,7 +39,8 @@ public class SeckillOrderListener {
     private final IOrderService orderService;
     private final ItemClient itemClient;
 
-    @RabbitListener(queues = MqConstants.SECKILL_ORDER_QUEUE_NAME)
+    @RabbitListener(queues = MqConstants.SECKILL_ORDER_QUEUE_NAME,
+            autoStartup = "${zmall.seckill-order-events.enabled:${spring.rabbitmq.listener.simple.auto-startup:true}}")
     public void listenSeckillOrder(SeckillOrderMessage message) {
         log.debug("收到秒杀订单消息: orderId={}, userId={}, itemId={}",
                 message.getOrderId(), message.getUserId(), message.getItemId());

@@ -1,0 +1,31 @@
+server:
+  port: 8083
+hm:
+  db:
+    database: hm-user
+  swagger:
+    title: ZMall用户服务接口文档
+    package: com.hmall.user.controller
+  jwt:
+    location: classpath:hmall.jks
+    alias: hmall
+    password: ''
+    tokenTTL: 30m
+spring:
+  mvc:
+    pathmatch:
+      matching-strategy: ant_path_matcher
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,prometheus
+  endpoint:
+    health:
+      show-details: always
+  metrics:
+    tags:
+      application: user-service
+    export:
+      prometheus:
+        enabled: true

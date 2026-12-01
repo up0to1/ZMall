@@ -21,12 +21,17 @@ const ZM = {
     },
     // 保存登录信息（同时存localStorage和cookie）
     saveLogin(token, user) {
+        this.clearLogin();
         localStorage.setItem('zm-admin-token', token);
         localStorage.setItem('zm-admin-user', JSON.stringify(user));
         this.setCookie('zm_admin_token', token, 24);
     },
     // 清除登录信息
     clearLogin() {
+        if (typeof sessionStorage !== 'undefined') {
+            sessionStorage.removeItem('zm-admin-token');
+            sessionStorage.removeItem('zm-admin-user');
+        }
         localStorage.removeItem('zm-admin-token');
         localStorage.removeItem('zm-admin-user');
         this.deleteCookie('zm_admin_token');
@@ -38,7 +43,7 @@ const ZM = {
             timeout: 15000
         });
         instance.interceptors.request.use(config => {
-            const token = localStorage.getItem('zm-admin-token');
+            const token = (typeof sessionStorage !== 'undefined' && sessionStorage.getItem('zm-admin-token') || localStorage.getItem('zm-admin-token'));
             if (token) {
                 config.headers['authorization'] = 'Bearer ' + token;
             }
@@ -51,7 +56,7 @@ const ZM = {
                     // 401：token 无效/过期，清除登录信息并跳转
                     ZM.clearLogin();
                     alert('登录已过期，请重新登录');
-                    window.location.href = '/login.html';
+                    window.location.href = './login.html';
                     // M10 修复：返回 reject 而非 pending Promise，避免 Promise 链挂起
                     return Promise.reject(new Error('UNAUTHORIZED'));
                 }
@@ -63,11 +68,11 @@ const ZM = {
     },
     // 检查登录（Nginx层检查cookie + JS层检查localStorage + Gateway层校验API请求）
     checkAuth() {
-        const token = localStorage.getItem('zm-admin-token');
+        const token = (typeof sessionStorage !== 'undefined' && sessionStorage.getItem('zm-admin-token') || localStorage.getItem('zm-admin-token'));
         const user = this.getUser();
         if (!token || !user.userId || user.role !== 2) {
             this.clearLogin();
-            window.location.href = '/login.html';
+            window.location.href = './login.html';
             return false;
         }
         return true;
@@ -75,7 +80,7 @@ const ZM = {
     // 获取用户信息
     getUser() {
         try {
-            return JSON.parse(localStorage.getItem('zm-admin-user') || '{}');
+            return JSON.parse((typeof sessionStorage !== 'undefined' && sessionStorage.getItem('zm-admin-user') || localStorage.getItem('zm-admin-user')) || '{}');
         } catch (e) {
             return {};
         }
@@ -83,7 +88,7 @@ const ZM = {
     // 退出登录
     logout() {
         this.clearLogin();
-        window.location.href = '/login.html';
+        window.location.href = './login.html';
     },
     // 格式化日期
     formatDate(dateStr) {

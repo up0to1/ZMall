@@ -10,4 +10,6 @@ import lombok.NoArgsConstructor;
 public class DeductMoneyDTO {
     private String pw;
     private Integer amount;
+    /** Stable business identity for the debit; retries must reuse the same payment order. */
+    private Long payOrderId;
 }

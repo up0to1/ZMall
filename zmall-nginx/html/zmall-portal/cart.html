@@ -1,129 +1,49 @@
 <!DOCTYPE html>
-<html>
+<html lang="zh-CN">
 
 <head>
   <meta charset="utf-8" />
-  <title>Michael杂货铺--购物车页面</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>ZMall--购物车页面</title>
 
   <link rel="stylesheet" type="text/css" href="css/webbase.css" />
   <link rel="stylesheet" type="text/css" href="css/pages-cart.css" />
+  <link rel="stylesheet" href="./css/tokens.css"/>
+  <link rel="stylesheet" href="./css/theme.css"/>
+  <link rel="stylesheet" href="./css/commerce.css"/>
+  <script src="./js/studio.js" defer></script>
 </head>
 
-<body>
+<body class="zm-portal zm-page-cart">
 
   <div id="cartApp">
     <!--head-->
     <top></top>
-    <div class="cart py-container">
-      <!--All goods-->
-      <div class="allgoods">
-        <div class="logoArea">
-          <a href="/">
-            <div class="logo">
-            </div>
-          </a>
-          <span>购物车商品 </span>
+    <main id="zm-main" tabindex="-1">
+        <nav class="commerce-steps" aria-label="购物步骤"><span aria-current="step">购物车</span><span>／</span><span>确认订单</span><span>／</span><span>支付</span><span>／</span><span>订单状态</span></nav>
+        <h1>购物车</h1>
+        <p class="zm-page-intro">核对商品与数量，选好后继续结算。</p>
+        <div v-if="loading" class="zm-state" role="status">正在加载购物车…</div>
+        <div v-else-if="loadError" class="zm-state zm-state-error" role="alert"><h2>购物车加载失败</h2><p>暂时无法连接服务，请稍后重试。</p><button class="zm-button" @click="loadCarts">重新加载</button></div>
+        <div v-else-if="carts.length===0" class="zm-state"><h2>购物车里还没有商品</h2><p>从喜欢的服装开始，找到下一件适合你的单品。</p><a href="/search.html" class="zm-button">去选购服装</a></div>
+        <p v-if="actionError" class="commerce-error" role="alert">{{actionError}}</p>
+        <div class="commerce-columns" v-if="!loading && !loadError && carts.length">
+          <section class="commerce-panel" aria-label="购物车商品" :aria-busy="actionPending ? 'true' : 'false'">
+            <div class="commerce-cart-tools"><label><input type="checkbox" v-model="selectAll" :disabled="actionPending || !enableCarts.length"/>全选可结算商品</label><button type="button" class="commerce-text-button" @click="batchDeleteSelected" :disabled="actionPending || !selectedCarts.length">删除选中</button><a href="/search.html">继续选购</a></div>
+            <article class="commerce-cart-item" v-for="(c,i) in carts" :key="c.id">
+              <label class="commerce-check" :aria-label="'选择 ' + c.name"><input type="checkbox" v-model="selectedCarts" :value="c" :disabled="actionPending || !isCartEligible(c)"/></label>
+              <a :href="'/item-detail.html?id=' + c.itemId"><img v-if="c.image" :src="c.image" :alt="c.name"/><span v-else class="commerce-note">暂无图片</span></a>
+              <div><a :href="'/item-detail.html?id=' + c.itemId">{{c.name}}</a><p v-if="c.skuInfoUnavailable" class="commerce-error">规格价格与库存暂无法确认，请重试<button type="button" class="commerce-text-button" :disabled="loading || actionPending" @click="handleLoginCarts">重新获取规格</button></p><template v-else><p>￥{{util.formatPrice(unitPrice(c))}}</p><p class="commerce-note">库存 {{c.stock == null ? '待确认' : c.stock}}</p><p v-if="c.skuPrice != null && c.price != null && c.skuPrice < c.price" class="commerce-note">比加入时便宜 ￥{{util.formatPrice(c.price - c.skuPrice)}}</p></template><p v-if="c.status !== 1" class="commerce-error">商品已下架</p><p v-else-if="!c.skuInfoUnavailable && c.skuId != null && c.skuStatus !== 1" class="commerce-error">该规格已下架</p><p v-else-if="c.stock != null && c.num > c.stock" class="commerce-error">数量超过库存，请调整</p></div>
+              <div class="commerce-quantity"><button type="button" :aria-label="'减少 ' + c.name + ' 数量'" :disabled="actionPending || c.num <= 1 || c.stock == null || !Number.isFinite(Number(c.stock))" @click="decrement(c)">−</button><input :aria-label="c.name + ' 数量'" autocomplete="off" type="number" min="1" step="1" :max="c.stock" :disabled="actionPending || c.status !== 1 || c.stock == null || !Number.isFinite(Number(c.stock)) || c.stock < 1" v-model="c.num" @blur="watchNum(c)" @keyup.enter="$event.target.blur()"/><button type="button" :aria-label="'增加 ' + c.name + ' 数量'" :disabled="actionPending || c.num >= c.stock || c.status !== 1 || c.stock == null || !Number.isFinite(Number(c.stock))" @click="increment(c)">＋</button></div>
+              <div class="commerce-line-total">{{lineSubtotalText(c)}}</div>
+              <button type="button" class="commerce-text-button" :disabled="actionPending" @click="deleteCart(i)">删除</button>
+            </article>
+          </section>
+          <aside class="commerce-summary" aria-label="结算摘要">
+            <h2>结算摘要</h2><div class="commerce-row"><span>已选择</span><span>{{selectedCarts.length}} 件商品</span></div><div class="commerce-row"><span>商品总额</span><span>￥{{util.formatPrice(totalPrice)}}</span></div><p class="commerce-note">优惠和最终应付金额在确认订单时核对。</p><p class="commerce-money">￥{{util.formatPrice(totalPrice)}}</p><button type="button" class="commerce-primary" :disabled="actionPending || !selectedCarts.length || selectedCarts.some(c => !isCartEligible(c))" @click="toOrderInfo">{{actionPending ? '正在更新…' : '继续结算'}}</button>
+          </aside>
         </div>
-        <div class="cart-main">
-          <div class="yui3-g cart-th">
-            <div class="yui3-u-1-4"><input type="checkbox" v-model="selectAll" /> 全部</div>
-            <div class="yui3-u-1-4">商品</div>
-            <div class="yui3-u-1-8">单价（元）</div>
-            <div class="yui3-u-1-8">&nbsp;&nbsp;数量</div>
-            <div class="yui3-u-1-8">小计（元）</div>
-            <div class="yui3-u-1-12">操作</div>
-          </div>
-          <div class="cart-item-list">
-
-            <div class="cart-body">
-              <div class="cart-list">
-                <ul class="goods-list yui3-g" v-for="(c,i) in carts" :key="c.id">
-                  <li class="yui3-u-1-24">
-                    <input type="checkbox" name="" v-model="selectedCarts" :value="c" :disabled="c.status!==1 || c.stock <= c.num" />
-                  </li>
-                  <li class="yui3-u-11-24">
-                    <div class="good-item">
-                      <div class="item-img"><a href="#" target="_blank">
-                          <img :src="c.image" width="80px" height="80px" /></a>
-                      </div>
-                      <div class="item-msg">
-                        <span>
-                          <p v-text="c.name" style="overflow: hidden"></p>
-                        </span>
-                      </div>
-                    </div>
-                  </li>
-
-                  <li class="yui3-u-1-8">
-                    <span style="line-height:70px " class="price"
-                      v-text="util.formatPrice(c.newPrice || c.price)"></span><br />
-                    <span v-if="c.newPrice && c.newPrice < c.price" style="color: #bf360c;"
-                      v-text="'比加入时便宜：￥' + util.formatPrice(c.price - c.newPrice)"></span>
-                  </li>
-                  <li class="yui3-u-1-8" style="padding-top: 20px">
-                    <a href="javascript:void(0)" class="increment mins" @click="decrement(c)">-</a>
-                    <input autocomplete="off" :disabled="c.num > c.stock" type="text" v-model="c.num"
-                      @blur="watchNum(c)" minnum="1" class="itxt" />
-                    <a href="javascript:void(0)" class="increment plus" @click="increment(c)">+</a>
-                  </li>
-                  <li class="yui3-u-1-8"><span style="line-height:70px " class="sum"
-                      v-text="util.formatPrice((c.newPrice || c.price) * c.num)"></span></li>
-                  <li class="yui3-u-1-12">
-                    <a href="#" @click.prevent="deleteCart(i)">删除</a><br />
-                    <a href="#none">移到我的关注</a><br />
-                    <span v-show="c.status !== 1" style="color: red;">商品已经下架</span>
-                    <span v-show="c.num > c.stock" style="color: red;">商品库存不足</span>
-                  </li>
-                </ul>
-              </div>
-            </div>
-          </div>
-
-        </div>
-        <div class="cart-tool">
-          <div class="select-all">
-            <input type="checkbox" v-model="selectAll" />
-            <span>全选</span>
-          </div>
-          <div class="option">
-                <a href="javascript:void(0)" @click="batchDeleteSelected">删除选中的商品</a>
-                <a href="#none">移到我的关注</a>
-                <a href="#none">清除下架商品</a>
-              </div>
-          <div class="toolbar">
-            <div class="chosed">已选择<span v-text="selectedCarts.length"></span>件商品</div>
-            <div class="sumprice">
-              <span><em>总价（不含运费） ：</em><i class="summoney" v-text="util.formatPrice(totalPrice)"></i></span>
-              <span><em>已节省：</em><i>-¥20.00</i></span>
-            </div>
-            <div class="sumbtn">
-              <a class="sum-btn" href="#" @click.prevent="toOrderInfo" target="_blank">结算</a>
-            </div>
-          </div>
-        </div>
-        <div class="clearfix"></div>
-        <div class="deled">
-          <span>已删除商品，您可以重新购买或加关注：</span>
-          <div class="cart-list del">
-            <ul class="goods-list yui3-g">
-              <li class="yui3-u-1-2">
-                <div class="good-item">
-                  <div class="item-msg">Apple Macbook Air 13.3英寸笔记本电脑 银色（Corei5）处理器/8GB内存</div>
-                </div>
-              </li>
-              <li class="yui3-u-1-6"><span class="price">8848.00</span></li>
-              <li class="yui3-u-1-6">
-                <span class="number">1</span>
-              </li>
-              <li class="yui3-u-1-8">
-                <a href="#none">重新购买</a>
-                <a href="#none">移到我的关注</a>
-              </li>
-            </ul>
-          </div>
-        </div>
-      </div>
-    </div>
+    </main>
 
   </div>
   <script src="./js/vue.js"></script>
@@ -136,6 +56,10 @@
       data: {
         util,
         carts: [],
+        loading: false,
+        loadError: false,
+        actionPending: false,
+        actionError: '',
         user: null,
         selectedCarts: [],
         enableCarts: [],
@@ -146,84 +70,141 @@
         this.user = util.store.get("user-info")
         if (!util.isLogin()) {
           // 未登录直接跳转到登录页面
-          location.href = "login.html"
+          location.href = "login.html";
+          return;
         }
         // 加载购物车
         this.loadCarts();
       },
       methods: {
+        unitPrice(c) { return c.skuInfoUnavailable ? null : c.skuPrice != null ? c.skuPrice : c.newPrice != null ? c.newPrice : c.price; },
+        lineSubtotalText(c) {
+          const price = this.unitPrice(c);
+          if (price == null || !Number.isFinite(Number(price))) return '小计待确认';
+          const quantity = Number.isInteger(Number(c.num)) && Number(c.num) > 0 ? Number(c.num) : 0;
+          return '小计 ￥' + this.util.formatPrice(Number(price) * quantity);
+        },
+        isCartEligible(c) { return !c.skuInfoUnavailable && c.status === 1 && (c.skuId == null || c.skuStatus === 1) && c.stock != null && Number.isFinite(Number(c.stock)) && Number.isInteger(Number(c.num)) && Number(c.num) > 0 && Number(c.num) <= Number(c.stock); },
         loadCarts() {
           // 查询购物车
           this.handleLoginCarts();
         },
         handleLoginCarts() {
+          this.loading = true; this.loadError = false;
           // 已登录
-          axios.get("/carts").then(resp => {
+          return axios.get("/carts").then(async resp => {
             if (!resp || resp.length <= 0) {
               this.carts = [];
-              // 提示
-              alert("你的购物车是空的，赶紧去买点东西吧！");
-              window.location.href = "/search.html";
+              this.selectedCarts = [];
+              this.enableCarts = [];
             } else {
-              this.carts = resp;
-              this.refreshSelectedCarts();
+              const selectedIds = this.selectedCarts.map(c => c.id);
+              this.carts = resp.map(c => Object.assign({}, c, {num: Number(c.num), _savedNum: Number(c.num)}));
+              await this.loadSkuQuotes(this.carts);
+              this.refreshSelectedCarts(selectedIds);
             }
           }).catch(e => {
             console.log(e);
-            // 提示
-            alert("查询购物车数据失败");
-          })
+            this.loadError = true;
+          }).finally(() => { this.loading = false; })
+        },
+        async loadSkuQuotes(carts) {
+          const skuIds = [...new Set(carts.map(c => c.skuId).filter(id => id != null).map(String))];
+          const skuById = new Map();
+          if (skuIds.length) {
+            try {
+              const rows = await axios.get('/skus?ids=' + skuIds.map(encodeURIComponent).join(','));
+              if (!Array.isArray(rows)) throw new Error('invalid SKU response');
+              rows.forEach(sku => { if (sku && sku.id != null) skuById.set(String(sku.id), sku); });
+            } catch (_) { /* each affected row is marked unavailable below */ }
+          }
+
+          const legacyItemIds = [...new Set(carts.filter(c => c.skuId == null && c.itemId != null).map(c => String(c.itemId)))];
+          const defaultSkuByItem = new Map();
+          await Promise.all(legacyItemIds.map(async itemId => {
+            try {
+              const variants = await axios.get('/skus/by-spu/' + encodeURIComponent(itemId));
+              if (!Array.isArray(variants)) return;
+              const defaults = variants.filter(sku => sku && String(sku.spuId) === itemId && sku.status === 1 && sku.isDefault === 1 && sku.id != null);
+              if (defaults.length === 1) defaultSkuByItem.set(itemId, defaults[0]);
+            } catch (_) { /* legacy rows also fail closed when the default SKU cannot be resolved */ }
+          }));
+
+          carts.forEach(cart => {
+            const sku = cart.skuId != null ? skuById.get(String(cart.skuId)) : defaultSkuByItem.get(String(cart.itemId));
+            const validSku = sku && String(sku.spuId) === String(cart.itemId)
+              && (sku.status === 0 || sku.status === 1)
+              && sku.price != null && Number.isFinite(Number(sku.price)) && Number(sku.price) >= 0
+              && sku.stock != null && Number.isFinite(Number(sku.stock)) && Number(sku.stock) >= 0;
+            if (!validSku) {
+              cart.skuInfoUnavailable = true;
+              cart.skuPrice = null;
+              cart.skuStatus = null;
+              cart.stock = null;
+              return;
+            }
+            cart.skuId = sku.id;
+            cart.skuInfoUnavailable = false;
+            cart.skuPrice = Number(sku.price);
+            cart.skuStatus = sku.status;
+            cart.stock = Number(sku.stock);
+          });
         },
         increment(c) {
+          if (this.actionPending) return;
+          if (c.stock == null || !Number.isFinite(Number(c.stock))) { this.actionError = '库存暂无法确认，不能调整数量'; return; }
           if (c.num >= c.stock) {
             alert("超出库存上限");
             return;
           }
-          axios.put("/carts", {
-            id: c.id,
-            num: c.num + 1
-          }).then(() => {
-            this.handleLoginCarts();
-          }).catch(() => {
-            alert("服务器忙");
-          })
+          this.updateQuantity(c, Number(c.num) + 1);
         },
         decrement(c) {
+          if (this.actionPending) return;
+          if (c.stock == null || !Number.isFinite(Number(c.stock))) { this.actionError = '库存暂无法确认，不能调整数量'; return; }
           if (c.num <= 1) return;
-          // 已登录
-          axios.put("/carts", {
-            id: c.id,
-            num: c.num - 1
-          }).then(() => this.handleLoginCarts())
-            .catch(() => {
-              alert("服务器忙");
-            })
+          this.updateQuantity(c, Number(c.num) - 1);
         },
         deleteCart(i) {
+          if (this.actionPending) return;
           const id = this.carts[i].id;
+          this.actionPending = true; this.actionError = '';
           // 已登录
           axios.delete("/carts/" + id)
             .then(() => this.handleLoginCarts())
             .catch(() => {
-              alert("服务器忙");
-            });
+              this.actionError = '删除失败，请重试';
+            }).finally(() => { this.actionPending = false; });
         },
         batchDeleteSelected() {
+          if (this.actionPending) return;
           if (!this.selectedCarts || this.selectedCarts.length === 0) {
             alert("请先选择要删除的商品");
             return;
           }
           if (!confirm("确认删除选中的 " + this.selectedCarts.length + " 件商品？")) return;
-          const ids = this.selectedCarts.map(c => c.itemId);
-          axios.delete("/carts", { params: { ids: ids.join(',') } })
-            .then(() => {
-              this.handleLoginCarts();
+          const rows = this.selectedCarts.slice();
+          if (rows.some(c => c.id == null || c.id === '')) {
+            this.actionError = '选中的购物车条目无效，请刷新后重试';
+            return;
+          }
+          const ids = [...new Set(rows.map(c => String(c.id)))];
+          this.actionPending = true; this.actionError = '';
+          Promise.allSettled(ids.map(id => Promise.resolve().then(() => axios.delete('/carts/' + encodeURIComponent(id)))))
+            .then(results => {
+              const failedCount = results.filter(result => result.status === 'rejected').length;
+              return this.handleLoginCarts().then(() => {
+                if (failedCount === results.length) this.actionError = '删除失败，购物车已刷新，请重试';
+                else if (failedCount > 0) this.actionError = '部分商品删除失败，购物车已刷新，请重试';
+              });
             })
             .catch(() => {
-              alert("批量删除失败，请重试");
-            });
+              this.actionError = '批量删除失败，请重试';
+              return this.handleLoginCarts();
+            }).finally(() => { this.actionPending = false; });
         },
         toOrderInfo() {
+          if (this.actionPending || this.selectedCarts.some(c => !this.isCartEligible(c))) { this.actionError = '请核对数量和库存后再结算'; return; }
           // 把已选中的购物车商品保存到localStorage
           if (!this.selectedCarts || this.selectedCarts.length < 1) {
             alert("至少要选中一件商品！");
@@ -235,14 +216,24 @@
           window.location.href = "/order-confirm.html"
         },
         watchNum(c) {
-          if (c.num > c.stock) {
-            c.num = c.stock;
-            alert("超出库存上限");
-          }
+          const num = Number(c.num);
+          if (c.stock == null || !Number.isFinite(Number(c.stock))) { c.num = c._savedNum; this.actionError = '库存暂无法确认，不能调整数量'; return; }
+          if (!Number.isInteger(num) || num < 1 || num > c.stock) { c.num = c._savedNum; this.actionError = '数量需为正整数，且不能超过库存'; return; }
+          if (num !== c._savedNum) this.updateQuantity(c, num);
         },
-        refreshSelectedCarts() {
-          this.selectedCarts = this.carts.filter(c => c.status === 1 && c.stock >= c.num);
-          this.enableCarts = this.selectedCarts;
+        updateQuantity(c, num) {
+          if (this.actionPending || c.stock == null || !Number.isFinite(Number(c.stock)) || !Number.isInteger(num) || num < 1 || num > c.stock) return;
+          this.actionPending = true; this.actionError = '';
+          axios.put('/carts', {id:c.id, num}).then(() => this.handleLoginCarts()).catch(() => { c.num = c._savedNum; this.actionError = '数量更新失败，请重试'; }).finally(() => { this.actionPending = false; });
+        },
+        refreshSelectedCarts(selectedIds) {
+          this.enableCarts = this.carts.filter(c => this.isCartEligible(c));
+          if (!this.enableCarts.length) {
+            this.selectAll = false;
+            this.selectedCarts = [];
+            return;
+          }
+          this.selectedCarts = this.enableCarts.filter(c => this.selectAll || (selectedIds || []).includes(c.id));
         }
       },
       watch: {
@@ -256,14 +247,14 @@
         selectedCarts: {
           deep: true,
           handler(val) {
-            if (val.length === this.enableCarts.length && !this.selectAll) this.selectAll = true;
+            if (this.enableCarts.length && val.length === this.enableCarts.length && !this.selectAll) this.selectAll = true;
             if (val.length !== this.enableCarts.length && this.selectAll) this.selectAll = false;
           }
         }
       },
       computed: {
         totalPrice() {
-          return this.selectedCarts.map(c => c.num * (c.newPrice || c.price)).reduce((v1, v2) => v1 + v2, 0);
+          return this.selectedCarts.filter(c => this.isCartEligible(c)).map(c => Number(c.num) * this.unitPrice(c)).reduce((v1, v2) => v1 + v2, 0);
         }
       }
     })

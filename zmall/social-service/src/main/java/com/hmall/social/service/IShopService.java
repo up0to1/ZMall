@@ -20,7 +20,7 @@ public interface IShopService {
 
     boolean isFollowed(Long shopId, Long userId);
 
-    Long publishFeed(ShopFeedDTO feedDTO);
+    Long publishFeed(ShopFeedDTO feedDTO, String requestKey);
 
     List<ShopFeedDTO> queryShopFeeds(Long shopId, int page, int size);
 

@@ -2,7 +2,8 @@
 <html lang="zh-CN">
 <head>
   <meta charset="UTF-8">
-  <title>AI 随心搭 · 生成结果 - Michael杂货铺</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>AI 随心搭 · 生成结果 - ZMall</title>
   <link rel="stylesheet" type="text/css" href="./css/webbase.css"/>
   <link rel="stylesheet" type="text/css" href="./css/index.css"/>
   <link rel="stylesheet" type="text/css" href="./css/ai-outfit.css"/>
@@ -10,10 +11,10 @@
     /* v3.1：阶段二单品"换这个"按钮 */
     .vton-item-row .item-replace-btn {
       margin-left: 8px; padding: 1px 8px; font-size: 11px;
-      background: #fff; color: #ff9800; border: 1px solid #ff9800;
+      background: #fff; color: #555555; border: 1px solid #555555;
       border-radius: 3px; cursor: pointer;
     }
-    .vton-item-row .item-replace-btn:hover { background: #ff9800; color: #fff; }
+    .vton-item-row .item-replace-btn:hover { background: #555555; color: #fff; }
     /* Tooltip 简易实现 */
     .btn-disabled-tip { position: relative; display: inline-block; }
     .btn-disabled-tip:hover .tip-text { display: block; }
@@ -28,21 +29,29 @@
       transform: translateX(-50%); border: 5px solid transparent; border-top-color: #333;
     }
   </style>
+  <link rel="stylesheet" href="./css/tokens.css"/>
+  <link rel="stylesheet" href="./css/theme.css"/>
+  <link rel="stylesheet" href="./css/flows.css"/>
+  <script src="./js/studio.js" defer></script>
 </head>
-<body>
+<body class="zm-portal zm-page-outfit-result">
 <div id="app">
   <top></top>
   <div class="ai-container">
-    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;">
+    <div class="flow-page-heading">
       <h1 class="ai-page-title" style="margin:0;">AI 随心搭 · 生成结果</h1>
       <a href="/outfit-agent.html" class="btn-link">← 重新搭配</a>
     </div>
 
+    <p class="zm-page-intro">先看完整试穿效果，再核对关联单品。选择喜欢的方案后，可继续调整或采纳。</p>
     <!-- 顶部 CreditsBar -->
     <credits-bar :balance="creditsBalance"
+                 :loading="creditsState === 'loading'"
+                 :error="creditsState === 'error'"
                  :expiring-soon="expiringSoon"
                  :nearest-expiry="nearestExpiry"
-                 @recharge="showRechargeDialog = true">
+                 @recharge="showRechargeDialog = true"
+                 @retry="loadCredits">
     </credits-bar>
 
     <!-- 状态横幅 -->
@@ -52,7 +61,7 @@
 
     <!-- VTON 换装结果（一阶段直出：推荐+VTON 合并，直接展示试穿图+单品信息） -->
     <div v-if="stage === 'vton' && outfits.length > 0" class="ai-section">
-      <h3>VTON 换装效果图
+      <h3>完整搭配效果
         <span class="ai-text-muted">（共 {{ outfits.length }} 套，可满意入库或反馈调整）</span>
       </h3>
       <div class="vton-list">
@@ -76,31 +85,31 @@
             <div class="vton-items">
               <div v-for="(it, i) in o.items" :key="i" class="vton-item-row" style="display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid #f5f5f5;">
                 <img :src="it.image" :alt="it.name" v-if="it.image"
-                     style="width:48px;height:48px;object-fit:cover;border-radius:4px;border:1px solid #eee;"/>
-                <div v-else style="width:48px;height:48px;background:#f5f5f5;display:flex;align-items:center;justify-content:center;border-radius:4px;color:#999;font-size:12px;">无图</div>
+                     style="width:48px;height:48px;object-fit:contain;border-radius:4px;border:1px solid #eee;"/>
+                <div v-else style="width:48px;height:48px;background:#f5f5f5;display:flex;align-items:center;justify-content:center;border-radius:4px;color:#666666;font-size:12px;">无图</div>
                 <div style="flex:1;min-width:0;">
                   <div style="font-size:13px;color:#333;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
                     {{ it.name }}
                     <span v-if="it.source" class="wardrobe-tag" :title="sourceLabel(it)"
                           style="max-width:130px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:middle;">{{ sourceLabel(it) }}</span>
                   </div>
-                  <div style="color:#999;font-size:12px;margin-top:2px;">
+                  <div style="color:#666666;font-size:12px;margin-top:2px;">
                     {{ it.category || '-' }} · {{ it.color || '-' }} · {{ it.shopName || '-' }}
                   </div>
                   <div v-if="it.colorConstraintRelaxed || it.inventoryUnknown"
                        style="display:flex;gap:6px;flex-wrap:wrap;margin-top:4px;font-size:11px;">
                     <span v-if="it.colorConstraintRelaxed"
-                          style="color:#b45309;background:#fff7ed;padding:2px 5px;border-radius:3px;">
+                          style="color:#333333;background:#FAFAFA;padding:2px 5px;border-radius:3px;">
                       颜色候选不足，已放宽
                     </span>
                     <span v-if="it.inventoryUnknown"
-                          style="color:#1d4ed8;background:#eff6ff;padding:2px 5px;border-radius:3px;">
+                          style="color:#333333;background:#F5F5F5;padding:2px 5px;border-radius:3px;">
                       库存待确认
                     </span>
                   </div>
-                  <div style="color:#e54346;font-size:13px;font-weight:bold;margin-top:2px;">￥{{ formatPrice(it.price) }}</div>
+                  <div style="color:#171717;font-size:13px;font-weight:bold;margin-top:2px;">￥{{ formatPrice(it.price) }}</div>
                 </div>
-                <div style="display:flex;flex-direction:column;gap:4px;align-items:flex-end;flex-shrink:0;">
+                <div class="flow-result-actions">
                   <button v-if="!accepted && !submitting && canFeedback"
                           class="item-replace-btn"
                           @click.stop="openPickReplace(idx, i)">换这个</button>
@@ -110,12 +119,12 @@
               </div>
             </div>
             <div class="vton-total">
-              <span>套装总价</span>
+              <span>需购商品合计</span>
               <span class="total-price">￥{{ formatPrice(sumPrice(o)) }}</span>
             </div>
             <div class="vton-watermark" v-if="o.isPartialFailure">⚠ 部分单品 VTON 失败，已用商品图兜底</div>
             <div class="vton-watermark" v-if="o.vtonQualityStatus === 'warning'"
-                 style="color:#b45309;background:#fff7ed;padding:8px 10px;border-radius:4px;margin-top:8px;">
+                 style="color:#333333;background:#FAFAFA;padding:8px 10px;border-radius:4px;margin-top:8px;">
               ⚠ {{ o.vtonWarning || '效果图可能未准确还原所选商品，请以商品图和商品信息为准。' }}
               <div v-if="o.vtonQualityIssues && o.vtonQualityIssues.length"
                    style="font-size:12px;margin-top:4px;">{{ o.vtonQualityIssues.join('；') }}</div>
@@ -128,15 +137,15 @@
       <div style="margin-top:24px;padding:16px;background:#fafafa;border-radius:8px;">
         <div style="font-size:14px;color:#666;margin-bottom:12px;">
           当前搭配 {{ satisfiedIndex === null ? '未选' : (satisfiedIndex + 1) }}
-          <span v-if="attitude === 'satisfied'" style="color:#67c23a;margin-left:8px;">✓ 已满意</span>
-          <span v-if="attitude === 'unsatisfied'" style="color:#909399;margin-left:8px;">已标记不满意</span>
+          <span v-if="attitude === 'satisfied'" style="color:#333333;margin-left:8px;">✓ 已满意</span>
+          <span v-if="attitude === 'unsatisfied'" style="color:#767676;margin-left:8px;">已标记不满意</span>
         </div>
 
         <!-- 主操作区：满意或未表态时显示加购/下单；不满意时显示反馈/重新搭配 -->
         <div style="display:flex;gap:12px;flex-wrap:wrap;margin-bottom:10px;">
           <!-- 满意或未表态：加购/下单 -->
           <template v-if="attitude !== 'unsatisfied'">
-            <button class="btn-primary" :disabled="satisfiedIndex === null || submitting" @click="handleAction('cart')">
+            <button class="btn-secondary" :disabled="satisfiedIndex === null || submitting" @click="handleAction('cart')">
               加购整套
             </button>
             <button class="btn-primary" :disabled="satisfiedIndex === null || submitting" @click="handleAction('order')">
@@ -154,14 +163,14 @@
 
         <!-- 表态区：满意/不满意 toggle（可反复切换） -->
         <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
-          <span style="font-size:13px;color:#999;">表态：</span>
+          <span style="font-size:13px;color:#666666;">表态：</span>
           <button class="btn-link" :disabled="satisfiedIndex === null"
-                  :style="attitude === 'satisfied' ? 'color:#67c23a;font-weight:bold;' : 'color:#67c23a;'"
+                  :style="attitude === 'satisfied' ? 'color:#333333;font-weight:bold;' : 'color:#333333;'"
                   @click="toggleSatisfied">
             {{ attitude === 'satisfied' ? '✓ 满意' : '满意' }}
           </button>
           <button class="btn-link" :disabled="satisfiedIndex === null"
-                  :style="attitude === 'unsatisfied' ? 'color:#909399;font-weight:bold;' : 'color:#909399;'"
+                  :style="attitude === 'unsatisfied' ? 'color:#767676;font-weight:bold;' : 'color:#767676;'"
                   @click="toggleUnsatisfied">
             {{ attitude === 'unsatisfied' ? '✓ 不满意' : '不满意' }}
           </button>
@@ -169,7 +178,7 @@
 
         <div class="form-hint" style="margin-top:8px;">
           <span v-if="attitude === 'none'">可直接加购/下单，或表态后操作（满意写入衣橱，不满意可反馈调整）</span>
-          <span v-else-if="attitude === 'satisfied'">满意搭配：加购/下单将调 accept 接口，效果图写入"我的衣橱"和"搭配历史"</span>
+          <span v-else-if="attitude === 'satisfied'">满意后加购或下单，将保存效果图至我的衣橱与搭配历史。</span>
           <span v-else>不满意搭配：可反馈调整重新生成（每轮扣 credits），或重新搭配开始新会话</span>
           <br v-if="canFeedback && attitude === 'unsatisfied'">反馈调整每轮扣 credits（同会话最多 {{ maxRounds }} 轮）
         </div>
@@ -179,7 +188,8 @@
     <!-- 已采纳成功提示 -->
     <div v-if="accepted" class="ai-section" style="text-align:center;padding:32px;">
       <div style="font-size:48px;">✅</div>
-      <h3 style="color:#67c23a;border:none;margin:16px 0 8px;">{{ acceptedMsg }}</h3>
+      <h3 style="color:#333333;border:none;margin:16px 0 8px;">{{ acceptedMsg }}</h3>
+      <acceptance-memory-status :task-id="taskId"></acceptance-memory-status>
       <p class="ai-text-muted">效果图已加入"我的衣橱"和"搭配历史"</p>
       <div v-if="acceptedAction === 'cart'" style="margin-top:24px;display:flex;gap:12px;justify-content:center;flex-wrap:wrap;">
         <a href="/cart.html" class="btn-primary">查看购物车</a>
@@ -198,7 +208,7 @@
     <!-- 失败提示 -->
     <div v-if="failed" class="ai-section" style="text-align:center;padding:32px;">
       <div style="font-size:48px;">⚠</div>
-      <h3 style="color:#e54346;border:none;margin:16px 0 8px;">生成失败</h3>
+      <h3 style="color:#171717;border:none;margin:16px 0 8px;">生成失败</h3>
       <p class="ai-text-muted">{{ errorMsg }}</p>
       <div style="margin-top:24px;">
         <a href="/outfit-agent.html" class="btn-primary">重新搭配</a>
@@ -213,7 +223,7 @@
         <h3>尺码确认（{{ sizeDialogAction === 'cart' ? '加购整套' : '立即下单' }}）</h3>
       </div>
       <div class="modal-body" style="padding:16px;max-height:60vh;overflow-y:auto;">
-        <div v-if="sizeDialogLoading" style="text-align:center;padding:40px 0;color:#999;">
+        <div v-if="sizeDialogLoading" style="text-align:center;padding:40px 0;color:#666666;">
           正在根据您的身体档案推荐尺码...
         </div>
         <div v-else>
@@ -226,14 +236,14 @@
             <img :src="it.image" alt="" style="width:48px;height:48px;object-fit:cover;border-radius:4px;"/>
             <div style="flex:1;font-size:13px;">
               <div style="font-weight:500;">{{ it.name }}</div>
-              <div style="color:#999;font-size:12px;">
+              <div style="color:#666666;font-size:12px;">
                 <span v-if="sizeRecommendMap[it.itemId]">
-                  推荐尺码：<strong style="color:#f57c00;">{{ sizeRecommendMap[it.itemId].recommendedSize }}</strong>
+                  推荐尺码：<strong style="color:#444444;">{{ sizeRecommendMap[it.itemId].recommendedSize }}</strong>
                   <span v-if="sizeRecommendMap[it.itemId].confidence">
                     （置信度 {{ Math.round(sizeRecommendMap[it.itemId].confidence * 100) }}%）
                   </span>
                 </span>
-                <span v-else style="color:#999;">无推荐尺码，请手动选择</span>
+                <span v-else style="color:#666666;">无推荐尺码，请手动选择</span>
               </div>
             </div>
             <select v-model="userSizeChoices[it.itemId]" class="form-input" style="width:100px;">
@@ -283,7 +293,8 @@
                    :preset-outfit-index="presetOutfitIndex"
                    :preset-item-index="presetItemIndex"
                    @close="closeFeedback"
-                   @submitted="onFeedbackSubmitted">
+                   @submitted="onFeedbackSubmitted"
+                   @insufficient-credits="onFeedbackInsufficientCredits">
   </feedback-dialog>
 
   <!-- 图片预览模态框（点击放大查看） -->
@@ -301,6 +312,7 @@
 <script src="./js/vue.js"></script>
 <script src="./js/axios.min.js"></script>
 <script src="./js/common.js"></script>
+<script src="./js/components/acceptance-memory-status.js"></script>
 <script src="./js/top.js"></script>
 <script src="./js/components/credits-bar.js"></script>
 <script src="./js/components/recharge-dialog.js"></script>
@@ -334,6 +346,8 @@ new Vue({
 
     // credits
     creditsBalance: 0,
+    creditsState: 'loading',
+    creditsRequestVersion: 0,
     expiringSoon: 0,
     nearestExpiry: '',
     firstGiftReceived: false,
@@ -348,6 +362,7 @@ new Vue({
     // WS / 轮询
     ws: null,
     poller: null,
+    listenVersion: 0,
     loading: null,
 
     // P0-1 尺码推荐（US-AT-48）：用户身体档案 + 推荐结果弹窗
@@ -427,21 +442,31 @@ new Vue({
       this.previewUrl = '';
     },
     sumPrice(o) {
-      return (o.items || []).reduce((s, it) => s + (Number(it.price) || 0), 0);
+      return (o.items || []).filter(it => it.source !== "wardrobe").reduce((s, it) => s + (Number(it.price) || 0), 0);
     },
     countShops(o) {
       const ids = (o.items || []).map(it => it.shopId).filter(x => x != null);
       return Array.from(new Set(ids)).length;
     },
     loadCredits() {
-      axios.get('/credits/balance/' + this.userId).then(res => {
+      const requestVersion = ++this.creditsRequestVersion;
+      this.creditsState = 'loading';
+      return axios.get('/credits/balance/' + this.userId).then(res => {
+        if (requestVersion !== this.creditsRequestVersion) return;
+        // 缺失或服务降级哨兵值（-1）表示未知，不能伪装成真实的 0。
+        if (!res || !Number.isSafeInteger(res.balance) || res.balance < 0) {
+          throw new Error('Invalid credits balance');
+        }
         this.creditsBalance = res.balance || 0;
         this.expiringSoon = res.expiringSoon || 0;
         this.nearestExpiry = res.nearestExpiry || '';
         this.firstGiftReceived = !!res.firstGiftReceived;
         // P1-7 修复：1 元 = 5 credits，即 1 credit = 0.2 元 = 20 分（原 * 100 放大 5 倍）
         this.walletBalance = res.walletBalance || 0;  // 真实 user.balance（分）
-      }).catch(() => {});
+        this.creditsState = 'ready';
+      }).catch(() => {
+        if (requestVersion === this.creditsRequestVersion) this.creditsState = 'error';
+      });
     },
     onRecharged() { this.loadCredits(); },
     refreshCreditsAfterDeduct() {
@@ -454,27 +479,37 @@ new Vue({
       // P2 修复：切换 taskId 后先清空旧 WS/Poller/定时器，避免旧连接误触
       this.cleanup();
       const self = this;
+      const version = this.listenVersion;
+      const taskId = this.taskId;
+      const active = () => version === self.listenVersion && taskId === self.taskId;
+      this.failed = false;
+      this.errorMsg = '';
+      this.submitting = true;
       // 先尝试拉一次结果（任务恢复机制：刷新页面时从 Redis 恢复状态）
       axios.get('/v1/outfit/agent/result/' + this.taskId).then(res => {
+        if (!active()) return;
         self.applyResult(res);
         // 若仍在 PROCESSING，启动 WS+轮询
         if (!self.accepted && !self.failed && self.outfits.length === 0) {
           self.startWS();
         }
       }).catch(() => {
-        self.startWS();
+        if (active()) self.startWS();
       });
     },
     startWS() {
       const self = this;
+      const version = this.listenVersion;
+      const taskId = this.taskId;
+      const active = () => version === self.listenVersion && taskId === self.taskId;
       this.ws = new AiOutfitWS(this.userId, this.taskId, {
-        onMessage(msg) { self.handleMessage(msg); },
-        onClose() { self.startPolling(); },
+        onMessage(msg) { if (active()) self.handleMessage(msg); },
+        onClose() { if (active()) self.startPolling(); },
       });
       this.ws.connect();
       // 10s 兜底：WS 可能错过消息（任务在 WS 连接前就失败了），短轮询兜底
       this.timeouts.push(setTimeout(() => {
-        if (self.outfits.length === 0 && !self.accepted && !self.failed) {
+        if (active() && self.outfits.length === 0 && !self.accepted && !self.failed) {
           self.startPolling();
         }
       }, 10000));
@@ -482,23 +517,31 @@ new Vue({
     startPolling() {
       if (this.poller) return;
       const self = this;
+      const version = this.listenVersion;
+      const taskId = this.taskId;
+      const active = () => version === self.listenVersion && taskId === self.taskId;
       this.poller = new AiOutfitPoller(this.taskId, {
-        onResult(res) { self.applyResult(res); },
+        onResult(res) { if (active()) self.applyResult(res); },
         onTimeout() {
+          if (!active()) return;
           if (self.outfits.length === 0 && !self.failed) {
             self.failed = true;
             self.errorMsg = '生成超时，请稍后重试';
+            self.cleanup();
           }
         },
         onNotFound() {
+          if (!active()) return;
           self.failed = true;
           self.errorMsg = '任务不存在或已过期';
+          self.cleanup();
         },
       });
       this.poller.start();
     },
     handleMessage(msg) {
       if (!msg) return;
+      if (msg.taskId && this.taskId && msg.taskId !== this.taskId) return;
       console.log('[WS] type=' + msg.type + ', status=' + msg.status + ', taskId=' + (msg.taskId || 'N/A'));
       switch (msg.type) {
         case 'OUTFIT_RECOMMEND_RESULT':
@@ -518,6 +561,7 @@ new Vue({
     },
     applyResult(res) {
       if (!res || !res.status) return;
+      if (res.taskId && this.taskId && res.taskId !== this.taskId) return;
       if (res.status === 'PROCESSING') return;
       if (res.status === 'FAILED') {
         this.failed = true;
@@ -529,7 +573,7 @@ new Vue({
         // 页面刷新恢复：后端 accept 后 status 仍为 SUCCESS 但 accepted=true
         if (res.accepted) {
           this.applyAccepted({
-            msg: '已采纳（' + (res.acceptedAction === 'cart' ? '加入购物车' : '进入下单流程') + '）',
+            msg: res.acceptedAction ? '已采纳（' + (res.acceptedAction === 'cart' ? '加入购物车' : '进入下单流程') + '）' : '已采纳当前搭配',
             // P2 修复：后端推送字段是 outfitIndex，不存在 acceptedOutfitIndex（原读取恒为 undefined）
             outfitIndex: res.outfitIndex !== undefined ? res.outfitIndex : this.satisfiedIndex,
             acceptedAction: res.acceptedAction || '',
@@ -547,6 +591,12 @@ new Vue({
           this.round = res.round;
         }
         if (res.creditsConsumed) this.refreshCreditsAfterDeduct();
+          if (res.status === 'SUCCESS' && (!Array.isArray(this.outfits) || this.outfits.length === 0)) {
+            this.failed = true;
+            this.errorMsg = '任务已完成，但没有可展示的搭配结果，请重新搭配';
+            this.cleanup();
+            return;
+          }
         this.cleanup();
       }
     },
@@ -569,6 +619,9 @@ new Vue({
       this.loadCredits();
     },
     cleanup() {
+      this.listenVersion++;
+      this.submitting = false;
+      if (this.loading) this.loading.hide();
       if (this.ws) { this.ws.close(); this.ws = null; }
       if (this.poller) { this.poller.stop(); this.poller = null; }
       this.timeouts.forEach(id => clearTimeout(id));
@@ -684,11 +737,11 @@ new Vue({
     goOrderConfirm(items) {
       const selected = (items || []).filter(it => it.itemId).map(it => ({
         itemId: it.itemId,
+        skuId: it.skuId,
+        fromOutfit: true,
         num: 1,
         name: it.name || '',
         image: it.image || it.imageUrl || '',
-        price: it.price != null ? it.price : (it.newPrice != null ? it.newPrice : 0),
-        stock: it.stock != null ? it.stock : 999,
       }));
       if (selected.length === 0) {
         util.toast('无可下单商品（缺少商品 ID）', 'info');
@@ -832,16 +885,39 @@ new Vue({
     },
 
     // 多轮反馈对话框
+    canStartFeedback() {
+      if (this.creditsState !== 'ready') {
+        util.toast(this.creditsState === 'loading' ? '余额读取中，请稍后再反馈' : '余额暂无法确认，请重试读取余额', 'warning');
+        return false;
+      }
+      if (this.creditsBalance < 5) {
+        this.showRechargeDialog = true;
+        return false;
+      }
+      return true;
+    },
     openFeedback() {
+      if (!this.canStartFeedback()) return;
       this.presetOutfitIndex = null;
       this.presetItemIndex = null;
       this.showFeedbackDialog = true;
     },
     openPickReplace(outfitIdx, itemIdx) {
+      if (!this.canStartFeedback()) return;
       // 点哪换哪：从单品"换这个"按钮触发
       this.presetOutfitIndex = outfitIdx;
       this.presetItemIndex = itemIdx;
       this.showFeedbackDialog = true;
+    },
+    onFeedbackInsufficientCredits() {
+      this.closeFeedback();
+      return this.loadCredits().then(() => {
+        if (this.creditsState === 'ready') {
+          this.showRechargeDialog = true;
+        } else {
+          util.toast('余额暂无法确认，请重试读取余额后再试', 'warning');
+        }
+      });
     },
     closeFeedback() {
       this.showFeedbackDialog = false;

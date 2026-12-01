@@ -1,5 +1,6 @@
 package com.hmall.cart.service;
 
+import com.hmall.api.dto.OrderDetailDTO;
 import com.baomidou.mybatisplus.extension.service.IService;
 import com.hmall.cart.domain.dto.CartFormDTO;
 import com.hmall.cart.domain.po.Cart;
@@ -17,6 +18,8 @@ import java.util.List;
  * @since 2023-05-05
  */
 public interface ICartService extends IService<Cart> {
+
+    void checkoutRows(Long owner, List<OrderDetailDTO> rows);
 
     void addItem2Cart(CartFormDTO cartFormDTO);
 

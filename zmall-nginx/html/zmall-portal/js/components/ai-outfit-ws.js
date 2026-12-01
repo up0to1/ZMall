@@ -42,7 +42,7 @@ AiOutfitWS.prototype.connect = function() {
   this.ws.onopen = function() {
     console.log('[WS] 已连接，发送 auth: taskId=' + self.taskId);
     // F8 修复：onopen 后发送 auth 消息，token 不暴露在 URL
-    const token = localStorage.getItem('token') || '';
+    const token = portalSessionStore().getItem('token') || '';
     try {
       self.ws.send(JSON.stringify({ type: 'auth', token: token }));
     } catch (e) {
@@ -184,49 +184,28 @@ AiOutfitPoller.prototype.stop = function() {
 };
 
 // ============================================================
-// Loading 浮层工具（分阶段进度文案）
+// Loading 浮层工具：服务端未提供真实阶段进度，不按耗时推测。
 // ============================================================
 function AiOutfitLoading(options) {
   this.options = options || {};
   this.timer = null;
   this.startTime = 0;
   this.el = null;
-  this.phases = [
-    { until: 5000,   text: 'AI 正在理解你的需求...',     sub: '解析风格 / 颜色 / 场景' },
-    { until: 15000,  text: '正在从全平台商品中检索...',  sub: '向量检索互补商品' },
-    { until: 30000,  text: 'AI 审美决策中，挑选 Top3 搭配...', sub: 'LLM 评估搭配候选' },
-    { until: 60000,  text: '正在生成换装效果图...',       sub: 'VTON 虚拟试衣（第 1-2 套）' },
-    { until: 120000, text: '正在生成换装效果图...',       sub: 'VTON 虚拟试衣（第 3 套）' },
-    { until: 180000, text: '快好了，正在最后调整...',     sub: '图片合成与上传' },
-  ];
 }
 
 AiOutfitLoading.prototype.show = function() {
-  const self = this;
   this.startTime = Date.now();
   this.el = document.createElement('div');
   this.el.className = 'loading-overlay';
+  this.el.setAttribute('role', 'status');
+  this.el.setAttribute('aria-live', 'polite');
+  this.el.setAttribute('aria-busy', 'true');
   this.el.innerHTML = `
-    <div class="loading-spinner"></div>
-    <div class="loading-text">AI 正在理解你的需求...</div>
-    <div class="loading-subtext">解析风格 / 颜色 / 场景</div>
-    <div class="loading-progress"><div class="loading-progress-bar" style="width:5%"></div></div>
+    <div class="loading-spinner" aria-hidden="true"></div>
+    <div class="loading-text">正在等待搭配生成结果</div>
+    <div class="loading-subtext">生成耗时取决于素材和模型服务，请勿重复提交。完成后将自动展示结果。</div>
   `;
   document.body.appendChild(this.el);
-
-  this.timer = setInterval(function() {
-    const elapsed = Date.now() - self.startTime;
-    const phase = self.phases.find(p => elapsed < p.until) || self.phases[self.phases.length - 1];
-    const textEl = self.el.querySelector('.loading-text');
-    const subEl = self.el.querySelector('.loading-subtext');
-    const barEl = self.el.querySelector('.loading-progress-bar');
-    if (textEl) textEl.textContent = phase.text;
-    if (subEl) subEl.textContent = phase.sub;
-    if (barEl) {
-      const pct = Math.min(95, Math.floor(elapsed / 180000 * 100));
-      barEl.style.width = pct + '%';
-    }
-  }, 500);
 };
 
 AiOutfitLoading.prototype.hide = function() {

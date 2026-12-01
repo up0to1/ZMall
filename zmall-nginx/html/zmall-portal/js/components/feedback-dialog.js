@@ -171,7 +171,13 @@ Vue.component('feedback-dialog', {
         const status = err.response && err.response.status;
         const data = err.response && err.response.data || {};
         if (status === 403) {
-          util.toast(data.detail || data.msg || '反馈轮次已达上限', 'warning');
+          const detail = data.detail || data.msg || '';
+          if (/余额不足|额度不足|credit/i.test(detail)) {
+            this.$emit('insufficient-credits');
+            util.toast('余额不足，请充值后再尝试反馈', 'warning');
+          } else {
+            util.toast(detail || '反馈轮次已达上限', 'warning');
+          }
         } else if (status === 404) {
           util.toast(data.detail || '任务已过期', 'error');
         } else if (status === 409) {
@@ -208,11 +214,11 @@ Vue.component('feedback-dialog', {
       <div class="modal-box" style="max-width:640px;">
         <h3>🤔 多轮反馈调整</h3>
         <div class="modal-info">
-          <p style="background:#fff8e1;padding:8px 12px;border-radius:4px;font-size:13px;color:#666;">
+          <p style="background:#FAFAFA;padding:8px 12px;border-radius:4px;font-size:13px;color:#666;">
             💡 每轮反馈需扣 credits，同会话内最多 {{ maxRounds }} 轮（当前第 {{ round }} 轮，剩余 {{ remainingRounds }} 轮）<br>
             📸 当前效果图已永久保存到搭配历史，重新生成不会覆盖原图。
           </p>
-          <p v-if="pickHint" style="background:#fef0f0;padding:8px 12px;border-radius:4px;font-size:13px;color:#e54346;">
+          <p v-if="pickHint" style="background:#F5F5F5;padding:8px 12px;border-radius:4px;font-size:13px;color:#171717;">
             🎯 {{ pickHint }}
             <button class="btn-link" @click="clearPick" style="margin-left:8px;">取消定点</button>
           </p>
@@ -237,11 +243,11 @@ Vue.component('feedback-dialog', {
               <img v-if="it.image" :src="it.image" :alt="it.name"
                    style="width:40px;height:40px;object-fit:cover;border-radius:4px;border:1px solid #ddd;cursor:zoom-in;"
                    @click="$emit('preview-photo', it.image)"/>
-              <div v-else style="width:40px;height:40px;background:#f0f0f0;display:flex;align-items:center;justify-content:center;border-radius:4px;color:#999;font-size:10px;">无图</div>
+              <div v-else style="width:40px;height:40px;background:#f0f0f0;display:flex;align-items:center;justify-content:center;border-radius:4px;color:#666666;font-size:10px;">无图</div>
               <!-- 商品名称 + 类目 -->
               <div style="flex:1;min-width:0;">
                 <div style="font-size:13px;color:#333;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">{{ it.name }}</div>
-                <div style="font-size:11px;color:#999;">{{ it.category || '-' }} · {{ it.color || '-' }}</div>
+                <div style="font-size:11px;color:#666666;">{{ it.category || '-' }} · {{ it.color || '-' }}</div>
               </div>
               <!-- 三个反馈按钮 -->
               <div style="display:flex;gap:4px;flex-shrink:0;">

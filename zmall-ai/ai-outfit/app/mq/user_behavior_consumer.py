@@ -28,7 +28,9 @@ import threading
 import time
 from typing import Any
 
-from shared.mq_client.consumer import MqConsumer
+from shared.mq_client.consumer import MqConsumer, connect_while_running
+from shared.db_client import DbClient
+from shared.qdrant_client.client import COLLECTION_ITEM_STYLE
 from shared.qdrant_client.client import QdrantClientWrapper
 from shared.qdrant_client.user_behavior import UserBehaviorIndexer
 from shared.model_client.embed_client import EmbedClient
@@ -94,6 +96,10 @@ def _build_behavior_item_text(payload: dict) -> str:
     return " ".join(parts) if parts else ""
 
 
+class UnknownBehaviorAccount(Exception):
+    """An event with no corresponding account needs manual review."""
+
+
 class UserBehaviorMqConsumer:
     """用户行为事件 MQ 消费者（独立线程运行）
 
@@ -102,6 +108,7 @@ class UserBehaviorMqConsumer:
 
     def __init__(self, loop: asyncio.AbstractEventLoop):
         self._loop = loop
+        self._db = DbClient()
         self._thread: threading.Thread | None = None
         self._consumer: MqConsumer | None = None
         self._running = False
@@ -158,12 +165,11 @@ class UserBehaviorMqConsumer:
                 logger.warning("ensure_collection 失败（不退出，DLQ 兜底）: %s", e)
 
             # 初始化 Embed 客户端（用于商品文本向量化）
-            self._embed_client = EmbedClient(
-                api_url=settings.embed_api_url,
-                api_key=settings.embed_api_key,
-                timeout=20,
-                vector_dim=1024,
-            )
+            if settings.user_behavior_cloud_embedding_enabled:
+                self._embed_client = EmbedClient(
+                    api_url=settings.embed_api_url, api_key=settings.embed_api_key,
+                    timeout=20, vector_dim=1024,
+                )
 
             # 创建消费者
             self._consumer = MqConsumer(
@@ -173,7 +179,8 @@ class UserBehaviorMqConsumer:
                 password=settings.rabbitmq_password,
                 virtual_host=settings.rabbitmq_vhost,
             )
-            self._consumer.connect()
+            if not connect_while_running(self._consumer, lambda: self._running):
+                return
 
             # 声明 Exchange + Queues + Bindings
             self._consumer.declare_exchange(USER_BEHAVIOR_EXCHANGE, exchange_type="topic")
@@ -210,6 +217,11 @@ class UserBehaviorMqConsumer:
           3. 调 UserBehaviorIndexer 写入 Qdrant
         失败重试 3 次，超过后 nack 进死信队列。
         """
+        # The legacy topic wildcard also matches the dead-letter routing key.
+        # RabbitMQ has already routed its own copy to the DLQ.
+        if method.routing_key == USER_BEHAVIOR_DLQ_KEY:
+            channel.basic_ack(delivery_tag=method.delivery_tag)
+            return
         try:
             payload: dict[str, Any] = json.loads(body.decode("utf-8"))
         except Exception as e:
@@ -228,6 +240,10 @@ class UserBehaviorMqConsumer:
             try:
                 self._process_message(payload)
                 channel.basic_ack(delivery_tag=method.delivery_tag)
+                return
+            except UnknownBehaviorAccount:
+                logger.info("行为消息的账号不存在，转入死信队列: userId=%s", payload.get("userId"))
+                channel.basic_nack(delivery_tag=method.delivery_tag, requeue=False)
                 return
             except Exception as e:
                 logger.warning(
@@ -267,6 +283,12 @@ class UserBehaviorMqConsumer:
         if not user_id or not item_id:
             logger.warning("用户行为消息缺少 userId/itemId，跳过: %s", payload)
             return
+        if self._is_user_erased(user_id):
+            logger.info("账号已删除，丢弃延迟用户行为消息: userId=%s, itemId=%s", user_id, item_id)
+            return
+
+        if not self._db.execute("SELECT 1 FROM `hm-user`.`user` WHERE id=:uid", {"uid": user_id}):
+            raise UnknownBehaviorAccount(user_id)
 
         # OUTFIT_ACCEPT 审计日志（extra 不写入 Qdrant payload，仅日志追溯搭配任务来源）
         if behavior_type == "OUTFIT_ACCEPT" and extra:
@@ -294,22 +316,37 @@ class UserBehaviorMqConsumer:
             else:
                 logger.debug("商品文本为空，跳过编码: itemId=%s", item_id)
 
+        elif self._indexer:
+            # Reuse the catalog vector. A missing catalog point still contributes
+            # structured signals (style, price, color) to the user profile.
+            points = self._indexer.client.retrieve(
+                collection_name=COLLECTION_ITEM_STYLE, ids=[item_id],
+                with_vectors=True, with_payload=False,
+            )
+            if points:
+                vector = points[0].vector
+
         # 2. 写入 Qdrant
         if self._indexer:
-            indexed = self._indexer.index_behavior(
-                user_id=user_id,
-                item_id=item_id,
-                behavior_type=behavior_type,
-                timestamp=timestamp,
-                category=category,
-                color=color,
-                price=float(price) if price else None,
-                shop_id=int(shop_id) if shop_id else None,
-                style_tags=style_tags,
-                item_gender=item_gender,
-                user_gender=user_gender,
-                vector=vector,
+            index_kwargs = {
+                "user_id": user_id,
+                "item_id": item_id,
+                "behavior_type": behavior_type,
+                "timestamp": timestamp,
+                "category": category,
+                "color": color,
+                "price": float(price) if price else None,
+                "shop_id": int(shop_id) if shop_id else None,
+                "style_tags": style_tags,
+                "item_gender": item_gender,
+                "user_gender": user_gender,
+                "vector": vector,
+            }
+            future = asyncio.run_coroutine_threadsafe(
+                self._index_behavior_if_account_active(user_id, index_kwargs),
+                self._loop,
             )
+            indexed = future.result(timeout=40)
             # 强行为已经落库后立即失效画像缓存，避免 CART_ADD/ORDER_PLACE/OUTFIT_ACCEPT
             # 只能等 24 小时 TTL 才进入画像。ITEM_VIEW 频率高且是弱信号，继续使用 TTL，
             # 避免每次浏览都触发画像重算；失效失败不影响 MQ 消息成功处理。
@@ -328,10 +365,44 @@ class UserBehaviorMqConsumer:
                         user_id, e,
                     )
         else:
-            logger.warning("UserBehaviorIndexer 未初始化，跳过写入: userId=%s, itemId=%s", user_id, item_id)
+            raise RuntimeError("行为记忆索引尚未就绪")
 
     @staticmethod
     async def _invalidate_profile_cache(profile_service_factory, user_id: int):
         """在线程消费者中回到 FastAPI 事件循环失效画像缓存。"""
         profile_service = await profile_service_factory()
         await profile_service.invalidate_profile(user_id)
+
+    def _is_user_erased(self, user_id: int) -> bool:
+        """Read the persistent account tombstone from the app event loop."""
+        async def check():
+            from app.api.deps import get_redis
+            from shared.qdrant_client.user_memory import ERASED_USER_KEY_PREFIX
+
+            redis = await get_redis()
+            return bool(await redis.exists(f"{ERASED_USER_KEY_PREFIX}{user_id}"))
+
+        future = asyncio.run_coroutine_threadsafe(check(), self._loop)
+        return future.result(timeout=5)
+
+    async def _index_behavior_if_account_active(self, user_id: int, index_kwargs: dict) -> bool:
+        """Serialize Qdrant writes with account erasure and discard tombstoned events."""
+        from app.api.deps import get_redis
+        from shared.distributed_lock import DistributedLock
+        from shared.qdrant_client.user_memory import ERASED_USER_KEY_PREFIX, delete_user_memories
+
+        redis = await get_redis()
+        async with DistributedLock(
+            redis, f"lock:user_preference:{user_id}", wait_timeout=10, lease_timeout=30,
+        ) as acquired:
+            if not acquired:
+                raise TimeoutError("等待用户记忆写锁超时")
+            if await redis.exists(f"{ERASED_USER_KEY_PREFIX}{user_id}"):
+                return False
+            indexed = await asyncio.to_thread(self._indexer.index_behavior, **index_kwargs)
+            if not indexed:
+                raise RuntimeError("行为记忆未写入")
+            if await redis.exists(f"{ERASED_USER_KEY_PREFIX}{user_id}"):
+                await asyncio.to_thread(delete_user_memories, self._indexer.client, user_id)
+                return False
+            return indexed

@@ -1,24 +1,26 @@
 // 粉丝管理页面组件
 Vue.component('fans-list-page', {
+    mixins: [ZMA.pagedList('/shop/fans/page', 'keyword')],
     template: `
     <div>
         <!-- 粉丝统计 -->
-        <div style="display:flex;gap:15px;margin-bottom:20px;">
+        <div v-if="!zmaUnknown" class="zma-summary" style="display:flex;gap:15px;margin-bottom:20px;">
             <div class="page-card" style="flex:1;text-align:center;padding:15px;">
-                <div style="font-size:28px;font-weight:bold;color:#e54346;">{{stats.totalFans || 0}}</div>
-                <div style="font-size:13px;color:#909399;margin-top:5px;">粉丝总数</div>
+                <div style="font-size:28px;font-weight:bold;color:#171717;">{{stats.totalFans || 0}}</div>
+                <div style="font-size:14px;color:#666666;margin-top:5px;">粉丝总数</div>
             </div>
             <div class="page-card" style="flex:1;text-align:center;padding:15px;">
-                <div style="font-size:28px;font-weight:bold;color:#67c23a;">{{stats.todayNew || 0}}</div>
-                <div style="font-size:13px;color:#909399;margin-top:5px;">今日新增</div>
+                <div style="font-size:28px;font-weight:bold;color:#171717;">{{stats.todayNew || 0}}</div>
+                <div style="font-size:14px;color:#666666;margin-top:5px;">今日新增</div>
             </div>
             <div class="page-card" style="flex:1;text-align:center;padding:15px;">
-                <div style="font-size:28px;font-weight:bold;color:#409eff;">{{stats.weekNew || 0}}</div>
-                <div style="font-size:13px;color:#909399;margin-top:5px;">本周新增</div>
+                <div style="font-size:28px;font-weight:bold;color:#171717;">{{stats.weekNew || 0}}</div>
+                <div style="font-size:14px;color:#666666;margin-top:5px;">本周新增</div>
             </div>
             <div class="page-card" style="flex:1;text-align:center;padding:15px;">
-                <div style="font-size:28px;font-weight:bold;color:#e6a23c;">{{stats.activeFans || 0}}</div>
-                <div style="font-size:13px;color:#909399;margin-top:5px;">活跃粉丝</div>
+                <div style="font-size:28px;font-weight:bold;color:#333333;">{{Number.isSafeInteger(stats.recentPaidFans) && stats.recentPaidFans >= 0 ? stats.recentPaidFans : '暂不可用'}}</div>
+                <div style="font-size:14px;color:#666666;margin-top:5px;">活跃粉丝</div>
+                <div style="font-size:12px;color:#666666;">近 7 天在本店完成付款</div>
             </div>
         </div>
 
@@ -27,12 +29,13 @@ Vue.component('fans-list-page', {
             <div class="page-header">
                 <h3>粉丝列表</h3>
             </div>
+        <zma-request-state :requests="zmaRequests"></zma-request-state>
             <div class="search-bar" style="margin-bottom:15px;">
-                <el-input v-model="searchKeyword" placeholder="搜索粉丝用户ID" size="small" style="width:220px;" clearable prefix-icon="el-icon-search"></el-input>
-                <el-button type="primary" size="small" icon="el-icon-search" @click="currentPage=1">搜索</el-button>
+                <el-input v-model="searchValue" @keyup.enter.native="applySearch" @clear="resetSearch" label="搜索粉丝用户ID" placeholder="搜索粉丝用户ID" size="small" style="width:220px;" clearable prefix-icon="el-icon-search"></el-input>
+                <el-button type="primary" size="small" icon="el-icon-search" @click="applySearch">搜索</el-button>
                 <el-button size="small" @click="resetSearch">重置</el-button>
             </div>
-            <el-table :data="pagedData" v-loading="loading" size="small" style="width:100%;">
+            <el-table :empty-text="zmaEmptyText" :data="rows" v-loading="loading" size="small" style="width:100%;">
                 <el-table-column prop="userId" label="用户ID" width="150"></el-table-column>
                 <el-table-column prop="createTime" label="关注时间" width="200">
                     <template slot-scope="scope">{{formatDate(scope.row.createTime)}}</template>
@@ -44,8 +47,8 @@ Vue.component('fans-list-page', {
                 </el-table-column>
             </el-table>
             <div style="margin-top:15px;text-align:right;display:flex;align-items:center;justify-content:flex-end;gap:8px;">
-                <span style="font-size:13px;color:#606266;">共 {{filteredTotal}} 条 / 共 {{Math.ceil(filteredTotal/pageSize)||1}} 页</span>
-                <el-pagination background layout="prev, pager, next, jumper" :total="filteredTotal" :page-size="pageSize" :current-page.sync="currentPage"></el-pagination>
+                <span v-if="listReady" style="font-size:14px;color:#666666;">共 {{total}} 条 / 共 {{Math.ceil(total/pageSize)||1}} 页</span>
+                <el-pagination background layout="prev, pager, next, jumper" :total="total" :page-size="pageSize" :current-page="currentPage" @current-change="changePage"></el-pagination>
             </div>
         </div>
     </div>
@@ -53,34 +56,11 @@ Vue.component('fans-list-page', {
     data() {
         return {
             stats: {},
-            fansList: [],
-            loading: false,
-            total: 0,
-            currentPage: 1,
-            pageSize: 10,
-            searchKeyword: ''
         };
-    },
-    computed: {
-        filteredData() {
-            let list = this.fansList;
-            if (this.searchKeyword) {
-                const key = String(this.searchKeyword);
-                list = list.filter(item => String(item.userId).includes(key));
-            }
-            return list;
-        },
-        filteredTotal() {
-            return this.filteredData.length;
-        },
-        pagedData() {
-            const start = (this.currentPage - 1) * this.pageSize;
-            return this.filteredData.slice(start, start + this.pageSize);
-        }
     },
     mounted() {
         this.loadStats();
-        this.loadFans();
+        this.loadPage();
     },
     methods: {
         formatDate(val) { return ZM.formatDate(val); },
@@ -88,18 +68,6 @@ Vue.component('fans-list-page', {
             ZM.http.get('/shop/fans/stats').then(res => {
                 this.stats = res || {};
             }).catch(() => {});
-        },
-        loadFans() {
-            this.loading = true;
-            ZM.http.get('/shop/fans/page', { params: { page: 1, size: 99999 } }).then(res => {
-                this.fansList = res.list || [];
-                this.total = res.total || 0;
-                this.loading = false;
-            }).catch(() => { this.loading = false; });
-        },
-        resetSearch() {
-            this.searchKeyword = '';
-            this.currentPage = 1;
         },
         calcDuration(createTime) {
             if (!createTime) return '-';

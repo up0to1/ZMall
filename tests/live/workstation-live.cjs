@@ -60,9 +60,9 @@ async function verifyLiveSkuSelection(page, rows) {
       .getByRole('button', { name: label, exact: true });
     if (await option.isEnabled()) await option.click();
   }
-  await selected.waitFor({ state: 'visible' });
-  assert.equal(String(await selected.getAttribute('data-sku-id')), String(alternative.id),
-    'selecting backend SKU attributes must change the selected SKU id');
+  await page.waitForFunction(id =>
+    document.querySelector('.commerce-sku-current')?.getAttribute('data-sku-id') === id,
+    String(alternative.id), { timeout: 7000 });
   const displayedPrice = await page.locator('.detail-price').innerText();
   assert.ok(displayedPrice.includes((Number(alternative.price) / 100).toFixed(2)),
     'selected variant price must come from the backend response');

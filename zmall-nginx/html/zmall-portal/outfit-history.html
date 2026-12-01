@@ -2,16 +2,21 @@
 <html lang="zh-CN">
 <head>
   <meta charset="UTF-8">
-  <title>搭配历史 - Michael杂货铺</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>搭配历史 - ZMall</title>
   <link rel="stylesheet" type="text/css" href="./css/webbase.css"/>
   <link rel="stylesheet" type="text/css" href="./css/index.css"/>
   <link rel="stylesheet" type="text/css" href="./css/ai-outfit.css"/>
+  <link rel="stylesheet" href="./css/tokens.css"/>
+  <link rel="stylesheet" href="./css/theme.css"/>
+  <link rel="stylesheet" href="./css/flows.css"/>
+  <script src="./js/studio.js" defer></script>
 </head>
-<body>
+<body class="zm-portal zm-page-outfit-history">
 <div id="app">
   <top></top>
   <div class="ai-container">
-    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;">
+    <div class="flow-page-heading">
       <h1 class="ai-page-title" style="margin:0;">搭配历史</h1>
       <div>
         <a href="/outfit-agent.html" class="btn-link">重新生成搭配 →</a>
@@ -19,6 +24,7 @@
       </div>
     </div>
 
+    <p class="zm-page-intro">回看完整搭配效果，按生成和采纳状态筛选，继续调整喜欢的方案。</p>
     <!-- 筛选 Tab -->
     <div class="wardrobe-tabs">
       <div class="wardrobe-tab" :class="{active: activeTab === 'all'}" @click="switchTab('all')">
@@ -43,6 +49,7 @@
 
     <!-- 列表 -->
     <div v-if="loading" class="ai-no-data">加载中...</div>
+    <div v-else-if="loadError" class="zm-state zm-state-error" role="alert"><h2>搭配历史加载失败</h2><p>尚未读取到历史记录，请稍后重试。</p><button class="zm-button" @click="loadList">重新加载</button></div>
     <div v-else-if="list.length === 0" class="ai-no-data">
       暂无搭配记录，去 <a href="/outfit-agent.html" class="btn-link">生成第一套搭配</a>
     </div>
@@ -50,7 +57,7 @@
       <div v-for="r in list" :key="(r.id || '') + '_' + (r.taskId || '') + '_' + (r.outfitIndex ?? '')" class="history-card">
         <!-- 生成中：无效果图，显示加载态 -->
         <div v-if="r.taskStatus === 'PENDING' || r.taskStatus === 'PROCESSING'" class="history-image history-image-placeholder">
-          <span style="font-size:14px;color:#999;">生成中...</span>
+          <span style="font-size:14px;color:#666666;">生成中...</span>
         </div>
         <!-- 正常效果图（一阶段直出 VTON 成功，或已采纳的记录）— 点击放大查看 -->
         <img v-else-if="r.vtonResultUrl" class="history-image" :src="r.vtonResultUrl" alt="效果图"
@@ -58,52 +65,52 @@
         <!-- VTON 失败：vtonResultUrl 为空，显示生成失败 -->
         <div v-else class="history-image history-image-placeholder">
           <span style="font-size:24px;">❌</span>
-          <span style="font-size:12px;color:#999;margin-top:4px;display:block;">换装失败</span>
+          <span style="font-size:12px;color:#666666;margin-top:4px;display:block;">换装失败</span>
         </div>
 
         <div class="history-info">
           <div class="history-title">
             搭配 #{{ r.taskId ? r.taskId.substring(0, 8) : '-' }}
             <!-- 状态标签 -->
-            <span v-if="isGenerating(r)" class="wardrobe-tag" style="background:#409eff;">生成中</span>
-            <span v-else-if="r.taskStatus === 'FAILED' || r.taskStatus === 'TIMEOUT'" class="wardrobe-tag" style="background:#f56c6c;">失败</span>
-            <span v-else-if="r.accepted === 1" class="wardrobe-tag" :style="r.acceptedAction === 'order' ? 'background:#ff9800;' : 'background:#67c23a;'">
+            <span v-if="isGenerating(r)" class="wardrobe-tag" style="background:#171717;">生成中</span>
+            <span v-else-if="r.taskStatus === 'FAILED' || r.taskStatus === 'TIMEOUT'" class="wardrobe-tag" style="background:#171717;">失败</span>
+            <span v-else-if="r.accepted === 1" class="wardrobe-tag" :style="r.acceptedAction === 'order' ? 'background:#555555;' : 'background:#333333;'">
               {{ r.acceptedAction === 'cart' ? '已加购' : (r.acceptedAction === 'order' ? '已下单' : '已满意') }}
             </span>
-            <span v-else-if="r.accepted === 0 && r.acceptedAction === 'pending'" class="wardrobe-tag" style="background:#e6a23c;">待采纳</span>
+            <span v-else-if="r.accepted === 0 && r.acceptedAction === 'pending'" class="wardrobe-tag" style="background:#444444;">待采纳</span>
             <span v-else-if="r.accepted === 0" class="wardrobe-tag" style="background:#999;">不满意</span>
-            <span v-else class="wardrobe-tag" style="background:#e6a23c;">未采纳</span>
+            <span v-else class="wardrobe-tag" style="background:#444444;">未采纳</span>
           </div>
 
           <!-- task 失败（整体生成失败，无单品信息） -->
           <div v-if="r.taskStatus === 'FAILED' || r.taskStatus === 'TIMEOUT'" class="history-items">
-            <div style="color:#f56c6c;">{{ r.errorMsg || '生成失败' }}</div>
+            <div style="color:#171717;">{{ r.errorMsg || '生成失败' }}</div>
           </div>
           <!-- 生成中提示（含用户选定模式占位记录：任务启动即入库、结果生成后更新） -->
           <div v-else-if="isGenerating(r)" class="history-items">
-            <div style="color:#409eff;">AI 正在生成搭配，请稍后查看...</div>
+            <div style="color:#171717;">AI 正在生成搭配，请稍后查看...</div>
           </div>
           <!-- 正常搭配详情（含 VTON 失败的情况，单品信息始终展示） -->
           <div v-else class="history-items">
             <!-- VTON 换装失败提示（一阶段直出：task 完成但 VTON 生成失败） -->
-            <div v-if="!r.vtonResultUrl" style="color:#e6a23c;padding:4px 0 8px;border-bottom:1px solid #f5f5f5;">
+            <div v-if="!r.vtonResultUrl" style="color:#444444;padding:4px 0 8px;border-bottom:1px solid #f5f5f5;">
               ⚠ 换装效果图生成失败，以下为 AI 推荐单品（可点"不满意"后重新生成）
             </div>
             <div v-for="(it, i) in parseOutfitJson(r.outfitJson)" :key="i"
                  style="display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid #f5f5f5;">
               <img :src="it.image" :alt="it.name" v-if="it.image"
                    style="width:48px;height:48px;object-fit:cover;border-radius:4px;border:1px solid #eee;"/>
-              <div v-else style="width:48px;height:48px;background:#f5f5f5;display:flex;align-items:center;justify-content:center;border-radius:4px;color:#999;font-size:12px;">无图</div>
+              <div v-else style="width:48px;height:48px;background:#f5f5f5;display:flex;align-items:center;justify-content:center;border-radius:4px;color:#666666;font-size:12px;">无图</div>
               <div style="flex:1;min-width:0;">
                 <div style="font-size:13px;color:#333;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
                   {{ it.name }}
                   <span v-if="it.source" class="wardrobe-tag" :title="sourceLabel(it)"
                         style="max-width:130px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:middle;">{{ sourceLabel(it) }}</span>
                 </div>
-                <div style="color:#999;font-size:12px;margin-top:2px;">
+                <div style="color:#666666;font-size:12px;margin-top:2px;">
                   {{ it.category || '-' }} · {{ it.color || '-' }} · {{ it.shopName || '-' }}
                 </div>
-                <div style="color:#e54346;font-size:13px;font-weight:bold;margin-top:2px;">￥{{ formatPrice(it.price) }}</div>
+                <div style="color:#171717;font-size:13px;font-weight:bold;margin-top:2px;">￥{{ formatPrice(it.price) }}</div>
               </div>
               <div style="display:flex;flex-direction:column;gap:4px;align-items:flex-end;flex-shrink:0;">
                 <a v-if="it.itemId" href="javascript:void(0)" class="btn-link" style="font-size:12px;"
@@ -111,7 +118,7 @@
               </div>
             </div>
             <div v-if="r.outfitJson && parseOutfitJson(r.outfitJson).length > 0" style="margin-top:8px;padding-top:8px;border-top:1px dashed #eee;">
-              <strong>总价：</strong><span class="ai-text-danger">￥{{ formatPrice(sumPrice(r)) }}</span>
+              <strong>需购商品合计：</strong><span class="ai-text-danger">￥{{ formatPrice(sumPrice(r)) }}</span>
               <span v-if="r.creditsConsumed" style="margin-left:12px;" class="ai-text-muted">消耗 {{ r.creditsConsumed }} credits</span>
             </div>
           </div>
@@ -133,31 +140,31 @@
               <!-- 满意或未表态（accepted=1 或 accepted=0 且 action=pending）：加购/下单 -->
               <template v-if="r.accepted === 1 || (r.accepted === 0 && r.acceptedAction === 'pending')">
                 <button v-if="r.vtonResultUrl"
-                        class="btn-link" @click="reorderAll(r)" style="color:#67c23a;">加购整套</button>
+                        class="btn-link" @click="reorderAll(r)" style="color:#333333;">加购整套</button>
                 <button v-if="r.vtonResultUrl"
-                        class="btn-link" @click="orderOutfit(r)" style="color:#ff9800;">立即下单</button>
+                        class="btn-link" @click="orderOutfit(r)" style="color:#555555;">立即下单</button>
               </template>
               <!-- 不满意（accepted=0 且 action=rejected）：反馈调整 + 重新搭配 -->
               <template v-else-if="r.accepted === 0 && r.acceptedAction === 'rejected'">
-                <button class="btn-link" @click="openHistoryFeedback(r)" style="color:#409eff;">💬 反馈调整</button>
-                <a href="/outfit-agent.html" class="btn-link" style="color:#409eff;">重新搭配</a>
+                <button class="btn-link" @click="openHistoryFeedback(r)" style="color:#171717;">💬 反馈调整</button>
+                <a href="/outfit-agent.html" class="btn-link" style="color:#171717;">重新搭配</a>
               </template>
 
               <!-- 表态区：满意/不满意 toggle（可反复切换） -->
               <span style="color:#ccc;margin:0 4px;">|</span>
               <button class="btn-link" @click="toggleSatisfied(r)"
-                      :style="r.accepted === 1 ? 'color:#67c23a;font-weight:bold;' : 'color:#67c23a;'">
+                      :style="r.accepted === 1 ? 'color:#333333;font-weight:bold;' : 'color:#333333;'">
                 {{ r.accepted === 1 ? '✓ 满意' : '满意' }}
               </button>
               <button class="btn-link" @click="toggleUnsatisfied(r)"
-                      :style="r.accepted === 0 && r.acceptedAction === 'rejected' ? 'color:#909399;font-weight:bold;' : 'color:#909399;'">
+                      :style="r.accepted === 0 && r.acceptedAction === 'rejected' ? 'color:#767676;font-weight:bold;' : 'color:#767676;'">
                 {{ r.accepted === 0 && r.acceptedAction === 'rejected' ? '✓ 不满意' : '不满意' }}
               </button>
             </template>
 
             <a v-if="isGenerating(r) || r.taskStatus === 'PENDING' || r.taskStatus === 'PROCESSING'" :href="'/outfit-result.html?taskId=' + r.taskId + '&stage=vton'" class="btn-link">查看进度 →</a>
             <a v-else-if="r.taskId" :href="'/outfit-result.html?taskId=' + r.taskId + '&stage=vton'" class="btn-link">查看搭配 →</a>
-            <button v-if="r.id" class="btn-link" @click="removeRecord(r.id)" style="color:#e54346;">删除</button>
+            <button v-if="r.id" class="btn-link" @click="removeRecord(r.id)" style="color:#171717;">删除</button>
           </div>
         </div>
       </div>
@@ -200,6 +207,8 @@ new Vue({
     list: [],
     activeTab: 'all',
     loading: false,
+    loadError: false,
+    listRequestVersion: 0,
     previewUrl: '',
     counts: { all: 0, processing: 0, accepted: 0, unaccepted: 0, rejected: 0, failed: 0 },
     // 多轮反馈对话框（与 outfit-result.html 对齐）
@@ -266,7 +275,7 @@ new Vue({
       return !r.outfitJson || this.parseOutfitJson(r.outfitJson).length === 0;
     },
     sumPrice(r) {
-      return this.parseOutfitJson(r.outfitJson).reduce((s, it) => s + (Number(it.price) || 0), 0);
+      return this.parseOutfitJson(r.outfitJson).filter(it => it.source !== "wardrobe").reduce((s, it) => s + (Number(it.price) || 0), 0);
     },
     switchTab(t) {
       this.activeTab = t;
@@ -286,15 +295,19 @@ new Vue({
       } catch (e) { /* ignore */ }
     },
     async loadList() {
-      this.loading = true;
+      const requestVersion = ++this.listRequestVersion;
+      const tab = this.activeTab;
+      this.loading = true; this.loadError = false;
       try {
-        const res = await axios.get('/items/outfit/history?tab=' + this.activeTab);
+        const res = await axios.get('/items/outfit/history?tab=' + tab);
+        if (requestVersion !== this.listRequestVersion) return;
         this.list = Array.isArray(res) ? res : [];
       } catch (err) {
-        util.toast('加载历史失败', 'error');
+        if (requestVersion !== this.listRequestVersion) return;
+        this.loadError = true;
         this.list = [];
       } finally {
-        this.loading = false;
+        if (requestVersion === this.listRequestVersion) this.loading = false;
       }
     },
     previewPhoto(url) {
@@ -477,11 +490,11 @@ new Vue({
     goOrderConfirm(items, ctx) {
       const selected = (items || []).filter(it => it.itemId).map(it => ({
         itemId: it.itemId,
+        skuId: it.skuId,
+        fromOutfit: true,
         num: 1,
         name: it.name || '',
         image: it.image || it.imageUrl || '',
-        price: it.price != null ? it.price : (it.newPrice != null ? it.newPrice : 0),
-        stock: it.stock != null ? it.stock : 999,
       }));
       if (selected.length === 0) {
         util.toast('无可下单商品（缺少商品 ID）', 'info');

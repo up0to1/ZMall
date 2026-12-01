@@ -1,10 +1,22 @@
+function portalSessionStore() {
+  return typeof sessionStorage !== 'undefined' && sessionStorage.getItem('token') ? sessionStorage : localStorage;
+}
+function clearPortalSession() {
+  for (const store of [localStorage, sessionStorage]) {
+    store.removeItem('token');
+    store.removeItem('user-info');
+    store.removeItem('zm-admin-token');
+    store.removeItem('zm-admin-user');
+  }
+  document.cookie = 'zm_admin_token=;path=/;max-age=0';
+}
 // 设置后台服务地址
 axios.defaults.baseURL = "/api";
 axios.defaults.timeout = 15000;
 // request拦截器
 axios.interceptors.request.use(
   config => {
-    const token = localStorage.getItem("token")
+    const token = portalSessionStore().getItem("token")
     if (token) config.headers['authorization'] = 'Bearer ' + token
     return config
   }
@@ -18,8 +30,7 @@ axios.interceptors.response.use(
     if (status === 401) {
       // 认证失败，需要重新登录
       console.warn('[401拦截] URL=' + (err.config && err.config.url) + ', 即将清除token并跳转登录页');
-      localStorage.removeItem("user-info")
-      localStorage.removeItem("token")
+      clearPortalSession()
       location.href = "/login.html?return=" + encodeURIComponent(location.href);
     } else if (status === 403 && data.errorCode !== 'CONCURRENT') {
       // v3.1 credits 不足（非并发限流）：交由调用方自行处理（弹余额不足对话框）
@@ -55,19 +66,18 @@ axios.interceptors.response.use(
 )
 const util = {
   isLogin(){
-    return !!localStorage.getItem("user-info");
+    return !!portalSessionStore().getItem("user-info");
   },
   logout(){
     // JWT 无状态：后端暂无 logout 接口，token 过期前仍有效
     // 清除 localStorage 后刷新页面，token 从内存中移除
-    localStorage.removeItem("user-info")
-    localStorage.removeItem("token")
+    clearPortalSession()
     location.reload();
   },
   getUserId() {
     // v3.1：从 localStorage 的 user-info 解析 userId
     // 兼容旧版直接存 {id} 与新版存 {user:{id}} 两种格式
-    const info = JSON.parse(localStorage.getItem("user-info") || '{}');
+    const info = JSON.parse(portalSessionStore().getItem("user-info") || '{}');
     return info.id || (info.user && info.user.id) || null;
   },
   getUrlParam(name) {
@@ -161,7 +171,7 @@ const util = {
       localStorage.setItem(key, JSON.stringify(obj))
     },
     get(key) {
-      return JSON.parse(localStorage.getItem(key))
+      return JSON.parse((key === "user-info" ? portalSessionStore() : localStorage).getItem(key))
     }
   },
   // ===== 用户城市定位（天气服务用）=====

@@ -1,0 +1,80 @@
+name: zmall-test
+
+services:
+  inventory-mysql:
+    image: ${INVENTORY_MYSQL_IMAGE:?Existing MySQL image required}
+    container_name: zmall-test-inventory-mysql
+    profiles: [inventory]
+    labels:
+      com.zmall.deploy.role: inventory
+      com.zmall.deploy.mode: inventory
+      mallwork.purpose: isolated-inventory-tests
+    environment:
+      MYSQL_ROOT_PASSWORD: test-only-root
+      MYSQL_ROOT_HOST: "%"
+      MYSQL_DATABASE: zmall_test_inventory
+    ports:
+      - "127.0.0.1:33077:3306"
+    volumes:
+      - inventory-mysql-data:/var/lib/mysql
+    networks: [inventory-net]
+    mem_limit: 768m
+    cpus: 1
+    restart: "no"
+    healthcheck:
+      test: [CMD-SHELL, 'MYSQL_PWD="$$MYSQL_ROOT_PASSWORD" mysql -uroot -e "SELECT 1" >/dev/null']
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  inventory-seata:
+    image: ${INVENTORY_SEATA_IMAGE:?Existing Seata image required}
+    container_name: zmall-test-inventory-seata
+    profiles: [inventory]
+    labels:
+      com.zmall.deploy.role: inventory
+      com.zmall.deploy.mode: inventory
+      mallwork.purpose: inventory-isolated-test
+    environment:
+      JAVA_TOOL_OPTIONS: -Xmx256m -XX:MaxDirectMemorySize=128m
+      SPRING_CONFIG_ADDITIONAL_LOCATION: file:/inventory-test/tc-application.yaml
+    ports:
+      - "127.0.0.1:18091:18091"
+    volumes:
+      - ../tests/fixtures/seata:/inventory-test:ro
+      - ${INVENTORY_CONNECTOR_JAR:?Existing Connector JAR required}:/seata-server/libs/mysql-connector-java-8.0.30.jar:ro
+    networks: [inventory-net]
+    mem_limit: 640m
+    cpus: 1
+    restart: "no"
+    depends_on:
+      inventory-mysql:
+        condition: service_healthy
+
+  inventory-cache-redis:
+    image: ${INVENTORY_REDIS_IMAGE:?Existing Redis image required}
+    container_name: zmall-test-inventory-cache-redis
+    profiles: [inventory]
+    labels:
+      com.zmall.deploy.role: inventory
+      com.zmall.deploy.mode: inventory
+      mallwork.purpose: isolated-item-cache-tests
+    command: [redis-server, --appendonly, "no", --save, ""]
+    tmpfs:
+      - /data:rw,noexec,nosuid,size=64m
+    ports:
+      - "127.0.0.1::6379"
+    networks: [inventory-net]
+    mem_limit: 128m
+    cpus: 0.5
+    restart: "no"
+
+volumes:
+  inventory-mysql-data:
+    external: true
+    # Missing binding must fail rather than silently initialize a fresh database.
+    name: ${INVENTORY_MYSQL_VOLUME:?Bind the existing isolated test volume explicitly}
+
+networks:
+  inventory-net:
+    name: zmall-test_inventory-net

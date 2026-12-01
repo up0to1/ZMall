@@ -1,0 +1,27 @@
+{
+  "seata": {
+    "enabled": true,
+    "tx-service-group": "zmall_tx_group",
+    "enable-auto-data-source-proxy": true,
+    "config": {
+      "type": "file"
+    },
+    "service": {
+      "vgroup-mapping": {
+        "zmall_tx_group": "default"
+      }
+    },
+    "registry": {
+      "type": "nacos",
+      "nacos": {
+        "server-addr": "${NACOS_SERVER:nacos:8848}",
+        "application": "seata-server",
+        "group": "SEATA_GROUP",
+        "cluster": "default",
+        "username": "nacos",
+        "password": "${NACOS_PASSWORD}"
+      }
+    }
+  }
+}
+

@@ -1,0 +1,28 @@
+map $http_upgrade $connection_upgrade {
+    default upgrade;
+    '' close;
+}
+upstream zmall_gateway { server ${GATEWAY_UPSTREAM}; }
+server {
+    listen 18080;
+    root /usr/share/nginx/html/zmall-portal;
+    index index.html;
+    location ^~ /zm-refresh-admin/ {
+        root /usr/share/nginx/html;
+        try_files $uri $uri/ =404;
+        add_header Cache-Control 'no-cache';
+    }
+    include /etc/nginx/zmall-proxy.conf;
+}
+server {
+    listen 18081;
+    root /usr/share/nginx/html/zmall-admin;
+    index items.html;
+    include /etc/nginx/zmall-proxy.conf;
+}
+server {
+    listen 18082;
+    root /usr/share/nginx/html/zm-refresh-admin;
+    index index.html;
+    include /etc/nginx/zmall-proxy.conf;
+}

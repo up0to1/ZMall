@@ -1,5 +1,6 @@
 package com.hmall.cart.service.impl;
 
+import com.hmall.api.dto.OrderDetailDTO;
 import cn.hutool.core.util.StrUtil;
 import cn.hutool.json.JSONUtil;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
@@ -60,19 +61,47 @@ public class CartServiceImpl extends ServiceImpl<CartMapper, Cart> implements IC
 
     @Override
     public void addItem2Cart(CartFormDTO cartFormDTO) {
-        // 1.获取登录用户
-        Long userId = UserContext.getUser();
+        if (cartFormDTO == null || cartFormDTO.getItemId() == null || cartFormDTO.getItemId() <= 0) {
+            throw new BizIllegalException("商品无效");
+        }
 
-        // 2.判断是否已经存在（按 skuId 维度，skuId 为空时退化为 item 维度）
-        if(checkSkuExists(cartFormDTO.getItemId(), cartFormDTO.getSkuId(), userId)){
+        // Validate the current item and SKU before reusing or incrementing a cart row.
+        Long userId = UserContext.getUser();
+        Long itemId = cartFormDTO.getItemId();
+        ItemDTO item = itemClient.queryItemById(itemId);
+        if (item == null) {
+            throw new BizIllegalException("商品不存在");
+        }
+        if (!Integer.valueOf(1).equals(item.getStatus()) || !Integer.valueOf(1).equals(item.getItemType())) {
+            throw new BizIllegalException("商品不可售或需要秒杀通道");
+        }
+
+        Long requestedSkuId = cartFormDTO.getSkuId();
+        SkuDTO sku = requestedSkuId == null
+                ? skuClient.queryDefaultSkuBySpuId(itemId)
+                : skuClient.querySkuById(requestedSkuId);
+        if (sku == null || sku.getId() == null || !itemId.equals(sku.getSpuId())
+                || !Integer.valueOf(1).equals(sku.getStatus())) {
+            throw new BizIllegalException("商品规格不存在、不可售或不属于该商品");
+        }
+
+        Long resolvedSkuId = sku.getId();
+        Long existingSkuId = resolvedSkuId;
+        boolean exists = checkSkuExists(itemId, resolvedSkuId, userId);
+        if (!exists && requestedSkuId == null && checkSkuExists(itemId, null, userId)) {
+            // Preserve compatibility with a valid old cart row that has no sku_id.
+            existingSkuId = null;
+            exists = true;
+        }
+        if (exists) {
             // 2.1.存在，则更新数量
-            baseMapper.updateNum(cartFormDTO.getItemId(), cartFormDTO.getSkuId(), userId);
+            baseMapper.updateNum(itemId, existingSkuId, userId);
             // P1-11修复：若本次属于套装加购（bundleId 非空），同步给已存在记录打上 bundle_id 标记，
             // 保证同一套装的多件商品在购物车中可被识别（仅 bundleId 非空时执行，普通加购不受影响）
             if (cartFormDTO.getBundleId() != null) {
                 lambdaUpdate()
                         .eq(Cart::getUserId, userId)
-                        .eq(Cart::getItemId, cartFormDTO.getItemId())
+                        .eq(Cart::getItemId, itemId)
                         .set(Cart::getBundleId, cartFormDTO.getBundleId())
                         .update();
             }
@@ -88,33 +117,10 @@ public class CartServiceImpl extends ServiceImpl<CartMapper, Cart> implements IC
         cart.setUserId(userId);
         // 3.3.查询商品信息，补充name、price、image等快照字段
         //    （前端仅传itemId，cart表的name字段为NOT NULL，需后端填充）
-        ItemDTO item = itemClient.queryItemById(cartFormDTO.getItemId());
-        if (item == null) {
-            throw new BizIllegalException("商品不存在");
-        }
-        // 3.4.按 skuId 查询 SKU，优先取 SKU 的价格/图片（多SKU场景下不同规格价格不同）
-        //    skuId 为空时兜底取默认 SKU；若仍无 SKU，回退用 item 表的 price/image
-        Long skuId = cartFormDTO.getSkuId();
-        SkuDTO sku = null;
-        if (skuId != null) {
-            sku = skuClient.querySkuById(skuId);
-            if (sku == null) {
-                throw new BizIllegalException("SKU 不存在");
-            }
-        } else {
-            sku = skuClient.queryDefaultSkuBySpuId(cartFormDTO.getItemId());
-        }
-        if (sku != null) {
-            cart.setSkuId(sku.getId());
-            cart.setName(StrUtil.isNotBlank(sku.getName()) ? sku.getName() : item.getName());
-            cart.setPrice(sku.getPrice() != null ? sku.getPrice() : item.getPrice());
-            cart.setImage(StrUtil.isNotBlank(sku.getImage()) ? sku.getImage() : item.getImage());
-        } else {
-            // 兜底：商品未配置 SKU，用 item 表字段
-            cart.setName(item.getName());
-            cart.setPrice(item.getPrice());
-            cart.setImage(item.getImage());
-        }
+        cart.setSkuId(sku.getId());
+        cart.setName(StrUtil.isNotBlank(sku.getName()) ? sku.getName() : item.getName());
+        cart.setPrice(sku.getPrice() != null ? sku.getPrice() : item.getPrice());
+        cart.setImage(StrUtil.isNotBlank(sku.getImage()) ? sku.getImage() : item.getImage());
         cart.setNum(1);
         // 3.5.保存到数据库（bundleId 由 3.1 的 copyBean 写入，为空表示普通加购）
         save(cart);
@@ -285,6 +291,39 @@ public class CartServiceImpl extends ServiceImpl<CartMapper, Cart> implements IC
     }
 
     @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void checkoutRows(Long owner, List<OrderDetailDTO> rows) {
+        if (!io.seata.core.context.RootContext.inGlobalTransaction()) {
+            throw new BizIllegalException("购物车结算需要有效的订单事务");
+        }
+        if (rows == null || rows.isEmpty() || rows.size() > 100) throw new BizIllegalException("购物车条目无效");
+        for (OrderDetailDTO row : rows) {
+            if (row == null || row.getCartRowId() == null || row.getItemId() == null || row.getSkuId() == null
+                    || row.getNum() == null || row.getNum() <= 0 || row.getCartOriginalNum() == null
+                    || row.getCartOriginalNum() <= 0) throw new BizIllegalException("购物车条目无效");
+            Cart existing = getById(row.getCartRowId());
+            if (existing == null || !owner.equals(existing.getUserId()) || !row.getItemId().equals(existing.getItemId())) {
+                throw new BizIllegalException("购物车已变化，请刷新后重新结算");
+            }
+            Long sku = existing.getSkuId();
+            if (sku == null) {
+                SkuDTO defaultSku = skuClient.queryDefaultSkuBySpuId(row.getItemId());
+                sku = defaultSku == null ? null : defaultSku.getId();
+            }
+            if (!row.getSkuId().equals(sku)) throw new BizIllegalException("购物车规格已变化，请刷新后重新结算");
+            var selected = lambdaUpdate().eq(Cart::getId, row.getCartRowId())
+                    .eq(Cart::getUserId, owner).eq(Cart::getItemId, row.getItemId()).eq(Cart::getNum, row.getCartOriginalNum())
+                    .eq(existing.getSkuId() != null, Cart::getSkuId, existing.getSkuId())
+                    .isNull(existing.getSkuId() == null, Cart::getSkuId);
+            int remainder = row.getCartOriginalNum() - row.getNum();
+            boolean consumed = remainder > 0 ? selected.set(Cart::getNum, remainder).update() : selected.remove();
+            if (!consumed) {
+                throw new BizIllegalException("购物车已变化，请刷新后重新结算");
+            }
+        }
+    }
+
+    @Override
     @Transactional
     public void removeByItemIds(Long userId, Collection<Long> itemIds) {
         // 1.构建删除条件，userId和itemId
@@ -315,7 +354,7 @@ public class CartServiceImpl extends ServiceImpl<CartMapper, Cart> implements IC
     private void checkCartsFull(Long userId) {
         int count = lambdaQuery().eq(Cart::getUserId, userId).count();
         if (count >= cartProPerties.getMaxItems()) {
-            throw new BizIllegalException(StrUtil.format("用户购物车课程不能超过{}", cartProPerties.getMaxItems()));
+            throw new BizIllegalException(StrUtil.format("用户购物车商品不能超过{}件", cartProPerties.getMaxItems()));
         }
     }
 

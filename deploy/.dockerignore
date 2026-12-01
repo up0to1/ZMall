@@ -1,0 +1,9 @@
+.venv
+runtime
+backups
+restore-*
+build-resources
+tests
+**/__pycache__
+env
+vendor

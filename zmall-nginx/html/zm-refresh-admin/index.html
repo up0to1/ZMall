@@ -3,24 +3,26 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Michael杂货铺后台管理系统</title>
-    <link rel="stylesheet" href="https://unpkg.com/element-ui/lib/theme-chalk/index.css">
+    <title>ZMall 商家工作台</title>
+    <link rel="stylesheet" href="css/element.css">
     <link rel="stylesheet" href="css/main.css">
+    <link rel="stylesheet" href="css/workbench.css">
 </head>
-<body>
+<body class="zma-admin">
+    <a class="zma-skip" href="#zma-main">跳至主内容</a>
     <div id="app">
-        <div class="admin-layout">
+        <div class="admin-layout" @keydown.esc="closeNavigation">
             <header class="admin-header">
+                <button id="zma-nav-toggle" ref="navToggle" class="zma-nav-toggle" type="button" :aria-label="navOpen ? '关闭导航' : '打开导航'" :aria-expanded="String(navOpen)" aria-controls="zma-navigation" @click="toggleNavigation"><i class="el-icon-menu" aria-hidden="true"></i></button>
                 <div class="logo-area">
-                    <span class="logo-text">Michael杂货铺</span>
-                    <span class="logo-sub">后台管理系统</span>
+                    <span class="logo-text">ZMall</span>
+                    <span class="logo-sub">商家工作台</span>
                 </div>
                 <div class="header-right">
-                    <span style="color:rgba(255,255,255,0.7);font-size:13px;">欢迎回来</span>
                     <el-dropdown @command="handleCommand">
                         <span class="el-dropdown-link">
-                            <i class="el-icon-user-solid" style="color:#e54346;"></i>
-                            {{user.username || '管理员'}}
+                            <i class="el-icon-user-solid"></i>
+                            <span class="zma-user-name" :title="user.username">{{user.username || '管理员'}}</span>
                             <i class="el-icon-arrow-down el-icon--right"></i>
                         </span>
                         <el-dropdown-menu slot="dropdown">
@@ -32,62 +34,60 @@
                 </div>
             </header>
             <div class="admin-container">
-                <aside class="admin-aside">
-                    <el-menu :default-active="currentMenu" background-color="#1a1a2e" text-color="rgba(255,255,255,0.7)" active-text-color="#e54346" @select="handleMenuSelect">
+                <button v-if="navOpen && narrow" class="zma-nav-backdrop" aria-label="关闭导航" @click="closeNavigation"></button>
+                <aside id="zma-navigation" class="admin-aside" v-show="!narrow || navOpen" :role="narrow ? 'dialog' : 'navigation'" :aria-modal="narrow && navOpen ? 'true' : null" aria-label="工作台导航" @keydown.tab="trapNavigation">
+                    <button v-if="narrow" type="button" class="zma-nav-close" aria-label="关闭导航" @click="closeNavigation">关闭导航</button>
+                    <el-menu :default-active="currentMenu" :default-openeds="['goods','order','stats','coupon','seckill','comment','fans','ai-model','setting']" background-color="#FFFFFF" text-color="#666666" active-text-color="#171717" @select="handleMenuSelect">
                         <el-menu-item index="dashboard">
                             <i class="el-icon-data-analysis"></i>
-                            <span>首页</span>
+                            <span>运营概览</span>
                         </el-menu-item>
                         <el-submenu index="goods">
                             <template slot="title">
                                 <i class="el-icon-goods"></i>
-                                <span>商品管理</span>
+                                <span>商品与库存</span>
                             </template>
                             <el-menu-item index="goods-list">商品列表</el-menu-item>
                             <el-menu-item index="goods-stock">库存管理</el-menu-item>
+                            <el-menu-item index="goods-replenishment">补货与采购</el-menu-item>
                             <el-menu-item index="goods-category">商品分类</el-menu-item>
                         </el-submenu>
                         <el-submenu index="order">
                             <template slot="title">
                                 <i class="el-icon-s-order"></i>
-                                <span>订单管理</span>
+                                <span>交易</span>
                             </template>
                             <el-menu-item index="order-list">订单列表</el-menu-item>
                         </el-submenu>
-                        <el-submenu index="stats">
-                            <template slot="title">
-                                <i class="el-icon-data-line"></i>
-                                <span>数据统计</span>
-                            </template>
-                            <el-menu-item index="profit-stats">利润统计</el-menu-item>
-                            <el-menu-item index="ai-stats">AI 数据看板</el-menu-item>
-                        </el-submenu>
+                        <el-menu-item-group title="营销">
                         <el-submenu index="coupon">
                             <template slot="title">
                                 <i class="el-icon-ticket"></i>
-                                <span>优惠券管理</span>
+                                <span>优惠券</span>
                             </template>
                             <el-menu-item index="coupon-list">优惠券列表</el-menu-item>
                         </el-submenu>
                         <el-submenu index="seckill">
                             <template slot="title">
                                 <i class="el-icon-lightning"></i>
-                                <span>秒杀管理</span>
+                                <span>秒杀</span>
                             </template>
                             <el-menu-item index="seckill-item">秒杀商品</el-menu-item>
                             <el-menu-item index="seckill-coupon">秒杀优惠券</el-menu-item>
                         </el-submenu>
+                        </el-menu-item-group>
+                        <el-menu-item-group title="社交与 AI">
                         <el-submenu index="comment">
                             <template slot="title">
                                 <i class="el-icon-chat-dot-round"></i>
-                                <span>评价管理</span>
+                                <span>评价</span>
                             </template>
                             <el-menu-item index="comment-list">评价列表</el-menu-item>
                         </el-submenu>
                         <el-submenu index="fans">
                             <template slot="title">
                                 <i class="el-icon-star-on"></i>
-                                <span>粉丝管理</span>
+                                <span>粉丝</span>
                             </template>
                             <el-menu-item index="fans-list">粉丝列表</el-menu-item>
                             <el-menu-item index="fans-feed">推送管理</el-menu-item>
@@ -95,11 +95,20 @@
                         <el-submenu index="ai-model">
                             <template slot="title">
                                 <i class="el-icon-magic-stick"></i>
-                                <span>AI 模特图</span>
+                                <span>AI 模特图 · 调整中</span>
                             </template>
                             <el-menu-item index="ai-model-system-images">模特图池</el-menu-item>
                             <el-menu-item index="ai-model-generate">生成模特图</el-menu-item>
                             <el-menu-item index="ai-model-tasks">任务列表</el-menu-item>
+                        </el-submenu>
+                        </el-menu-item-group>
+                        <el-submenu index="stats">
+                            <template slot="title">
+                                <i class="el-icon-data-line"></i>
+                                <span>统计</span>
+                            </template>
+                            <el-menu-item index="profit-stats">利润统计</el-menu-item>
+                            <el-menu-item index="ai-stats">AI 数据看板</el-menu-item>
                         </el-submenu>
                         <el-submenu index="setting">
                             <template slot="title">
@@ -111,7 +120,9 @@
                         </el-submenu>
                     </el-menu>
                 </aside>
-                <main class="admin-main">
+                <main id="zma-main" class="admin-main" tabindex="-1" :inert="narrow && navOpen ? '' : null">
+                    <p v-if="shopState === 'FROZEN'" role="status">店铺经营已冻结。可以处理历史订单和售后，商品需在解冻后逐项确认上架。</p>
+                    <p v-else-if="shopState && shopState !== 'ACTIVE'" role="status">暂无法确认店铺可经营，请刷新查看最新状态。</p>
                     <div v-if="currentMenu==='dashboard'">
                         <dashboard-page ref="dashboard"></dashboard-page>
                     </div>
@@ -120,6 +131,9 @@
                     </div>
                     <div v-if="currentMenu==='goods-stock'">
                         <goods-stock-page ref="goodsStock"></goods-stock-page>
+                    </div>
+                    <div v-if="currentMenu==='goods-replenishment'">
+                        <goods-replenishment-page ref="goodsReplenishment"></goods-replenishment-page>
                     </div>
                     <div v-if="currentMenu==='goods-category'">
                         <goods-category-page ref="goodsCategory"></goods-category-page>
@@ -171,16 +185,21 @@
         </div>
     </div>
 
-    <script src="https://unpkg.com/vue@2/dist/vue.js"></script>
-    <script src="https://unpkg.com/element-ui/lib/index.js"></script>
-    <script src="https://unpkg.com/axios/dist/axios.min.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/echarts@5/dist/echarts.min.js"></script>
+    <script src="js/vendor/vue.js"></script>
+    <script src="js/vendor/element.js"></script>
+    <script src="js/vendor/axios.min.js"></script>
+    <script src="js/vendor/echarts-5.6.0.min.js"></script>
     <script src="js/common.js"></script>
+    <script src="/shared/wallet-recharge.js"></script>
+    <script src="js/components/native-labels.js"></script>
+    <script src="js/components/workbench.js"></script>
     <script src="js/pages/dashboard.js"></script>
     <script src="js/pages/goods/list.js"></script>
+    <script src="js/components/legacy-return-receipts.js"></script>
     <script src="js/pages/goods/stock.js"></script>
+    <script src="js/pages/goods/replenishment.js"></script>
     <script src="js/pages/goods/category.js"></script>
-    <script src="js/pages/order/list.js"></script>
+    <script src="/shared/store-packages.js"></script><script src="js/pages/order/list.js"></script>
     <script src="js/pages/stats/profit.js"></script>
     <script src="js/pages/stats/ai-stats.js"></script>
     <script src="js/pages/coupon/list.js"></script>
@@ -209,12 +228,56 @@
             data() {
                 return {
                     currentMenu: 'dashboard',
+                    shopState: null,
+                    navOpen: false,
+                    narrow: window.innerWidth < 960,
                     user: ZM.getUser()
                 };
             },
+            mounted() {
+                this.refreshShopState();
+                window.addEventListener('focus', this.refreshShopState);
+                this.navigationResize = () => { this.narrow = window.innerWidth < 960; if (!this.narrow) this.navOpen = false; };
+                window.addEventListener('resize', this.navigationResize);
+            },
+            beforeDestroy() {
+                window.removeEventListener('resize', this.navigationResize);
+                window.removeEventListener('focus', this.refreshShopState);
+            },
             methods: {
+                async refreshShopState() {
+                    try {
+                        const shop = await ZM.http.get('/shop/onboarding/my-shop-state');
+                        this.shopState = shop.state || 'UNKNOWN';
+                    } catch (_) {
+                        this.shopState = 'UNKNOWN';
+                    }
+                },
+                toggleNavigation() {
+                    if (this.navOpen) return this.closeNavigation();
+                    this.navOpen = true;
+                    this.$nextTick(() => { const first = document.querySelector('#zma-navigation button, #zma-navigation [tabindex="0"]'); if (first) first.focus(); });
+                },
+                closeNavigation() {
+                    if (!this.navOpen) return;
+                    this.navOpen = false;
+                    this.$nextTick(() => this.$refs.navToggle.focus());
+                },
+                trapNavigation(event) {
+                    if (!this.narrow || !this.navOpen) return;
+                    const controls = Array.from(document.querySelectorAll('#zma-navigation button:not([disabled]), #zma-navigation [role="menuitem"]'))
+                        .filter(el => el.getClientRects().length && !el.disabled);
+                    if (!controls.length) return;
+                    const currentIndex = controls.indexOf(document.activeElement);
+                    const nextIndex = event.shiftKey
+                        ? (currentIndex <= 0 ? controls.length - 1 : currentIndex - 1)
+                        : (currentIndex < 0 || currentIndex >= controls.length - 1 ? 0 : currentIndex + 1);
+                    event.preventDefault();
+                    controls[nextIndex].focus();
+                },
                 handleMenuSelect(index) {
                     this.currentMenu = index;
+                    this.closeNavigation();
                 },
                 handleCommand(cmd) {
                     if (cmd === 'logout') {
@@ -231,3 +294,4 @@
     </script>
 </body>
 </html>
+

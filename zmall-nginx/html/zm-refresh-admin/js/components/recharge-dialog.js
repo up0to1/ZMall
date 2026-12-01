@@ -103,7 +103,7 @@ Vue.component('recharge-dialog', {
                width="560px"
                :close-on-click-modal="false"
                @close="handleClose">
-      <div style="margin-bottom:16px;padding:12px;background:#f5f7fa;border-radius:4px;">
+      <div style="margin-bottom:16px;padding:12px;background:#FAFAFA;border-radius:4px;">
         <p style="margin:0 0 6px;"><strong>当前 credits 余额：</strong>{{ currentBalance }} credits</p>
         <p style="margin:0;"><strong>钱包余额：</strong>￥{{ walletYuan }}</p>
       </div>
@@ -112,20 +112,20 @@ Vue.component('recharge-dialog', {
       <el-radio-group v-model="selectedPkg" style="display:block;">
         <div v-for="pkg in packages" :key="pkg.id"
              style="display:flex;align-items:center;padding:12px;margin-bottom:8px;
-                    border:1px solid #e4e7ed;border-radius:4px;cursor:pointer;"
-             :style="{borderColor: selectedPkg === pkg.id ? '#409eff' : '#e4e7ed',
-                       background: selectedPkg === pkg.id ? '#ecf5ff' : '#fff'}"
+                    border:1px solid #E3E3E3;border-radius:4px;cursor:pointer;"
+             :style="{borderColor: selectedPkg === pkg.id ? '#171717' : '#E3E3E3',
+                       background: selectedPkg === pkg.id ? '#F5F5F5' : '#fff'}"
              @click="selectPkg(pkg.id)">
           <el-radio :label="pkg.id" style="margin-right:12px;">
             <span></span>
           </el-radio>
           <div style="flex:1;display:flex;justify-content:space-between;align-items:center;">
             <div>
-              <span style="font-size:16px;font-weight:bold;color:#303133;">{{ pkg.credits }} credits</span>
+              <span style="font-size:16px;font-weight:bold;color:#333333;">{{ pkg.credits }} credits</span>
               <el-tag v-if="pkg.recommended" type="warning" size="mini" style="margin-left:8px;">⭐ 推荐</el-tag>
-              <div style="font-size:12px;color:#909399;margin-top:2px;">{{ pkg.desc }}</div>
+              <div style="font-size:12px;color:#767676;margin-top:2px;">{{ pkg.desc }}</div>
             </div>
-            <div style="font-size:18px;font-weight:bold;color:#e6a23c;">￥{{ pkg.priceYuan }}</div>
+            <div style="font-size:18px;font-weight:bold;color:#444444;">￥{{ pkg.priceYuan }}</div>
           </div>
         </div>
       </el-radio-group>
@@ -136,13 +136,13 @@ Vue.component('recharge-dialog', {
         </template>
       </el-alert>
 
-      <div style="padding:12px;border-top:1px solid #ebeef5;">
+      <div style="padding:12px;border-top:1px solid #EAEAEA;">
         <p style="margin:4px 0;font-size:14px;color:#555;">
           <strong>应付：</strong>￥{{ selectedPackage.priceYuan }}
         </p>
-        <p style="margin:4px 0;font-size:13px;color:#909399;">
+        <p style="margin:4px 0;font-size:13px;color:#767676;">
           支付方式：钱包余额（￥{{ walletYuan }}）
-          <span v-if="walletBalance < selectedPackage.priceFen" style="color:#f56c6c;">
+          <span v-if="walletBalance < selectedPackage.priceFen" style="color:#171717;">
             余额不足，请先充值钱包
           </span>
         </p>

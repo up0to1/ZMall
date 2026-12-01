@@ -2,8 +2,13 @@ package com.hmall.social.service.impl;
 
 import cn.hutool.core.bean.BeanUtil;
 import cn.hutool.core.util.StrUtil;
+import cn.hutool.crypto.digest.DigestUtil;
+import cn.hutool.json.JSONConfig;
+import cn.hutool.json.JSONUtil;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.hmall.api.client.ItemClient;
+import com.hmall.api.client.ShopActivityTradeClient;
 import com.hmall.common.domain.PageDTO;
 import com.hmall.api.dto.FansStatsDTO;
 import com.hmall.api.vo.FansVO;
@@ -15,6 +20,8 @@ import com.hmall.common.utils.BeanUtils;
 import com.hmall.common.utils.RabbitMqHelper;
 import com.hmall.common.utils.UserContext;
 import com.hmall.common.exception.BadRequestException;
+import com.hmall.common.exception.CommonException;
+import com.hmall.common.exception.ForbiddenException;
 import com.hmall.api.dto.ShopFeedDTO;
 import com.hmall.social.domain.dto.ShopProfileDTO;
 import com.hmall.social.domain.dto.ShopSimpleDTO;
@@ -27,6 +34,7 @@ import com.hmall.social.domain.po.ShopAddress;
 import com.hmall.social.mapper.ShopFeedMapper;
 import com.hmall.social.mapper.ShopFollowMapper;
 import com.hmall.social.service.IShopService;
+import feign.FeignException;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -37,6 +45,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.Set;
@@ -55,6 +64,8 @@ public class ShopServiceImpl implements IShopService {
     private final RedisIdWorker redisIdWorker;
     private final StringRedisTemplate stringRedisTemplate;
     private final RabbitMqHelper rabbitMqHelper;
+    private final ItemClient itemClient;
+    private final ShopActivityTradeClient shopActivityTradeClient;
 
     @Override
     @Transactional(rollbackFor = Exception.class)
@@ -96,7 +107,7 @@ public class ShopServiceImpl implements IShopService {
 
     @Override
     @Transactional(rollbackFor = Exception.class)
-    public Long publishFeed(ShopFeedDTO feedDTO) {
+    public Long publishFeed(ShopFeedDTO feedDTO, String requestKey) {
         Long userId = UserContext.getUser();
         // 根据当前登录用户查询对应的店铺
         Shop shop = shopMapper.selectOne(
@@ -104,7 +115,26 @@ public class ShopServiceImpl implements IShopService {
         if (shop == null) {
             throw new BadRequestException("请先创建商店信息再进行发布管理");
         }
+        if (requestKey != null && !requestKey.matches("[A-Za-z0-9:_-]{1,80}")) {
+            throw new BadRequestException("无效的推送请求标识");
+        }
         long feedId = redisIdWorker.nextId(RedisConstants.ID_PREFIX_FEED);
+        if (requestKey != null) {
+            String hash = DigestUtil.sha256Hex(JSONUtil.toJsonStr(
+                    Arrays.asList(feedDTO.getItemId(), feedDTO.getContent(), feedDTO.getImages()),
+                    JSONConfig.create().setIgnoreNullValue(false)));
+            shopFeedMapper.registerPublishRequest(shop.getId(), requestKey, hash, feedId);
+            Long existingId = shopFeedMapper.findMatchingPublishRequest(shop.getId(), requestKey, hash);
+            if (existingId == null) {
+                throw new CommonException("推送请求标识已用于不同内容", 409);
+            }
+            if (existingId != feedId) {
+                return existingId;
+            }
+        }
+        if (feedDTO.getItemId() != null && !itemClient.queryItemIdsByCreater(userId).contains(feedDTO.getItemId())) {
+            throw new ForbiddenException("推送只能关联本店商品");
+        }
         long now = System.currentTimeMillis();
         ShopFeed feed = BeanUtils.copyBean(feedDTO, ShopFeed.class);
         feed.setId(feedId);
@@ -146,10 +176,13 @@ public class ShopServiceImpl implements IShopService {
     public PageDTO<FansVO> queryFansPage(int page, int size, String keyword) {
         // 按当前商家 shopId 过滤：只有关注了当前商家店铺的用户才是该商家的粉丝
         Long currentShopId = resolveCurrentShopId();
+        if (currentShopId == null) {
+            return PageDTO.empty(0L, 0L);
+        }
         LambdaQueryWrapper<ShopFollow> wrapper = new LambdaQueryWrapper<ShopFollow>()
-                .eq(currentShopId != null, ShopFollow::getShopId, currentShopId)
-                .like(StrUtil.isNotBlank(keyword), ShopFollow::getUserId, keyword)
-                .orderByDesc(ShopFollow::getCreateTime);
+                .eq(ShopFollow::getShopId, currentShopId)
+                .apply(StrUtil.isNotBlank(keyword), "LOCATE({0}, user_id) > 0", keyword)
+                .orderByDesc(ShopFollow::getCreateTime, ShopFollow::getId);
         Page<ShopFollow> followPage = shopFollowMapper.selectPage(new Page<>(page, size), wrapper);
         DateTimeFormatter formatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
 
@@ -164,52 +197,77 @@ public class ShopServiceImpl implements IShopService {
 
     @Override
     public FansStatsDTO getFansStats() {
-        // 按当前商家 shopId 过滤
         Long currentShopId = resolveCurrentShopId();
+        FansStatsDTO stats = new FansStatsDTO();
+        if (currentShopId == null) {
+            stats.setTotalFans(0L);
+            stats.setTodayNew(0L);
+            stats.setWeekNew(0L);
+            stats.setActiveFans(0L);
+            return stats;
+        }
         LocalDateTime todayStart = LocalDateTime.of(LocalDate.now(), LocalTime.MIN);
         LocalDateTime weekStart = LocalDateTime.of(LocalDate.now().minusDays(6), LocalTime.MIN);
 
-        FansStatsDTO stats = new FansStatsDTO();
-        LambdaQueryWrapper<ShopFollow> baseWrapper = currentShopId != null
-                ? new LambdaQueryWrapper<ShopFollow>().eq(ShopFollow::getShopId, currentShopId)
-                : new LambdaQueryWrapper<>();
-        stats.setTotalFans(Long.valueOf(shopFollowMapper.selectCount(baseWrapper)));
+        stats.setTotalFans(Long.valueOf(shopFollowMapper.selectCount(
+                new LambdaQueryWrapper<ShopFollow>().eq(ShopFollow::getShopId, currentShopId))));
         stats.setTodayNew(Long.valueOf(shopFollowMapper.selectCount(
                 new LambdaQueryWrapper<ShopFollow>()
-                        .eq(currentShopId != null, ShopFollow::getShopId, currentShopId)
+                        .eq(ShopFollow::getShopId, currentShopId)
                         .ge(ShopFollow::getCreateTime, todayStart))));
         stats.setWeekNew(Long.valueOf(shopFollowMapper.selectCount(
                 new LambdaQueryWrapper<ShopFollow>()
-                        .eq(currentShopId != null, ShopFollow::getShopId, currentShopId)
+                        .eq(ShopFollow::getShopId, currentShopId)
                         .ge(ShopFollow::getCreateTime, weekStart))));
-        stats.setActiveFans(stats.getTotalFans());
+        if (stats.getTotalFans() == 0L) {
+            stats.setActiveFans(0L);
+        } else {
+            try {
+                List<Long> recentBuyers = shopActivityTradeClient.recentPaidBuyers();
+                long activeFans = 0;
+                for (int start = 0; start < recentBuyers.size(); start += 500) {
+                    List<Long> batch = recentBuyers.subList(start, Math.min(start + 500, recentBuyers.size()));
+                    activeFans += shopFollowMapper.selectCount(new LambdaQueryWrapper<ShopFollow>()
+                            .eq(ShopFollow::getShopId, currentShopId)
+                            .in(ShopFollow::getUserId, batch));
+                }
+                stats.setActiveFans(activeFans);
+            } catch (FeignException ex) {
+                log.warn("活跃粉丝统计暂不可用, shopId={}, status={}", currentShopId, ex.status());
+            }
+        }
         return stats;
     }
 
     @Override
     @Transactional
     public void deleteFeed(Long feedId) {
-        // 所有权校验：只能删除自己店铺的 Feed
-        Long userId = UserContext.getUser();
+        Long currentShopId = resolveCurrentShopId();
+        if (currentShopId == null) {
+            throw new ForbiddenException("无权删除该推送");
+        }
         ShopFeed feed = shopFeedMapper.selectById(feedId);
         if (feed == null) {
             throw new BadRequestException("动态不存在或已被删除");
         }
-        if (!userId.equals(feed.getUserId())) {
-            throw new BadRequestException("无权删除他人店铺的动态");
+        if (!currentShopId.equals(feed.getShopId())) {
+            throw new ForbiddenException("无权删除该推送");
         }
         shopFeedMapper.deleteById(feedId);
-        log.info("商家Feed动态已删除: feedId={}, operator={}", feedId, userId);
+        log.info("商家Feed动态已删除: feedId={}, operator={}", feedId, UserContext.getUser());
     }
 
     @Override
     public PageDTO<FeedVO> queryFeedPage(int page, int size, String keyword) {
         // 按当前商家 shopId 过滤：只返回当前商家店铺的 Feed
         Long currentShopId = resolveCurrentShopId();
+        if (currentShopId == null) {
+            return PageDTO.empty(0L, 0L);
+        }
         LambdaQueryWrapper<ShopFeed> wrapper = new LambdaQueryWrapper<ShopFeed>()
-                .eq(currentShopId != null, ShopFeed::getShopId, currentShopId)
-                .like(StrUtil.isNotBlank(keyword), ShopFeed::getContent, keyword)
-                .orderByDesc(ShopFeed::getCreateTime);
+                .eq(ShopFeed::getShopId, currentShopId)
+                .apply(StrUtil.isNotBlank(keyword), "LOCATE({0}, content) > 0", keyword)
+                .orderByDesc(ShopFeed::getCreateTime, ShopFeed::getId);
         Page<ShopFeed> feedPage = shopFeedMapper.selectPage(new Page<>(page, size), wrapper);
         DateTimeFormatter formatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
         List<FeedVO> list = feedPage.getRecords().stream().map(f -> {
@@ -229,8 +287,7 @@ public class ShopServiceImpl implements IShopService {
 
     /**
      * 解析当前登录商家对应的店铺ID
-     * <p>商家 userId 与 shop.userId 关联；若商家未创建店铺则返回 null（保守起见返回全表，
-     * 但通常 publishFeed 等接口已要求商家必须有店铺）。
+     * <p>商家 userId 与 shop.userId 关联；若商家未创建店铺则返回 null。
      */
     private Long resolveCurrentShopId() {
         Long userId = UserContext.getUser();

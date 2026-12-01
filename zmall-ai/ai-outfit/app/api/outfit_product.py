@@ -61,6 +61,7 @@ class OutfitGenerateRequest(BaseModel):
     - 若用户上传自拍且未选系统模特，则按自拍分析性别过滤
     - 主商品本身不参与性别过滤（用户已选定，假设用户清楚该商品是否适合自己）
     """
+    sceneDesc: Optional[str] = Field(None, max_length=100)
     itemIds: list[int] = Field(..., min_length=1, description="主商品 ID 列表（取第一件作为换装基准）")
     photoSessionKey: Optional[str] = Field(None, description="照片会话 Key（用户上传真人照片后返回）")
     # 删除 prompt 预留字段——agent_service.generate_outfit 签名虽接收但方法体内从未引用，
@@ -161,6 +162,7 @@ async def generate_outfit(req: OutfitGenerateRequest, request: Request):
     task_id, error_msg = await agent_service.generate_outfit(
         user_id=user_id,
         item_ids=req.itemIds,
+        scene_desc=req.sceneDesc,
         photo_session_key=req.photoSessionKey,
         system_model_id=req.systemModelId,
         system_model_image_url=req.systemModelImageUrl,

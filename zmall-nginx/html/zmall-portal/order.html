@@ -2,7 +2,8 @@
 <html lang="zh-CN">
 <head>
   <meta charset="UTF-8">
-  <title>我的订单 - Michael杂货铺</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>我的订单 - ZMall</title>
   <link rel="stylesheet" type="text/css" href="./css/webbase.css"/>
   <link rel="stylesheet" type="text/css" href="./css/index.css"/>
   <style>
@@ -10,26 +11,27 @@
     .order-page h2 { font-size: 22px; margin-bottom: 20px; color: #333; }
     .tabs { display: flex; gap: 0; margin-bottom: 20px; border-bottom: 2px solid #f0f0f0; }
     .tabs .tab { padding: 10px 24px; font-size: 14px; color: #666; cursor: pointer; border-bottom: 2px solid transparent; margin-bottom: -2px; }
-    .tabs .tab.active { color: #e54346; border-bottom-color: #e54346; font-weight: bold; }
+    .tabs .tab.active { color: #171717; border-bottom-color: #171717; font-weight: bold; }
     .order-card { background: #fff; border: 1px solid #eee; border-radius: 8px; margin-bottom: 16px; overflow: hidden; }
-    .order-header { display: flex; justify-content: space-between; align-items: center; padding: 12px 20px; background: #fafafa; border-bottom: 1px solid #eee; font-size: 13px; color: #999; }
+    .order-header { display: flex; justify-content: space-between; align-items: center; padding: 12px 20px; background: #fafafa; border-bottom: 1px solid #eee; font-size: 13px; color:#666666; }
     .order-header .order-no { color: #333; font-weight: bold; }
-    .order-header .status { color: #e54346; font-weight: bold; font-size: 14px; }
+    .order-header .status { color: #171717; font-weight: bold; font-size: 14px; }
     .order-body { padding: 16px 20px; display: flex; align-items: center; gap: 16px; }
     .order-body .item-info { flex: 1; }
     .order-body .item-info .name { font-size: 14px; color: #333; margin-bottom: 4px; }
-    .order-body .item-info .count { font-size: 12px; color: #999; }
-    .order-body .price { font-size: 18px; color: #e54346; font-weight: bold; min-width: 100px; text-align: right; }
+    .order-body .item-info .count { font-size: 12px; color:#666666; }
+    .order-body .price { font-size: 18px; color: #171717; font-weight: bold; min-width: 100px; text-align: right; }
     .order-body .price .yen { font-size: 13px; }
     .order-footer { display: flex; justify-content: flex-end; gap: 10px; padding: 12px 20px; border-top: 1px solid #f0f0f0; }
     .order-footer .btn { padding: 6px 18px; border-radius: 4px; font-size: 13px; cursor: pointer; border: 1px solid #ddd; background: #fff; color: #666; }
-    .order-footer .btn:hover { border-color: #e54346; color: #e54346; }
-    .order-footer .btn-primary { background: #e54346; color: #fff; border-color: #e54346; }
-    .order-footer .btn-primary:hover { background: #c73032; }
-    .no-data { text-align: center; color: #999; padding: 60px; font-size: 16px; }
+    .order-footer .btn:hover { border-color: #171717; color: #171717; }
+    .order-footer .btn-primary { background: #171717; color: #fff; border-color: #171717; }
+    .order-footer .btn-primary:hover { background: #000000; }
+    .order-footer .btn:disabled { opacity: .65; cursor: not-allowed; }
+    .no-data { text-align: center; color:#666666; padding: 60px; font-size: 16px; }
     .pagination { display: flex; justify-content: center; gap: 6px; margin-top: 20px; }
     .pagination .page-btn { padding: 6px 14px; border: 1px solid #ddd; border-radius: 4px; font-size: 13px; cursor: pointer; background: #fff; color: #666; }
-    .pagination .page-btn.active { background: #e54346; color: #fff; border-color: #e54346; }
+    .pagination .page-btn.active { background: #171717; color: #fff; border-color: #171717; }
     .pagination .page-btn:disabled { opacity: 0.5; cursor: not-allowed; }
     /* 评价弹窗 */
     .modal-mask { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.5); z-index: 9999; display: flex; align-items: center; justify-content: center; }
@@ -38,136 +40,145 @@
     .modal-box .form-row { margin-bottom: 14px; }
     .modal-box .form-row label { display: block; margin-bottom: 4px; font-size: 13px; color: #666; }
     .modal-box .form-row textarea { width: 100%; height: 80px; padding: 8px 12px; border: 1px solid #ddd; border-radius: 4px; font-size: 14px; box-sizing: border-box; resize: vertical; }
-    .modal-box .form-row textarea:focus { border-color: #e54346; outline: none; }
+    .modal-box .form-row textarea:focus { border-color: #171717; outline: none; }
     .modal-box .form-row .stars { display: flex; gap: 4px; }
     .modal-box .form-row .stars span { font-size: 24px; cursor: pointer; color: #ddd; }
-    .modal-box .form-row .stars span.active { color: #ff9800; }
+    .modal-box .form-row .stars span.active { color: #555555; }
     .modal-box .form-row .upload-area { display: flex; flex-wrap: wrap; gap: 8px; }
-    .modal-box .form-row .upload-area .upload-btn { width: 80px; height: 80px; border: 1px dashed #ddd; border-radius: 4px; display: flex; align-items: center; justify-content: center; cursor: pointer; font-size: 24px; color: #999; position: relative; overflow: hidden; }
-    .modal-box .form-row .upload-area .upload-btn:hover { border-color: #e54346; color: #e54346; }
+    .modal-box .form-row .upload-area .upload-btn { width: 80px; height: 80px; border: 1px dashed #ddd; border-radius: 4px; display: flex; align-items: center; justify-content: center; cursor: pointer; font-size: 24px; color:#666666; position: relative; overflow: hidden; }
+    .modal-box .form-row .upload-area .upload-btn:hover { border-color: #171717; color: #171717; }
     .modal-box .form-row .upload-area .upload-btn input { position: absolute; top: 0; left: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
     .modal-box .form-row .upload-area .img-item { width: 80px; height: 80px; border-radius: 4px; position: relative; }
     .modal-box .form-row .upload-area .img-item img { width: 100%; height: 100%; object-fit: cover; border-radius: 4px; }
-    .modal-box .form-row .upload-area .img-item .del-btn { position: absolute; top: -6px; right: -6px; width: 18px; height: 18px; background: #e54346; color: #fff; border-radius: 50%; font-size: 12px; display: flex; align-items: center; justify-content: center; cursor: pointer; line-height: 1; }
+    .modal-box .form-row .upload-area .img-item .del-btn { position: absolute; top: -6px; right: -6px; width: 18px; height: 18px; background: #171717; color: #fff; border-radius: 50%; font-size: 12px; display: flex; align-items: center; justify-content: center; cursor: pointer; line-height: 1; }
     .modal-actions { display: flex; gap: 12px; justify-content: flex-end; margin-top: 18px; }
     .modal-actions button { padding: 8px 24px; border-radius: 4px; font-size: 14px; cursor: pointer; border: none; }
-    .modal-actions .btn-confirm { background: #e54346; color: #fff; }
+    .modal-actions .btn-confirm { background: #171717; color: #fff; }
+    .modal-actions .btn-confirm:disabled { opacity: .65; cursor: not-allowed; }
     .modal-actions .btn-cancel { background: #f0f0f0; color: #333; }
-    .msg { color: #e54346; font-size: 13px; margin-top: 8px; }
+    .msg { color: #171717; font-size: 13px; margin-top: 8px; }
     /* 顶部工具栏：批量删除 + 回收站入口 */
     .toolbar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; }
     .toolbar .left { display: flex; gap: 10px; align-items: center; }
     .toolbar .btn-trash { padding: 6px 16px; border: 1px solid #ddd; background: #fff; color: #666; border-radius: 4px; font-size: 13px; cursor: pointer; }
-    .toolbar .btn-trash:hover { border-color: #e54346; color: #e54346; }
-    .toolbar .btn-batch-del { padding: 6px 16px; border: 1px solid #e54346; background: #fff; color: #e54346; border-radius: 4px; font-size: 13px; cursor: pointer; }
+    .toolbar .btn-trash:hover { border-color: #171717; color: #171717; }
+    .toolbar .btn-batch-del { padding: 6px 16px; border: 1px solid #171717; background: #fff; color: #171717; border-radius: 4px; font-size: 13px; cursor: pointer; }
     .toolbar .btn-batch-del:disabled { opacity: 0.5; cursor: not-allowed; }
-    .toolbar .btn-batch-del:hover:not(:disabled) { background: #e54346; color: #fff; }
+    .toolbar .btn-batch-del:hover:not(:disabled) { background: #171717; color: #fff; }
     /* 订单卡片左侧复选框 */
     .order-card .select-col { display: flex; align-items: center; padding-left: 12px; }
     .order-card .select-col input { width: 16px; height: 16px; cursor: pointer; }
     /* 删除订单按钮样式 */
-    .order-footer .btn-danger { color: #999; border-color: #ddd; }
-    .order-footer .btn-danger:hover { color: #e54346; border-color: #e54346; }
+    .order-footer .btn-danger { color:#666666; border-color: #ddd; }
+    .order-footer .btn-danger:hover { color: #171717; border-color: #171717; }
   </style>
+  <link rel="stylesheet" href="./css/tokens.css"/>
+  <link rel="stylesheet" href="./css/theme.css"/>
+  <link rel="stylesheet" href="./css/flows.css"/>
+  <script src="./js/studio.js" defer></script>
 </head>
-<body>
+<body class="zm-portal zm-page-order">
 <div id="app">
   <top></top>
-  <div class="order-page">
-    <h2>我的订单</h2>
-    <div class="tabs">
-      <div class="tab" :class="{active: currentTab===null}" @click="switchTab(null)">全部</div>
-      <div class="tab" :class="{active: currentTab===1}" @click="switchTab(1)">待付款</div>
-      <div class="tab" :class="{active: currentTab===2}" @click="switchTab(2)">待发货</div>
-      <div class="tab" :class="{active: currentTab===3}" @click="switchTab(3)">已到货</div>
-      <div class="tab" :class="{active: currentTab===7}" @click="switchTab(7)">退货中</div>
-      <div class="tab" :class="{active: currentTab===8}" @click="switchTab(8)">退货被拒</div>
-      <div class="tab" :class="{active: currentTab===4}" @click="switchTab(4)">已完成</div>
-      <div class="tab" :class="{active: currentTab===5}" @click="switchTab(5)">已关闭</div>
-    </div>
+  <main class="order-page flow-record-page flow-task-content">
+    <h1>我的订单</h1>
+    <nav class="tabs" aria-label="订单状态">
+      <button type="button" class="tab" :class="{active: currentTab===null}" :aria-pressed="currentTab===null ? 'true' : 'false'" @click="switchTab(null)">全部</button>
+      <button type="button" class="tab" :class="{active: currentTab===1}" :aria-pressed="currentTab===1 ? 'true' : 'false'" @click="switchTab(1)">待付款</button>
+      <button type="button" class="tab" :class="{active: currentTab===2}" :aria-pressed="currentTab===2 ? 'true' : 'false'" @click="switchTab(2)">待发货</button>
+      <button type="button" class="tab" :class="{active: currentTab===3}" :aria-pressed="currentTab===3 ? 'true' : 'false'" @click="switchTab(3)">已到货</button>
+      <button type="button" class="tab" :class="{active: currentTab===7}" :aria-pressed="currentTab===7 ? 'true' : 'false'" @click="switchTab(7)">退货中</button>
+      <button type="button" class="tab" :class="{active: currentTab===8}" :aria-pressed="currentTab===8 ? 'true' : 'false'" @click="switchTab(8)">退货被拒</button>
+      <button type="button" class="tab" :class="{active: currentTab===4}" :aria-pressed="currentTab===4 ? 'true' : 'false'" @click="switchTab(4)">已完成</button>
+      <button type="button" class="tab" :class="{active: currentTab===5}" :aria-pressed="currentTab===5 ? 'true' : 'false'" @click="switchTab(5)">已关闭</button>
+    </nav>
 
     <!-- 工具栏：批量删除 + 回收站入口 -->
-    <div class="toolbar" v-if="orders.length > 0">
+    <div class="toolbar" v-if="!loading && !loadError && orders.length > 0">
       <div class="left">
         <button class="btn-batch-del" :disabled="selectedIds.length === 0" @click="batchDelete">批量删除 ({{selectedIds.length}})</button>
       </div>
       <button class="btn-trash" @click="goTrash">回收站</button>
     </div>
 
-    <div v-if="orders.length === 0" class="no-data">暂无订单</div>
-    <div v-for="order in orders" :key="order.id" class="order-card">
+    <div v-if="loading" class="zm-state" role="status">正在加载订单…</div>
+    <div v-else-if="loadError" class="zm-state zm-state-error" role="alert"><h2>订单加载失败</h2><p>暂时无法读取订单内容，请重试。</p><button class="zm-button" @click="loadOrders">重新加载</button></div>
+    <div v-else-if="orders.length === 0" class="no-data">暂无订单</div>
+    <template v-if="!loading && !loadError">
+    <article v-for="order in orders" :key="order.id" class="order-card">
       <div class="order-header">
-        <span>订单号：{{order.id}} &nbsp;&nbsp; {{order.createTime}}</span>
+        <span>订单号：{{order.id}} &nbsp;&nbsp; {{formatCreateTime(order.createTime)}}</span>
         <span class="status">{{order.statusText}}</span>
       </div>
       <div class="order-body">
-        <div class="select-col" v-if="isDeletable(order.status)">
-          <input type="checkbox" :value="order.id" v-model="selectedIds">
-        </div>
+        <label class="select-col" v-if="isDeletable(order.status)">
+          <input type="checkbox" :aria-label="'选择订单 ' + order.id" :value="order.id" v-model="selectedIds">
+        </label>
         <div class="item-info">
           <div class="name">{{order.itemName || '商品订单'}}</div>
-          <div class="count">共 {{order.itemCount || 1}} 件商品 &nbsp; {{order.orderType === 2 ? '优惠券订单' : order.orderType === 3 ? '秒杀订单' : ''}}</div>
+          <div class="count">共 {{order.itemCount == null ? '待确认' : order.itemCount}} 件商品 &nbsp; {{order.orderType === 2 ? '优惠券订单' : order.orderType === 3 ? '秒杀订单' : ''}}</div>
         </div>
-        <div class="price"><span class="yen">￥</span>{{formatPrice(order.totalFee)}}</div>
+        <div class="price"><span class="yen">￥</span>{{order.totalFee == null ? '金额待确认' : formatPrice(order.totalFee)}}</div>
       </div>
-      <div class="order-footer">
+      <store-packages v-if="order.packageAware" :order-id="order.id" @changed="loadOrders"></store-packages><div class="order-footer">
         <button class="btn" @click="viewItem(order)">查看商品</button>
-        <button v-if="order.status===1" class="btn-primary btn" @click="cancelOrder(order.id)">取消订单</button>
-        <button v-if="order.status===1" class="btn-primary btn" @click="payOrder(order.id)">去支付</button>
-        <button v-if="order.status===2" class="btn" @click="applyRefund(order.id)">申请退款</button>
-        <button v-if="order.status===3" class="btn" @click="applyReturn(order.id)">申请退货</button>
-        <button v-if="order.status===3" class="btn-primary btn" @click="confirmReceive(order.id)">确认收货</button>
-        <button v-if="order.status===7" class="btn" @click="cancelReturn(order.id)">取消退货</button>
-        <button v-if="order.status===8" class="btn-primary btn" @click="applyReturn(order.id)">再次申请退货</button>
-        <button v-if="order.status===8" class="btn" @click="confirmReceive(order.id)">确认收货</button>
+        <button v-if="order.status===1" class="btn" :disabled="isOrderTransitionPending(order.id)" :aria-busy="isCancelPending(order.id) ? 'true' : 'false'" @click="cancelOrder(order.id)">{{isCancelPending(order.id) ? '取消中…' : '取消订单'}}</button>
+        <button v-if="order.status===1" class="btn-primary btn" :disabled="isOrderTransitionPending(order.id)" @click="payOrder(order.id)">去支付</button>
+        <button v-if="!order.packageAware && order.status===2" class="btn" :disabled="isOrderTransitionPending(order.id)" :aria-busy="isRefundPending(order.id) ? 'true' : 'false'" @click="applyRefund(order.id)">{{isRefundPending(order.id) ? '处理中…' : '申请退款'}}</button>
+        <button v-if="!order.packageAware && order.status===3" class="btn" :disabled="isOrderTransitionPending(order.id)" :aria-busy="isReturnPending(order.id) ? 'true' : 'false'" @click="applyReturn(order.id)">{{isReturnPending(order.id) ? '提交中…' : '申请退货'}}</button>
+        <button v-if="!order.packageAware && order.status===3" class="btn-primary btn" :disabled="isOrderTransitionPending(order.id)" :aria-busy="isConfirmReceivePending(order.id) ? 'true' : 'false'" @click="confirmReceive(order.id)">{{isConfirmReceivePending(order.id) ? '确认中…' : '确认收货'}}</button>
+        <button v-if="!order.packageAware && order.status===7" class="btn" :disabled="isOrderTransitionPending(order.id)" :aria-busy="isCancelReturnPending(order.id) ? 'true' : 'false'" @click="cancelReturn(order.id)">{{isCancelReturnPending(order.id) ? '处理中…' : '取消退货'}}</button>
+        <button v-if="!order.packageAware && order.status===8" class="btn-primary btn" :disabled="isOrderTransitionPending(order.id)" :aria-busy="isReturnPending(order.id) ? 'true' : 'false'" @click="applyReturn(order.id)">{{isReturnPending(order.id) ? '提交中…' : '再次申请退货'}}</button>
+        <button v-if="!order.packageAware && order.status===8" class="btn" :disabled="isOrderTransitionPending(order.id)" :aria-busy="isConfirmReceivePending(order.id) ? 'true' : 'false'" @click="confirmReceive(order.id)">{{isConfirmReceivePending(order.id) ? '确认中…' : '确认收货'}}</button>
         <button v-if="order.status===4" class="btn" @click="openComment(order)">评价</button>
         <button v-if="isDeletable(order.status)" class="btn btn-danger" @click="deleteOrder(order.id)">删除订单</button>
       </div>
-    </div>
+    </article>
+    </template>
 
-    <div class="pagination" v-if="totalPages > 1">
+    <div class="pagination" v-if="!loading && !loadError && totalPages > 1">
       <span style="font-size:13px;color:#666;margin-right:8px;">共 {{total}} 条</span>
       <span style="font-size:13px;color:#666;margin-right:8px;">共 {{totalPages}} 页</span>
       <button class="page-btn" :disabled="page<=1" @click="page--;loadOrders()">上一页</button>
       <button class="page-btn" :class="{active: p===page}" v-for="p in pageNumbers" :key="p" @click="page=p;loadOrders()">{{p}}</button>
       <button class="page-btn" :disabled="page>=totalPages" @click="page++;loadOrders()">下一页</button>
       <span style="font-size:13px;color:#666;margin-left:8px;">跳至</span>
-      <input type="number" v-model.number="jumpPage" min="1" :max="totalPages" style="width:40px;text-align:center;border:1px solid #ddd;border-radius:3px;padding:4px;" @keyup.enter="goToPage">
+      <input aria-label="跳转页码" type="number" v-model.number="jumpPage" min="1" :max="totalPages" style="width:40px;text-align:center;border:1px solid #ddd;border-radius:3px;padding:4px;" @keyup.enter="goToPage">
       <span style="font-size:13px;color:#666;">页</span>
       <button class="page-btn" @click="goToPage">确定</button>
     </div>
-  </div>
+  </main>
 
   <!-- 评价弹窗 -->
   <div class="modal-mask" v-if="showComment" @click.self="showComment=false">
-    <div class="modal-box">
-      <h3>评价订单</h3>
+    <div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="comment-title">
+      <h3 id="comment-title">评价订单</h3>
       <div class="form-row">
         <label>评分</label>
         <div class="stars">
-          <span v-for="s in 5" :key="s" :class="{active: s<=commentForm.rating}" @click="commentForm.rating=s">★</span>
+          <button type="button" v-for="s in 5" :key="s" :class="{active: s<=commentForm.rating}" :aria-label="s + '星'" :aria-pressed="commentForm.rating===s ? 'true' : 'false'" @click="commentForm.rating=s">★</button>
         </div>
       </div>
       <div class="form-row">
-        <label>评价内容</label>
-        <textarea v-model="commentForm.content" placeholder="请输入评价内容"></textarea>
+        <label for="comment-content">评价内容</label>
+        <textarea id="comment-content" v-model="commentForm.content" placeholder="请输入评价内容"></textarea>
       </div>
       <div class="form-row">
         <label>上传图片（最多3张）</label>
         <div class="upload-area">
           <div class="img-item" v-for="(img, i) in commentImages" :key="i">
-            <img :src="img">
-            <div class="del-btn" @click="removeCommentImage(i)">×</div>
+            <img :src="img" :alt="'评价图片 ' + (i + 1)">
+            <button type="button" class="del-btn" :aria-label="'移除评价图片 ' + (i + 1)" @click="removeCommentImage(i)">×</button>
           </div>
           <div class="upload-btn" v-if="commentImages.length < 3">
             +
-            <input type="file" accept="image/*" @change="uploadCommentImage">
+            <input aria-label="上传评价图片，最多三张" type="file" accept="image/*" @change="uploadCommentImage">
           </div>
         </div>
       </div>
       <div class="msg" v-if="commentMsg" v-text="commentMsg"></div>
       <div class="modal-actions">
-        <button class="btn-confirm" @click="submitComment">提交评价</button>
+        <button class="btn-confirm" :disabled="commentSubmitting" :aria-busy="commentSubmitting ? 'true' : 'false'" @click="submitComment">{{commentSubmitting ? '提交中…' : '提交评价'}}</button>
         <button class="btn-cancel" @click="showComment=false">取消</button>
       </div>
     </div>
@@ -178,11 +189,15 @@
 <script src="./js/axios.min.js"></script>
 <script src="./js/common.js"></script>
 <script src="./js/top.js"></script>
+<script src="/shared/store-packages.js"></script>
 <script>
 new Vue({
   el: "#app",
   data: {
     orders: [],
+    loading: false,
+    loadError: false,
+    ordersRequestVersion: 0,
     currentTab: null,
     page: 1,
     size: 5,
@@ -190,6 +205,12 @@ new Vue({
     totalPages: 0,
     jumpPage: 1,
     showComment: false,
+    commentSubmitting: false,
+    pendingCancelOrderIds: [],
+    pendingRefundOrderIds: [],
+    pendingReturnOrderIds: [],
+    pendingCancelReturnOrderIds: [],
+    pendingConfirmReceiveOrderIds: [],
     commentForm: { orderId: null, itemId: null, rating: 5, content: '' },
     commentImages: [],
     commentMsg: '',
@@ -208,7 +229,44 @@ new Vue({
     if (!util.isLogin()) { location.href = '/login.html'; return; }
     this.loadOrders();
   },
+  mounted() {
+    document.addEventListener('visibilitychange', this.refreshOrderState);
+    window.addEventListener('pageshow', this.refreshOrderState);
+  },
+  beforeDestroy() {
+    document.removeEventListener('visibilitychange', this.refreshOrderState);
+    window.removeEventListener('pageshow', this.refreshOrderState);
+  },
   methods: {
+    formatCreateTime(value) {
+      const raw = String(value || '').trim();
+      if (!raw) return '时间待确认';
+      const normalized = raw.replace(' ', 'T');
+      const hasZone = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(normalized);
+      const date = new Date(hasZone ? normalized : normalized + 'Z');
+      if (!Number.isFinite(date.getTime())) return raw;
+      return date.toLocaleString('zh-CN', {
+        year: 'numeric', month: '2-digit', day: '2-digit',
+        hour: '2-digit', minute: '2-digit'
+      });
+    },
+    refreshOrderState() {
+      if (document.visibilityState === 'visible') this.loadOrders();
+    },
+    canTransitionOrder(id, statuses) {
+      if (this.loading || this.loadError || this.isOrderTransitionPending(id)) return false;
+      const order = this.orders.find(order => String(order.id) === String(id));
+      return !!order && statuses.includes(order.status);
+    },
+    handleTransitionFailure(err, fallback) {
+      const response = err.response;
+      const message = response && response.data && response.data.msg;
+      if ((response && response.status === 409) || /订单.*状态|已支付|已付款|已取消|已关闭/.test(message || '')) {
+        alert(message || '订单状态已变化，正在刷新订单。');
+        return this.loadOrders();
+      }
+      alert(message || fallback);
+    },
     goToPage() {
       const p = parseInt(this.jumpPage);
       if (p >= 1 && p <= this.totalPages) {
@@ -217,13 +275,20 @@ new Vue({
       }
     },
     loadOrders() {
+      const requestVersion = ++this.ordersRequestVersion;
+      this.loading = true; this.loadError = false;
       const params = { page: this.page, size: this.size };
       if (this.currentTab !== null) params.status = this.currentTab;
-      axios.get('/orders/user/page', { params }).then(res => {
+      return axios.get('/orders/user/page', { params }).then(res => {
+        if (requestVersion !== this.ordersRequestVersion) return;
         this.orders = res.list || [];
         this.total = res.total || 0;
-        this.totalPages = res.pages || 1;
-      }).catch(() => {});
+        this.totalPages = res.pages || Math.ceil(this.total / this.size);
+      }).catch(() => {
+        if (requestVersion === this.ordersRequestVersion) this.loadError = true;
+      }).finally(() => {
+        if (requestVersion === this.ordersRequestVersion) this.loading = false;
+      });
     },
     switchTab(status) {
       this.currentTab = status;
@@ -262,51 +327,96 @@ new Vue({
     goTrash() {
       location.href = '/trash.html';
     },
+    isCancelPending(id) {
+      return this.pendingCancelOrderIds.indexOf(id) >= 0;
+    },
+    isOrderTransitionPending(id) {
+      return this.isCancelPending(id) || this.isRefundPending(id) || this.isReturnPending(id) ||
+        this.isCancelReturnPending(id) || this.isConfirmReceivePending(id);
+    },
     cancelOrder(id) {
+      if (!this.canTransitionOrder(id, [1])) return;
       if (!confirm('确认取消该订单？')) return;
+      this.pendingCancelOrderIds.push(id);
       axios.put('/orders/' + id + '/cancel').then(() => {
-        this.loadOrders();
+        return this.loadOrders();
       }).catch(err => {
-        alert((err.response && err.response.data && err.response.data.msg) || '取消失败');
+        return this.handleTransitionFailure(err, '取消失败');
+      }).finally(() => {
+        const pendingIndex = this.pendingCancelOrderIds.indexOf(id);
+        if (pendingIndex >= 0) this.pendingCancelOrderIds.splice(pendingIndex, 1);
       });
     },
+    isRefundPending(id) {
+      return this.pendingRefundOrderIds.indexOf(id) >= 0;
+    },
     payOrder(id) {
+      if (!this.canTransitionOrder(id, [1])) return;
       location.href = '/pay.html?id=' + id;
     },
     applyRefund(id) {
+      if (!this.canTransitionOrder(id, [2])) return;
       if (!confirm('确认申请退款？待发货订单退款将直接成功。')) return;
+      this.pendingRefundOrderIds.push(id);
       axios.put('/orders/' + id + '/refund').then(() => {
         alert('退款成功！');
-        this.loadOrders();
+        return this.loadOrders();
       }).catch(err => {
-        alert((err.response && err.response.data && err.response.data.msg) || '退款失败');
+        return this.handleTransitionFailure(err, '退款失败');
+      }).finally(() => {
+        const pendingIndex = this.pendingRefundOrderIds.indexOf(id);
+        if (pendingIndex >= 0) this.pendingRefundOrderIds.splice(pendingIndex, 1);
       });
     },
     applyReturn(id) {
+      if (!this.canTransitionOrder(id, [3, 8])) return;
       if (!confirm('确认申请退货？退货申请需要商家审核。')) return;
+      this.pendingReturnOrderIds.push(id);
       axios.put('/orders/' + id + '/return').then(() => {
         alert('退货申请已提交，等待商家审核');
-        this.loadOrders();
+        return this.loadOrders();
       }).catch(err => {
-        alert((err.response && err.response.data && err.response.data.msg) || '申请退货失败');
+        return this.handleTransitionFailure(err, '申请退货失败');
+      }).finally(() => {
+        const pendingIndex = this.pendingReturnOrderIds.indexOf(id);
+        if (pendingIndex >= 0) this.pendingReturnOrderIds.splice(pendingIndex, 1);
       });
+    },
+    isReturnPending(id) {
+      return this.pendingReturnOrderIds.indexOf(id) >= 0;
+    },
+    isCancelReturnPending(id) {
+      return this.pendingCancelReturnOrderIds.indexOf(id) >= 0;
     },
     cancelReturn(id) {
+      if (!this.canTransitionOrder(id, [7])) return;
       if (!confirm('确认取消退货？取消后订单将恢复为已到货状态。')) return;
+      this.pendingCancelReturnOrderIds.push(id);
       axios.put('/orders/' + id + '/cancel-return').then(() => {
         alert('已取消退货');
-        this.loadOrders();
+        return this.loadOrders();
       }).catch(err => {
-        alert((err.response && err.response.data && err.response.data.msg) || '取消退货失败');
+        return this.handleTransitionFailure(err, '取消退货失败');
+      }).finally(() => {
+        const pendingIndex = this.pendingCancelReturnOrderIds.indexOf(id);
+        if (pendingIndex >= 0) this.pendingCancelReturnOrderIds.splice(pendingIndex, 1);
       });
     },
+    isConfirmReceivePending(id) {
+      return this.pendingConfirmReceiveOrderIds.indexOf(id) >= 0;
+    },
     confirmReceive(id) {
+      if (!this.canTransitionOrder(id, [3, 8])) return;
       if (!confirm('确认收货？确认收货后不可再申请退货/退款。')) return;
+      this.pendingConfirmReceiveOrderIds.push(id);
       axios.put('/orders/' + id + '/confirm').then(() => {
         alert('确认收货成功！');
-        this.loadOrders();
+        return this.loadOrders();
       }).catch(err => {
-        alert((err.response && err.response.data && err.response.data.msg) || '确认收货失败');
+        return this.handleTransitionFailure(err, '确认收货失败');
+      }).finally(() => {
+        const pendingIndex = this.pendingConfirmReceiveOrderIds.indexOf(id);
+        if (pendingIndex >= 0) this.pendingConfirmReceiveOrderIds.splice(pendingIndex, 1);
       });
     },
     viewItem(order) {
@@ -376,13 +486,15 @@ new Vue({
       this.commentImages.splice(i, 1);
     },
     submitComment() {
-      if (!this.commentForm.content) { this.commentMsg = '请输入评价内容'; return; }
+      if (this.commentSubmitting) return;
+      if (!this.commentForm.content || !this.commentForm.content.trim()) { this.commentMsg = '请输入评价内容'; return; }
       if (this.commentForm.rating < 1) { this.commentMsg = '请选择评分'; return; }
       if (!this.commentForm.itemId) { this.commentMsg = '缺少商品信息，无法评价'; return; }
       const data = { ...this.commentForm };
       if (this.commentImages.length > 0) {
         data.images = JSON.stringify(this.commentImages);
       }
+      this.commentSubmitting = true;
       axios.post('/comments', data).then(() => {
         // 评价成功后更新订单状态为已评价
         axios.put('/orders/' + this.commentForm.orderId + '/comment').catch(() => {});
@@ -391,6 +503,8 @@ new Vue({
         alert('评价成功！');
       }).catch(err => {
         this.commentMsg = (err.response && err.response.data && err.response.data.msg) || '评价失败';
+      }).finally(() => {
+        this.commentSubmitting = false;
       });
     },
     formatPrice(val) { return util.formatPrice(val); }
@@ -399,3 +513,4 @@ new Vue({
 </script>
 </body>
 </html>
+

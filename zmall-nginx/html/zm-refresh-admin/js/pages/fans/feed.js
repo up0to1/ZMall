@@ -1,5 +1,6 @@
 // Feed推送管理页面组件
 Vue.component('feed-manage-page', {
+    mixins: [ZMA.pagedList('/shop/feed/page', 'keyword')],
     template: `
     <div>
         <div class="page-card">
@@ -7,25 +8,26 @@ Vue.component('feed-manage-page', {
                 <h3>推送管理</h3>
                 <el-button type="primary" size="small" icon="el-icon-plus" @click="openCreate">发布推送</el-button>
             </div>
+        <zma-request-state :requests="zmaRequests"></zma-request-state>
             <div class="search-bar" style="margin-bottom:15px;">
-                <el-input v-model="searchKeyword" placeholder="搜索推送内容" size="small" style="width:220px;" clearable prefix-icon="el-icon-search"></el-input>
-                <el-button type="primary" size="small" icon="el-icon-search" @click="currentPage=1">搜索</el-button>
+                <el-input v-model="searchValue" @keyup.enter.native="applySearch" @clear="resetSearch" label="搜索推送内容" placeholder="搜索推送内容" size="small" style="width:220px;" clearable prefix-icon="el-icon-search"></el-input>
+                <el-button type="primary" size="small" icon="el-icon-search" @click="applySearch">搜索</el-button>
                 <el-button size="small" @click="resetSearch">重置</el-button>
             </div>
-            <el-table :data="pagedData" v-loading="loading" size="small" style="width:100%;">
+            <el-table :empty-text="zmaEmptyText" :data="rows" v-loading="loading" size="small" style="width:100%;">
                 <el-table-column prop="id" label="ID" width="80"></el-table-column>
                 <el-table-column prop="content" label="推送内容" min-width="200" show-overflow-tooltip></el-table-column>
                 <el-table-column label="关联商品" min-width="160">
                     <template slot-scope="scope">
                         <span v-if="scope.row.itemName">{{scope.row.itemName}}</span>
                         <span v-else-if="scope.row.itemId">ID:{{scope.row.itemId}}</span>
-                        <span v-else style="color:#909399;">无</span>
+                        <span v-else style="color:#666666;">无</span>
                     </template>
                 </el-table-column>
                 <el-table-column prop="images" label="图片" width="100">
                     <template slot-scope="scope">
                         <el-image v-if="parseImages(scope.row.images).length" :src="getImageUrl(parseImages(scope.row.images)[0])" style="width:50px;height:50px;border-radius:4px;" fit="cover" :preview-src-list="parseImages(scope.row.images).map(getImageUrl)"></el-image>
-                        <span v-else style="color:#909399;">无</span>
+                        <span v-else style="color:#666666;">无</span>
                     </template>
                 </el-table-column>
                 <el-table-column prop="liked" label="点赞数" width="80"></el-table-column>
@@ -34,21 +36,27 @@ Vue.component('feed-manage-page', {
                 </el-table-column>
                 <el-table-column label="操作" width="120" fixed="right">
                     <template slot-scope="scope">
-                        <el-button type="text" size="small" style="color:#f56c6c;" @click="deleteFeed(scope.row)">删除</el-button>
+                        <el-button type="text" size="small" style="color:#171717;" @click="deleteFeed(scope.row)">删除</el-button>
                     </template>
                 </el-table-column>
             </el-table>
             <div style="margin-top:15px;text-align:right;display:flex;align-items:center;justify-content:flex-end;gap:8px;">
-                <span style="font-size:13px;color:#606266;">共 {{filteredTotal}} 条 / 共 {{Math.ceil(filteredTotal/pageSize)||1}} 页</span>
-                <el-pagination background layout="prev, pager, next, jumper" :total="filteredTotal" :page-size="pageSize" :current-page.sync="currentPage"></el-pagination>
+                <span v-if="listReady" style="font-size:14px;color:#666666;">共 {{total}} 条 / 共 {{Math.ceil(total/pageSize)||1}} 页</span>
+                <el-pagination background layout="prev, pager, next, jumper" :total="total" :page-size="pageSize" :current-page="currentPage" @current-change="changePage"></el-pagination>
             </div>
         </div>
 
         <!-- 发布推送对话框 -->
-        <el-dialog title="发布推送" :visible.sync="createVisible" width="650px" :close-on-click-modal="false">
-            <el-form :model="createForm" label-width="100px">
+        <el-dialog title="发布推送" :visible.sync="createVisible" width="650px" :close-on-click-modal="false"
+                   :close-on-press-escape="!createLoading" :show-close="!createLoading">
+            <div v-if="pendingBatch" aria-live="polite">
+                <p>已确认 {{pendingBatch.completed}}/{{pendingBatch.itemIds.length}} 条</p>
+                <p style="overflow-wrap:anywhere;">{{pendingBatch.content}}</p>
+                <p v-if="publishError" class="is-error">{{publishError}}</p>
+            </div>
+            <el-form v-else :model="createForm" label-width="100px">
                 <el-form-item label="推送内容" required>
-                    <el-input v-model="createForm.content" type="textarea" :rows="4" placeholder="请输入推送内容，如新品上架、促销活动等" maxlength="500" show-word-limit></el-input>
+                    <el-input v-model="createForm.content" type="textarea" :rows="4" label="请输入推送内容，如新品上架、促销活动等" placeholder="请输入推送内容，如新品上架、促销活动等" maxlength="500" show-word-limit></el-input>
                 </el-form-item>
                 <el-form-item label="关联商品">
                     <el-radio-group v-model="itemSelectType" @change="handleItemSelectTypeChange">
@@ -56,9 +64,9 @@ Vue.component('feed-manage-page', {
                         <el-radio label="all">全部商品</el-radio>
                         <el-radio label="custom">指定商品</el-radio>
                     </el-radio-group>
-                    <div v-if="itemSelectType==='custom'" style="margin-top:10px;">
+                    <div v-if="itemSelectType==='custom'" v-loading="itemsLoading" style="margin-top:10px;">
                         <div style="display:flex;gap:8px;margin-bottom:8px;">
-                            <el-input v-model="itemSearchKey" placeholder="搜索商品名称" size="small" style="width:200px;" @input="filterItems"></el-input>
+                            <el-input v-model="itemSearchKey" label="搜索商品名称" placeholder="搜索商品名称" size="small" style="width:200px;" @input="filterItems"></el-input>
                             <el-checkbox v-model="itemSelectAll" @change="toggleSelectAllItems">全选</el-checkbox>
                         </div>
                         <el-checkbox-group v-model="selectedItemIds" @change="handleSelectedItemChange">
@@ -66,13 +74,13 @@ Vue.component('feed-manage-page', {
                                 <div v-for="item in filteredItemList" :key="item.id" style="display:flex;align-items:center;padding:4px 0;border-bottom:1px solid #f5f5f5;">
                                     <el-checkbox :label="item.id" style="margin-right:8px;">&nbsp;</el-checkbox>
                                     <el-image v-if="item.image" :src="getImageUrl(item.image)" style="width:30px;height:30px;margin-right:8px;flex-shrink:0;" fit="cover"></el-image>
-                                    <span style="font-size:13px;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">{{item.name}}</span>
-                                    <span style="font-size:12px;color:#e54346;margin-left:8px;flex-shrink:0;">&yen;{{formatMoney(item.price)}}</span>
+                                    <span style="font-size:14px;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">{{item.name}}</span>
+                                    <span style="font-size:12px;color:#171717;margin-left:8px;flex-shrink:0;">&yen;{{formatMoney(item.price)}}</span>
                                 </div>
-                                <div v-if="!filteredItemList.length" style="text-align:center;color:#999;padding:20px;">暂无商品</div>
+                                <div v-if="!filteredItemList.length" style="text-align:center;color:#666666;padding:20px;">暂无商品</div>
                             </div>
                         </el-checkbox-group>
-                        <div v-if="selectedItemIds.length" style="margin-top:8px;font-size:12px;color:#409eff;">已选择 {{selectedItemIds.length}} 个商品</div>
+                        <div v-if="selectedItemIds.length" style="margin-top:8px;font-size:12px;color:#171717;">已选择 {{selectedItemIds.length}} 个商品</div>
                     </div>
                 </el-form-item>
                 <el-form-item label="上传图片（最多5张）">
@@ -88,27 +96,30 @@ Vue.component('feed-manage-page', {
                 </el-form-item>
             </el-form>
             <span slot="footer">
-                <el-button @click="createVisible=false">取消</el-button>
-                <el-button type="primary" @click="doCreate" :loading="createLoading">发布</el-button>
+                <el-button @click="createVisible=false" :disabled="createLoading">{{pendingBatch ? '关闭' : '取消'}}</el-button>
+                <el-button v-if="pendingBatch" @click="endBatch" :disabled="createLoading">结束本批</el-button>
+                <el-button type="primary" @click="doCreate" :loading="createLoading"
+                           :disabled="(itemsLoading && itemSelectType !== 'none') || !!(pendingBatch && pendingBatch.unconfirmedLegacy)">
+                    {{pendingBatch ? '继续发布' : '发布'}}
+                </el-button>
             </span>
         </el-dialog>
     </div>
     `,
     data() {
         return {
-            feedList: [],
-            loading: false,
-            total: 0,
-            currentPage: 1,
-            pageSize: 10,
-            searchKeyword: '',
             createVisible: false,
             createLoading: false,
+            pendingBatch: null,
+            pendingBatchStorageKey: 'zmall-merchant-feed-batch:' + ZM.getUser().userId,
+            publishError: '',
+            publishRetrySafe: false,
             createForm: { content: '' },
             feedImageList: [],
-            uploadHeaders: { 'authorization': 'Bearer ' + (localStorage.getItem('zm-admin-token') || '') },
+            uploadHeaders: { 'authorization': 'Bearer ' + ((typeof sessionStorage !== 'undefined' && sessionStorage.getItem('zm-admin-token') || localStorage.getItem('zm-admin-token')) || '') },
             // 商品选择
             itemSelectType: 'none',
+            itemsLoading: false,
             allItemList: [],
             filteredItemList: [],
             itemSearchKey: '',
@@ -116,25 +127,9 @@ Vue.component('feed-manage-page', {
             selectedItemIds: []
         };
     },
-    computed: {
-        filteredData() {
-            let list = this.feedList;
-            if (this.searchKeyword) {
-                const key = this.searchKeyword.toLowerCase();
-                list = list.filter(item => (item.content || '').toLowerCase().includes(key));
-            }
-            return list;
-        },
-        filteredTotal() {
-            return this.filteredData.length;
-        },
-        pagedData() {
-            const start = (this.currentPage - 1) * this.pageSize;
-            return this.filteredData.slice(start, start + this.pageSize);
-        }
-    },
     mounted() {
-        this.loadFeeds();
+        this.restorePendingBatch();
+        this.loadPage().then(page => { this.publishRetrySafe = !!(page && page.publishRetrySafe === true); });
     },
     methods: {
         formatDate(val) { return ZM.formatDate(val); },
@@ -159,25 +154,30 @@ Vue.component('feed-manage-page', {
                 this.$message.error('图片上传失败');
             }
         },
-        loadFeeds() {
-            this.loading = true;
-            ZM.http.get('/shop/feed/page', { params: { page: 1, size: 99999 } }).then(res => {
-                this.feedList = res.list || [];
-                this.total = res.total || 0;
-                this.loading = false;
-            }).catch(() => { this.loading = false; });
-        },
-        resetSearch() {
-            this.searchKeyword = '';
-            this.currentPage = 1;
-        },
-        loadAllItems() {
-            ZM.http.get('/items/admin/page', { params: { page: 1, size: 1000 } }).then(res => {
-                let data = res;
-                if (res && res.data && res.data.list) data = res.data;
-                this.allItemList = data && data.list ? data.list : (Array.isArray(data) ? data : []);
-                this.filteredItemList = [...this.allItemList];
-            }).catch(() => {});
+        async loadAllItems() {
+            if (this.itemsLoading) return;
+            this.itemsLoading = true;
+            const items = [];
+            try {
+                let pages = 1;
+                for (let page = 1; page <= pages; page++) {
+                    const res = await ZM.http.get('/items/admin/page', { params: { page, size: 1000, onlyMine: true } });
+                    const data = res && res.data && res.data.list ? res.data : res;
+                    const list = Array.isArray(data) ? data : data && data.list;
+                    if (!Array.isArray(list)) throw new Error('商品列表数据无效');
+                    items.push(...list);
+                    if (page === 1 && data.pages != null) {
+                        pages = Number(data.pages);
+                        if (!Number.isSafeInteger(pages) || pages < 0) throw new Error('商品分页数据无效');
+                    }
+                }
+                this.allItemList = items;
+                this.filterItems();
+            } catch (error) {
+                this.$message.error('本店商品加载失败，请重新选择关联方式');
+            } finally {
+                this.itemsLoading = false;
+            }
         },
         filterItems() {
             const key = (this.itemSearchKey || '').toLowerCase();
@@ -190,7 +190,7 @@ Vue.component('feed-manage-page', {
         handleItemSelectTypeChange(val) {
             this.selectedItemIds = [];
             this.itemSelectAll = false;
-            if (val === 'custom' && this.allItemList.length === 0) {
+            if (val !== 'none' && this.allItemList.length === 0) {
                 this.loadAllItems();
             }
         },
@@ -214,6 +214,10 @@ Vue.component('feed-manage-page', {
             }
         },
         openCreate() {
+            if (this.pendingBatch) {
+                this.createVisible = true;
+                return;
+            }
             this.createForm = { content: '' };
             this.feedImageList = [];
             this.itemSelectType = 'none';
@@ -222,71 +226,90 @@ Vue.component('feed-manage-page', {
             this.itemSearchKey = '';
             this.createVisible = true;
         },
-        doCreate() {
-            if (!this.createForm.content.trim()) {
-                this.$message.warning('请输入推送内容');
-                return;
-            }
-            this.createLoading = true;
-            // 根据商品选择方式构建推送
-            const feeds = [];
-            if (this.itemSelectType === 'none') {
-                // 不关联商品，发一条推送
-                feeds.push({
-                    content: this.createForm.content,
-                    itemId: null,
-                    images: this.feedImageList.length > 0 ? JSON.stringify(this.feedImageList) : null
-                });
-            } else if (this.itemSelectType === 'all') {
-                // 全部商品，每个商品发一条推送
-                if (this.allItemList.length === 0) {
-                    this.createLoading = false;
-                    this.$message.warning('暂无商品数据，请稍后重试');
-                    return;
+        restorePendingBatch() {
+            try {
+                const batch = JSON.parse(sessionStorage.getItem(this.pendingBatchStorageKey));
+                if (batch && Array.isArray(batch.itemIds) && Number.isInteger(batch.completed)
+                    && batch.completed >= 0 && batch.completed < batch.itemIds.length) {
+                    this.pendingBatch = batch;
+                    if (batch.unconfirmedLegacy) this.publishError = '有一条推送结果待核对。请在列表确认后结束本批。';
                 }
-                this.allItemList.forEach(item => {
-                    feeds.push({
-                        content: this.createForm.content,
-                        itemId: item.id,
-                        images: this.feedImageList.length > 0 ? JSON.stringify(this.feedImageList) : null
-                    });
-                });
-            } else if (this.itemSelectType === 'custom') {
-                // 指定商品
-                if (this.selectedItemIds.length === 0) {
-                    this.createLoading = false;
-                    this.$message.warning('请选择至少一个商品');
-                    return;
-                }
-                this.selectedItemIds.forEach(id => {
-                    feeds.push({
-                        content: this.createForm.content,
-                        itemId: id,
-                        images: this.feedImageList.length > 0 ? JSON.stringify(this.feedImageList) : null
-                    });
-                });
-            }
-            // 逐条发布
-            let promise = Promise.resolve();
-            feeds.forEach(feed => {
-                promise = promise.then(() => ZM.http.post('/shop/feed', feed));
-            });
-            promise.then(() => {
-                this.createLoading = false;
-                this.$message.success('推送发布成功（共' + feeds.length + '条）');
+            } catch { /* The current dialog works when browser storage is unavailable. */ }
+        },
+        savePendingBatch() {
+            try {
+                if (this.pendingBatch) sessionStorage.setItem(this.pendingBatchStorageKey, JSON.stringify(this.pendingBatch));
+                else sessionStorage.removeItem(this.pendingBatchStorageKey);
+            } catch { /* The current dialog keeps the batch in memory. */ }
+        },
+        async endBatch() {
+            try {
+                await this.$confirm('结束这批推送？已发布的推送会保留。', '提示', { type: 'warning' });
+                this.pendingBatch = null;
+                this.publishError = '';
+                this.savePendingBatch();
                 this.createVisible = false;
-                this.loadFeeds();
-            }).catch(err => {
+                this.loadPage();
+            } catch { /* The merchant kept the batch open. */ }
+        },
+        async doCreate() {
+            if (!this.createVisible || this.createLoading || (this.itemsLoading && this.itemSelectType !== 'none')
+                || (this.pendingBatch && this.pendingBatch.unconfirmedLegacy)) return;
+            if (!this.pendingBatch) {
+                if (!this.createForm.content.trim()) {
+                    this.$message.warning('请输入推送内容');
+                    return;
+                }
+                const itemIds = this.itemSelectType === 'none' ? [null]
+                    : this.itemSelectType === 'all' ? this.allItemList.map(item => item.id) : this.selectedItemIds;
+                if (!itemIds.length) {
+                    this.$message.warning(this.itemSelectType === 'all' ? '暂无本店商品' : '请选择至少一个商品');
+                    return;
+                }
+                const key = Array.from(crypto.getRandomValues(new Uint8Array(16)),
+                    byte => byte.toString(16).padStart(2, '0')).join('');
+                this.pendingBatch = {
+                    key, itemIds: [...new Set(itemIds)], completed: 0, content: this.createForm.content,
+                    images: this.feedImageList.length ? JSON.stringify(this.feedImageList) : null,
+                };
+                this.savePendingBatch();
+            }
+            const batch = this.pendingBatch;
+            this.createLoading = true;
+            this.publishError = '';
+            try {
+                while (batch.completed < batch.itemIds.length) {
+                    const index = batch.completed;
+                    await ZM.http.post('/shop/feed', {
+                        itemId: batch.itemIds[index], content: batch.content, images: batch.images,
+                    }, { headers: { 'Idempotency-Key': batch.key + ':' + index } });
+                    batch.completed++;
+                    this.savePendingBatch();
+                }
+                this.pendingBatch = null;
+                this.savePendingBatch();
+                this.$message.success('推送发布成功（共' + batch.itemIds.length + '条）');
+                this.createVisible = false;
+            } catch (error) {
+                const response = error.response;
+                if (!this.publishRetrySafe && (!response || response.status === 408 || response.status >= 500)) {
+                    this.$set(batch, 'unconfirmedLegacy', true);
+                    this.savePendingBatch();
+                    this.publishError = '有一条推送结果待核对。请在列表确认后结束本批。';
+                } else {
+                    const message = response && response.data && response.data.msg;
+                    this.publishError = (message || '未收到发布结果') + '。可以继续发布本批剩余推送。';
+                }
+            } finally {
                 this.createLoading = false;
-                const msg = (err.response && err.response.data && err.response.data.msg) || '发布失败';
-                this.$message.error(msg);
-            });
+                this.loadPage();
+            }
         },
         deleteFeed(item) {
             this.$confirm('确定删除该推送吗？', '提示', { type: 'warning' }).then(() => {
                 ZM.http.delete('/shop/feed/' + item.id).then(() => {
                     this.$message.success('删除成功');
-                    this.loadFeeds();
+                    this.loadPage();
                 }).catch(() => { this.$message.error('删除失败'); });
             }).catch(() => {});
         }

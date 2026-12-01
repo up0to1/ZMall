@@ -10,6 +10,8 @@ import com.hmall.api.dto.AiTaskDTO;
 import com.hmall.api.dto.AiTaskTrendDTO;
 import com.hmall.api.dto.ItemDTO;
 import com.hmall.api.dto.OrderDetailDTO;
+import com.hmall.api.dto.InventoryCommandDTO;
+import com.hmall.api.dto.InventoryCommandResultDTO;
 import com.hmall.common.domain.PageDTO;
 import com.hmall.common.domain.PageQuery;
 import org.springframework.cloud.openfeign.FeignClient;
@@ -21,6 +23,9 @@ import java.util.List;
 
 @FeignClient(value = "item-service", fallbackFactory = ItemClientFallbackFactory.class)
 public interface ItemClient {
+
+    @PostMapping("/items/internal/inventory/commands")
+    InventoryCommandResultDTO executeInventory(@RequestBody InventoryCommandDTO command);
 
     // ========== 前台接口 ==========
 
@@ -139,4 +144,8 @@ public interface ItemClient {
 
     @GetMapping("/items/admin/ai-stats/rating-dist")
     List<AiRatingDistDTO> getAiRatingDist();
+
+    /** Deletes user-owned AI outfit records and their private generated/uploaded images. */
+    @DeleteMapping("/items/internal/users/{userId}/ai-data")
+    void eraseUserAiData(@PathVariable("userId") Long userId);
 }

@@ -12,7 +12,9 @@ import com.hmall.user.domain.po.AiCreditsRecharge;
 import com.hmall.user.enums.QuotaType;
 import com.hmall.user.mapper.AiCreditsAccountMapper;
 import com.hmall.user.mapper.AiCreditsRechargeMapper;
+import com.hmall.user.mapper.UserMapper;
 import com.hmall.user.service.ICreditsService;
+import com.hmall.user.service.IUserService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -23,7 +25,6 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
-import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 
@@ -60,7 +61,9 @@ public class CreditsServiceImpl implements ICreditsService {
     private final StringRedisTemplate stringRedisTemplate;
     private final AiCreditsAccountMapper accountMapper;
     private final AiCreditsRechargeMapper rechargeMapper;
-    private final com.hmall.user.mapper.UserMapper userMapper;  // 扣减 user.balance（钱包余额）
+    private final UserMapper userMapper;
+    private final IUserService userService;
+    private final GiftBalanceProjection giftProjection;
 
     /** 每日奖励计数 Key 前缀：ai:credits:award:limit:{userId}:{awardType}:{date} */
     private static final String AWARD_DAILY_LIMIT_PREFIX = "ai:credits:award:limit:";
@@ -78,8 +81,8 @@ public class CreditsServiceImpl implements ICreditsService {
             "redis.call('EXPIRE', KEYS[1], tonumber(ARGV[2]))\n" +
             "return 1";
 
-    /** 即将过期阈值：剩余 ≤3 天视为即将过期（用于前端高亮提示） */
-    private static final long EXPIRING_SOON_THRESHOLD_SECONDS = 3 * 24 * 3600L;
+
+
 
     /**
      * 预扣 Lua 脚本
@@ -97,6 +100,14 @@ public class CreditsServiceImpl implements ICreditsService {
      *   5. 返回 "ok:{freeUsed}:{paidUsed}:{balanceAfter}"
      */
     private static final String DEDUCT_LUA =
+            "if ARGV[4] == '1' then\n" +
+            "    local existing = redis.call('GET', KEYS[3])\n" +
+            "    if existing then\n" +
+            "        local detail = cjson.decode(existing)\n" +
+            "        if detail.total ~= tonumber(ARGV[1]) then return 'refused' end\n" +
+            "        return 'already_reserved'\n" +
+            "    end\n" +
+            "end\n" +
             "local freeHash = redis.call('HGETALL', KEYS[1])\n" +
             "local currentTime = tonumber(ARGV[3])\n" +
             "local needed = tonumber(ARGV[1])\n" +
@@ -105,7 +116,7 @@ public class CreditsServiceImpl implements ICreditsService {
             "for i = 1, #freeHash, 2 do\n" +
             "    local expireTs = freeHash[i]\n" +
             "    local count = tonumber(freeHash[i+1])\n" +
-            "    if tonumber(expireTs) < currentTime then\n" +
+            "    if tonumber(expireTs) <= currentTime then\n" +
             "        redis.call('HDEL', KEYS[1], expireTs)\n" +
             "    else\n" +
             "        totalFree = totalFree + count\n" +
@@ -150,7 +161,7 @@ public class CreditsServiceImpl implements ICreditsService {
             "    freeUsed = freeUsed,\n" +
             "    paidUsed = paidUsed\n" +
             "})\n" +
-            "redis.call('SET', KEYS[3], frozenValue, 'EX', ARGV[2])\n" +
+            "if ARGV[4] == '1' then redis.call('SET', KEYS[3], frozenValue) else redis.call('SET', KEYS[3], frozenValue, 'EX', ARGV[2]) end\n" +
             "local balanceAfter = (totalFree - freeUsed) + (paid - paidUsed)\n" +
             "return 'ok:' .. freeUsed .. ':' .. paidUsed .. ':' .. balanceAfter";
 
@@ -176,8 +187,9 @@ public class CreditsServiceImpl implements ICreditsService {
             "    for _, entry in ipairs(detail.free) do\n" +
             "        local expireTs = entry[1]\n" +
             "        local count = entry[2]\n" +
-            "        local cur = tonumber(redis.call('HGET', KEYS[2], expireTs) or '0')\n" +
-            "        redis.call('HSET', KEYS[2], expireTs, cur + count)\n" +
+            "        if tonumber(expireTs) > tonumber(ARGV[1]) then\n" +
+            "            redis.call('HINCRBY', KEYS[2], expireTs, count)\n" +
+            "        end\n" +
             "    end\n" +
             "end\n" +
             "if detail.paid and detail.paid > 0 then\n" +
@@ -214,26 +226,19 @@ public class CreditsServiceImpl implements ICreditsService {
                 List.of(freeHashKey, paidKey, frozenKey),
                 String.valueOf(credits),
                 String.valueOf(RedisConstants.AI_CREDITS_FROZEN_TTL),
-                String.valueOf(currentTime)
+                String.valueOf(currentTime), taskId.startsWith("outfit-run-") ? "1" : "0"
         );
 
         if (result == null || result.startsWith("refused")) {
             log.warn("Credits 预扣被拒绝: type={}, userId={}, taskId={}, needed={}",
                     type.getValue(), userId, taskId, credits);
+            giftProjection.refresh(userId);
             return CreditsResultDTO.refused();
         }
 
-        // 解析 "ok:{freeUsed}:{paidUsed}:{balanceAfter}"
-        String[] parts = result.split(":");
-        int freeUsed = Integer.parseInt(parts[1]);
-        int paidUsed = Integer.parseInt(parts[2]);
-        int balanceAfter = Integer.parseInt(parts[3]);
-
-        log.info("Credits 预扣成功: type={}, userId={}, taskId={}, needed={}, freeUsed={}, paidUsed={}, balanceAfter={}",
-                type.getValue(), userId, taskId, credits, freeUsed, paidUsed, balanceAfter);
-
-        // 查询当前余额明细（含 expiringSoon 计算）
         CreditsBalanceDTO balance = queryBalanceInternal(userId);
+        int balanceAfter = "already_reserved".equals(result)
+                ? balance.getBalance() : Integer.parseInt(result.split(":")[3]);
         CreditsResultDTO dto = CreditsResultDTO.success(credits, balanceAfter,
                 balance.getFreeBalance(), balance.getPaidBalance());
         dto.setExpiringSoon(balance.getExpiringSoon());
@@ -258,7 +263,7 @@ public class CreditsServiceImpl implements ICreditsService {
 
         // 异步更新账户表统计字段（非关键路径，失败不影响主流程）
         try {
-            updateAccountStats(userId, 0, 0, 0, 0, 0, 1);
+            updateAccountStats(userId, 0, 0, 0, 0, 1);
         } catch (Exception e) {
             log.warn("更新账户统计字段失败（不影响主流程）: userId={}, error={}", userId, e.getMessage());
         }
@@ -279,9 +284,11 @@ public class CreditsServiceImpl implements ICreditsService {
 
         String result = stringRedisTemplate.execute(
                 rollbackScript,
-                List.of(frozenKey, freeHashKey, paidKey)
+                List.of(frozenKey, freeHashKey, paidKey),
+                String.valueOf(LocalDateTime.now().toEpochSecond(ZoneOffset.UTC))
         );
 
+        giftProjection.refresh(userId);
         if ("not_found".equals(result)) {
             log.warn("Credits 回滚时冻结记录不存在（可能已超时或已处理）: type={}, userId={}, taskId={}",
                     type.getValue(), userId, taskId);
@@ -290,7 +297,7 @@ public class CreditsServiceImpl implements ICreditsService {
 
         // 异步更新账户统计字段（rollback 次数累加）
         try {
-            updateAccountStats(userId, 0, 0, 0, 0, 1, 0);
+            updateAccountStats(userId, 0, 0, 0, 1, 0);
         } catch (Exception e) {
             log.warn("更新账户统计字段失败（不影响主流程）: userId={}, error={}", userId, e.getMessage());
         }
@@ -335,11 +342,12 @@ public class CreditsServiceImpl implements ICreditsService {
 
         // 3. 扣减钱包余额（user.balance，原子 SQL：余额不足时返回 0 行受影响）
         //    商家/用户充值 credits 时从钱包扣钱，与 credits 增加在同一事务内
-        int affected = userMapper.updateMoney(userId, amountFen);
-        if (affected <= 0) {
+        try {
+            userService.debitForCreditsPurchase(userId, amountFen, payOrderNo);
+        } catch (BadRequestException | BizIllegalException e) {
             log.warn("钱包余额不足，充值失败: userId={}, amountFen={}, balance={}",
                     userId, amountFen, queryBalanceInternal(userId));
-            throw new BadRequestException("钱包余额不足，请先充值钱包");
+            throw e;
         }
 
         // 4. 写入充值记录表
@@ -359,7 +367,7 @@ public class CreditsServiceImpl implements ICreditsService {
 
         // 6. 更新账户表
         ensureAccountExists(userId);
-        updateAccountStats(userId, 0, 0, 0, credits, 0, 0);
+        updateAccountStats(userId, 0, 0, credits, 0, 0);
 
         log.info("Credits 充值成功: userId={}, payOrderNo={}, amountFen={}, credits={}",
                 userId, payOrderNo, amountFen, credits);
@@ -400,7 +408,7 @@ public class CreditsServiceImpl implements ICreditsService {
         stringRedisTemplate.opsForValue().increment(paidKey, credits);
 
         // 3. 更新账户表
-        updateAccountStats(userId, 0, 0, 0, 0, 0, 0);
+        updateAccountStats(userId, 0, 0, 0, 0, 0);
         // 累加 totalAwarded（单独方法）
         incrementAwardedField(userId, credits);
 
@@ -452,7 +460,6 @@ public class CreditsServiceImpl implements ICreditsService {
             AiCreditsAccount update = new AiCreditsAccount();
             update.setId(account.getId());
             update.setFirstGiftReceived(1);
-            update.setFreeCredits(account.getFreeCredits() + RedisConstants.AI_CREDITS_GIFT_AMOUNT);
             update.setTotalGifted(account.getTotalGifted() + RedisConstants.AI_CREDITS_GIFT_AMOUNT);
             accountMapper.updateById(update);
 
@@ -501,57 +508,16 @@ public class CreditsServiceImpl implements ICreditsService {
      * 内部查询余额（含过期清理 + 即将过期预警）
      */
     private CreditsBalanceDTO queryBalanceInternal(Long userId) {
-        String freeHashKey = RedisConstants.AI_CREDITS_FREE_KEY + userId;
         String paidKey = RedisConstants.AI_CREDITS_PAID_KEY + userId;
-
-        long currentTime = LocalDateTime.now().toEpochSecond(ZoneOffset.UTC);
-        long expiringSoonThreshold = currentTime + EXPIRING_SOON_THRESHOLD_SECONDS;
-
-        // 扫描 free Hash，清理过期项 + 求和 + 找最近过期
-        var entries = stringRedisTemplate.opsForHash().entries(freeHashKey);
-        int totalFree = 0;
-        int expiringSoon = 0;
-        long nearestExpiryTs = Long.MAX_VALUE;
-        List<String> expiredFields = new ArrayList<>();
-
-        for (var entry : entries.entrySet()) {
-            String expireTsStr = (String) entry.getKey();
-            int count = Integer.parseInt((String) entry.getValue());
-            long expireTs = Long.parseLong(expireTsStr);
-            if (expireTs < currentTime) {
-                expiredFields.add(expireTsStr);
-            } else {
-                totalFree += count;
-                if (expireTs < expiringSoonThreshold) {
-                    expiringSoon += count;
-                }
-                if (expireTs < nearestExpiryTs) {
-                    nearestExpiryTs = expireTs;
-                }
-            }
-        }
-
-        // 清理过期项
-        if (!expiredFields.isEmpty()) {
-            stringRedisTemplate.opsForHash().delete(freeHashKey, expiredFields.toArray());
-        }
 
         // paid 余额
         String paidStr = stringRedisTemplate.opsForValue().get(paidKey);
         int paid = paidStr == null ? 0 : Integer.parseInt(paidStr);
 
-        CreditsBalanceDTO dto = new CreditsBalanceDTO();
-        dto.setUserId(userId);
-        dto.setBalance(totalFree + paid);
-        dto.setFreeBalance(totalFree);
+        ensureAccountExists(userId);
+        CreditsBalanceDTO dto = giftProjection.refresh(userId);
+        dto.setBalance(dto.getFreeBalance() + paid);
         dto.setPaidBalance(paid);
-        dto.setExpiringSoon(expiringSoon);
-        if (nearestExpiryTs != Long.MAX_VALUE) {
-            dto.setNearestExpiry(LocalDateTime.ofEpochSecond(nearestExpiryTs, 0, ZoneOffset.UTC));
-        }
-        AiCreditsAccount account = ensureAccountExists(userId);
-        dto.setFirstGiftReceived(Integer.valueOf(1).equals(account.getFirstGiftReceived()));
-
         // 钱包余额（user.balance，单位：分）—— 充值 credits 时从此余额扣减
         com.hmall.user.domain.po.User user = userMapper.selectById(userId);
         dto.setWalletBalance(user != null && user.getBalance() != null ? user.getBalance() : 0);
@@ -561,7 +527,7 @@ public class CreditsServiceImpl implements ICreditsService {
     /**
      * 更新账户表统计字段（增量更新，避免并发覆盖）
      */
-    private void updateAccountStats(Long userId, int freeDelta, int paidDelta,
+    private void updateAccountStats(Long userId, int paidDelta,
                                      int giftedDelta, int rechargedDelta,
                                      int rollbackDelta, int consumeDelta) {
         AiCreditsAccount account = accountMapper.selectOne(
@@ -571,7 +537,7 @@ public class CreditsServiceImpl implements ICreditsService {
         }
         AiCreditsAccount update = new AiCreditsAccount();
         update.setId(account.getId());
-        if (freeDelta != 0) update.setFreeCredits(account.getFreeCredits() + freeDelta);
+
         if (paidDelta != 0) update.setPaidCredits(account.getPaidCredits() + paidDelta);
         if (giftedDelta != 0) update.setTotalGifted(account.getTotalGifted() + giftedDelta);
         if (rechargedDelta != 0) update.setTotalRecharged(account.getTotalRecharged() + rechargedDelta);

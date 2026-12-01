@@ -1,28 +1,31 @@
 // 优惠券列表页面组件
 Vue.component('coupon-list-page', {
+    mixins: [ZMA.pagedList('/coupons/admin/page', ({ search }) => ({
+        status: search.status === '' ? undefined : search.status, couponType: search.couponType === '' ? undefined : search.couponType
+    }))],
     template: `
     <div>
         <!-- 优惠券统计卡片 -->
-        <div style="display:flex;gap:15px;margin-bottom:20px;">
+        <div v-if="!zmaUnknown" class="zma-summary" style="display:flex;gap:15px;margin-bottom:20px;">
             <div class="page-card" style="flex:1;text-align:center;padding:15px;">
-                <div style="font-size:28px;font-weight:bold;color:#e54346;">{{couponStats.totalIssued || 0}}</div>
-                <div style="font-size:13px;color:#909399;margin-top:5px;">发行总量</div>
+                <div style="font-size:28px;font-weight:bold;color:#171717;">{{couponStats.totalIssued || 0}}</div>
+                <div style="font-size:14px;color:#666666;margin-top:5px;">发行总量</div>
             </div>
             <div class="page-card" style="flex:1;text-align:center;padding:15px;">
-                <div style="font-size:28px;font-weight:bold;color:#409eff;">{{couponStats.totalReceived || 0}}</div>
-                <div style="font-size:13px;color:#909399;margin-top:5px;">已领取</div>
+                <div style="font-size:28px;font-weight:bold;color:#171717;">{{couponStats.totalReceived || 0}}</div>
+                <div style="font-size:14px;color:#666666;margin-top:5px;">已领取</div>
             </div>
             <div class="page-card" style="flex:1;text-align:center;padding:15px;">
-                <div style="font-size:28px;font-weight:bold;color:#67c23a;">{{couponStats.totalUsed || 0}}</div>
-                <div style="font-size:13px;color:#909399;margin-top:5px;">已使用</div>
+                <div style="font-size:28px;font-weight:bold;color:#171717;">{{couponStats.totalUsed || 0}}</div>
+                <div style="font-size:14px;color:#666666;margin-top:5px;">已使用</div>
             </div>
             <div class="page-card" style="flex:1;text-align:center;padding:15px;">
-                <div style="font-size:28px;font-weight:bold;color:#e6a23c;">{{(couponStats.receiveRate || 0).toFixed(1)}}%</div>
-                <div style="font-size:13px;color:#909399;margin-top:5px;">领取率</div>
+                <div style="font-size:28px;font-weight:bold;color:#333333;">{{(couponStats.receiveRate || 0).toFixed(1)}}%</div>
+                <div style="font-size:14px;color:#666666;margin-top:5px;">领取率</div>
             </div>
             <div class="page-card" style="flex:1;text-align:center;padding:15px;">
-                <div style="font-size:28px;font-weight:bold;color:#f56c6c;">{{(couponStats.useRate || 0).toFixed(1)}}%</div>
-                <div style="font-size:13px;color:#909399;margin-top:5px;">使用率</div>
+                <div style="font-size:28px;font-weight:bold;color:#171717;">{{(couponStats.useRate || 0).toFixed(1)}}%</div>
+                <div style="font-size:14px;color:#666666;margin-top:5px;">使用率</div>
             </div>
         </div>
 
@@ -31,21 +34,22 @@ Vue.component('coupon-list-page', {
                 <h3>优惠券管理</h3>
                 <el-button type="primary" size="small" icon="el-icon-plus" @click="handleAdd">添加优惠券</el-button>
             </div>
+        <zma-request-state :requests="zmaRequests"></zma-request-state>
             <!-- 搜索栏 -->
             <div class="search-bar">
-                <el-select v-model="search.status" placeholder="状态" size="small" clearable>
+                <el-select v-model="search.status" aria-label="状态" placeholder="状态" size="small" clearable>
                     <el-option label="已上架" :value="1"></el-option>
-                    <el-option label="已下架" :value="2"></el-option>
+                    <el-option label="已下架" :value="0"></el-option>
                 </el-select>
-                <el-select v-model="search.couponType" placeholder="类型" size="small" clearable>
+                <el-select v-model="search.couponType" aria-label="类型" placeholder="类型" size="small" clearable>
                     <el-option label="普通优惠券" :value="1"></el-option>
                     <el-option label="秒杀优惠券" :value="2"></el-option>
                 </el-select>
-                <el-button type="primary" size="small" icon="el-icon-search" @click="currentPage=1">搜索</el-button>
+                <el-button type="primary" size="small" icon="el-icon-search" @click="applySearch">搜索</el-button>
                 <el-button size="small" @click="resetSearch">重置</el-button>
             </div>
             <!-- 表格 -->
-            <el-table :data="pagedData" border stripe v-loading="loading" style="width:100%">
+            <el-table :empty-text="zmaEmptyText" :data="rows" border stripe v-loading="loading" style="width:100%">
                 <el-table-column prop="id" label="ID" width="70" align="center"></el-table-column>
                 <el-table-column prop="name" label="优惠券名称" min-width="140" show-overflow-tooltip></el-table-column>
                 <el-table-column label="类型" width="90" align="center">
@@ -58,7 +62,7 @@ Vue.component('coupon-list-page', {
                 <el-table-column label="优惠方式" width="130" align="center">
                     <template slot-scope="scope">
                         <span v-if="scope.row.type===1">满{{formatMoney(scope.row.thresholdAmount)}}减{{formatMoney(scope.row.discountValue)}}</span>
-                        <span v-else-if="scope.row.type===2">{{(scope.row.discountValue/10).toFixed(1)}}折<span v-if="scope.row.purchasePrice>0" style="color:#e54346;"> ￥{{formatMoney(scope.row.purchasePrice)}}</span></span>
+                        <span v-else-if="scope.row.type===2">{{(scope.row.discountValue/10).toFixed(1)}}折<span v-if="scope.row.purchasePrice>0" style="color:#171717;"> ￥{{formatMoney(scope.row.purchasePrice)}}</span></span>
                         <span v-else>{{scope.row.typeText || '-'}}</span>
                     </template>
                 </el-table-column>
@@ -68,11 +72,11 @@ Vue.component('coupon-list-page', {
                     </template>
                 </el-table-column>
                 <el-table-column prop="totalCount" label="发行量" width="70" align="center"></el-table-column>
-                <el-table-column label="秒杀信息" width="160" align="center" v-if="search.couponType===2">
+                <el-table-column label="秒杀信息" width="160" align="center" v-if="appliedFilters.couponType===2">
                     <template slot-scope="scope">
                         <template v-if="scope.row.couponType===2">
                             <div style="font-size:12px;">库存:{{scope.row.seckillStock||'-'}} | 限领:1</div>
-                            <div style="font-size:12px;color:#909399;">{{(scope.row.rushBeginTime||'').substring(5,16)}} ~ {{(scope.row.rushEndTime||'').substring(5,16)}}</div>
+                            <div style="font-size:12px;color:#666666;">{{(scope.row.rushBeginTime||'').substring(5,16)}} ~ {{(scope.row.rushEndTime||'').substring(5,16)}}</div>
                         </template>
                         <span v-else>-</span>
                     </template>
@@ -101,16 +105,17 @@ Vue.component('coupon-list-page', {
             </el-table>
             <!-- 分页 -->
             <div style="margin-top:16px;text-align:right;display:flex;align-items:center;justify-content:flex-end;gap:8px;">
-                <span style="font-size:13px;color:#606266;">共 {{filteredTotal}} 条 / 共 {{Math.ceil(filteredTotal/pageSize)||1}} 页</span>
-                <el-pagination background layout="prev, pager, next, jumper" :total="filteredTotal" :page-size="pageSize" :current-page.sync="currentPage"></el-pagination>
+                <span v-if="listReady" style="font-size:14px;color:#666666;">共 {{total}} 条 / 共 {{Math.ceil(total/pageSize)||1}} 页</span>
+                <el-pagination background layout="prev, pager, next, jumper" :total="total" :page-size="pageSize" :current-page="currentPage" @current-change="changePage"></el-pagination>
             </div>
         </div>
 
         <!-- 添加/编辑弹窗 -->
         <el-dialog :title="dialogTitle" :visible.sync="dialogVisible" width="700px" :close-on-click-modal="false" top="5vh">
             <el-form :model="form" :rules="formRules" ref="form" label-width="110px">
+                <h4 class="zma-form-section">优惠规则</h4>
                 <el-form-item label="优惠券名称" prop="name">
-                    <el-input v-model="form.name" placeholder="请输入优惠券名称"></el-input>
+                    <el-input v-model="form.name" label="请输入优惠券名称" placeholder="请输入优惠券名称"></el-input>
                 </el-form-item>
                 <el-form-item label="优惠类型" prop="discountType">
                     <el-radio-group v-model="form.discountType">
@@ -119,15 +124,16 @@ Vue.component('coupon-list-page', {
                     </el-radio-group>
                 </el-form-item>
                 <el-form-item label="使用门槛" prop="threshold" v-if="form.discountType===1">
-                    <el-input-number v-model="form.threshold" :min="0" :precision="2" style="width:100%" placeholder="满X元可用"></el-input-number>
+                    <el-input-number v-model="form.threshold" :min="0" :precision="2" style="width:100%" aria-label="满X元可用" placeholder="满X元可用"></el-input-number>
                 </el-form-item>
                 <el-form-item label="购买价格" prop="purchasePrice" v-if="form.discountType===2">
-                    <el-input-number v-model="form.purchasePrice" :min="0.01" :precision="2" style="width:100%" placeholder="优惠券购买价格"></el-input-number>
-                    <div style="font-size:12px;color:#909399;margin-top:4px;">折扣券需购买后使用</div>
+                    <el-input-number v-model="form.purchasePrice" :min="0.01" :precision="2" style="width:100%" aria-label="优惠券购买价格" placeholder="优惠券购买价格"></el-input-number>
+                    <div style="font-size:12px;color:#666666;margin-top:4px;">折扣券需购买后使用</div>
                 </el-form-item>
                 <el-form-item label="优惠额度" prop="discountValue">
-                    <el-input-number v-model="form.discountValue" :min="0" :precision="2" style="width:100%" :placeholder="form.discountType===1?'减免金额':'折扣(如8.5)'"></el-input-number>
+                    <el-input-number v-model="form.discountValue" :min="0" :precision="2" style="width:100%" :aria-label="form.discountType===1?'减免金额':'折扣(如8.5)'" placeholder="form.discountType===1?'减免金额':'折扣(如8.5)'"></el-input-number>
                 </el-form-item>
+                <h4 class="zma-form-section">发行与有效期</h4>
                 <el-form-item label="发行总量" prop="totalNum">
                     <el-input-number v-model="form.totalNum" :min="1" style="width:100%"></el-input-number>
                 </el-form-item>
@@ -143,13 +149,14 @@ Vue.component('coupon-list-page', {
                 <el-form-item label="有效期" v-if="form.termType===1">
                     <div style="display:flex;align-items:center;gap:8px;">
                         <el-date-picker v-model="form.termBegin" type="datetime" placeholder="开始时间" style="flex:1" :picker-options="beginPickerOptions" default-time="00:00:00"></el-date-picker>
-                        <span style="color:#909399;">至</span>
+                        <span style="color:#666666;">至</span>
                         <el-date-picker v-model="form.termEnd" type="datetime" placeholder="结束时间" style="flex:1" :picker-options="termEndPickerOptions" default-time="23:59:59"></el-date-picker>
                     </div>
                 </el-form-item>
                 <el-form-item label="有效天数" v-if="form.termType===2">
                     <el-input-number v-model="form.termDays" :min="1" style="width:100%"></el-input-number>
                 </el-form-item>
+                <h4 class="zma-form-section">适用商品与领取方式</h4>
                 <el-form-item label="适用范围">
                     <el-radio-group v-model="form.scopeType">
                         <el-radio :label="1">全部商品</el-radio>
@@ -158,16 +165,16 @@ Vue.component('coupon-list-page', {
                 </el-form-item>
                 <el-form-item label="选择商品" v-if="form.scopeType===2">
                     <div style="margin-bottom:8px;">
-                        <el-input v-model="itemSearchKey" placeholder="搜索商品名称" size="small" style="width:200px;margin-right:8px;" clearable @clear="filterItems"></el-input>
+                        <el-input v-model="itemSearchKey" label="搜索商品名称" placeholder="搜索商品名称" size="small" style="width:200px;margin-right:8px;" clearable @clear="filterItems"></el-input>
                         <el-button size="small" @click="filterItems">搜索</el-button>
                         <el-checkbox v-model="selectAllItems" @change="toggleSelectAll" style="margin-left:12px;">全选</el-checkbox>
                     </div>
-                    <el-checkbox-group v-model="form.selectedItemIds" style="max-height:200px;overflow-y:auto;border:1px solid #dcdfe6;border-radius:4px;padding:8px;">
+                    <el-checkbox-group v-model="form.selectedItemIds" style="max-height:200px;overflow-y:auto;border:1px solid #D9D9D9;border-radius:4px;padding:8px;">
                         <el-checkbox v-for="item in filteredItemList" :key="item.id" :label="item.id" style="display:block;margin:4px 0;">
                             {{item.name}} (ID:{{item.id}})
                         </el-checkbox>
                     </el-checkbox-group>
-                    <div style="font-size:12px;color:#909399;margin-top:4px;">已选 {{form.selectedItemIds.length}} 件商品</div>
+                    <div style="font-size:12px;color:#666666;margin-top:4px;">已选 {{form.selectedItemIds.length}} 件商品</div>
                 </el-form-item>
                 <el-form-item label="优惠券类型">
                     <el-radio-group v-model="form.couponType">
@@ -180,16 +187,16 @@ Vue.component('coupon-list-page', {
                     <el-divider content-position="left">秒杀优惠券设置</el-divider>
                     <el-form-item label="秒杀库存" prop="seckillStock">
                         <el-input-number v-model="form.seckillStock" :min="1" :max="form.totalNum" style="width:100%"></el-input-number>
-                        <div style="font-size:12px;color:#909399;margin-top:4px;" v-if="form.totalNum">发行总量: {{form.totalNum}}（秒杀库存不能超过发行总量）</div>
+                        <div style="font-size:12px;color:#666666;margin-top:4px;" v-if="form.totalNum">发行总量: {{form.totalNum}}（秒杀库存不能超过发行总量）</div>
                     </el-form-item>
                     <el-form-item label="秒杀限领">
                         <el-input-number v-model="form.seckillMaxPerUser" :min="1" :max="1" :disabled="true" style="width:100%"></el-input-number>
-                        <div style="font-size:12px;color:#909399;margin-top:4px;">秒杀优惠券每人限领1张，不可修改</div>
+                        <div style="font-size:12px;color:#666666;margin-top:4px;">秒杀优惠券每人限领1张，不可修改</div>
                     </el-form-item>
                     <el-form-item label="秒杀时间">
                         <div style="display:flex;align-items:center;gap:8px;">
                             <el-date-picker v-model="form.seckillBegin" type="datetime" placeholder="开抢时间" style="flex:1" :picker-options="seckillBeginPickerOptions" default-time="10:00:00"></el-date-picker>
-                            <span style="color:#909399;">至</span>
+                            <span style="color:#666666;">至</span>
                             <el-date-picker v-model="form.seckillEnd" type="datetime" placeholder="结束时间" style="flex:1" :picker-options="seckillEndPickerOptions" default-time="22:00:00"></el-date-picker>
                         </div>
                     </el-form-item>
@@ -204,32 +211,32 @@ Vue.component('coupon-list-page', {
         <!-- 设为秒杀弹窗 -->
         <el-dialog title="设为秒杀优惠券" :visible.sync="seckillDialogVisible" width="580px" :close-on-click-modal="false">
             <el-form :model="seckillForm" :rules="seckillFormRules" ref="seckillForm" label-width="110px">
-                <p style="margin:0 0 15px;color:#909399;font-size:13px;">将优惠券设为秒杀类型，需设置秒杀相关信息。普通优惠券信息可选择修改。</p>
+                <p style="margin:0 0 15px;color:#666666;font-size:14px;">将优惠券设为秒杀类型，需设置秒杀相关信息。普通优惠券信息可选择修改。</p>
                 <el-form-item label="优惠券名称">
-                    <el-input v-model="seckillForm.name" placeholder="可修改"></el-input>
+                    <el-input v-model="seckillForm.name" label="可修改" placeholder="可修改"></el-input>
                 </el-form-item>
                 <el-form-item label="秒杀库存" prop="seckillStock">
                     <el-input-number v-model="seckillForm.seckillStock" :min="1" :max="seckillForm.totalCount" style="width:100%"></el-input-number>
-                    <div style="font-size:12px;color:#909399;margin-top:4px;" v-if="seckillForm.totalCount">发行总量: {{seckillForm.totalCount}}（秒杀库存不能超过发行总量）</div>
+                    <div style="font-size:12px;color:#666666;margin-top:4px;" v-if="seckillForm.totalCount">发行总量: {{seckillForm.totalCount}}（秒杀库存不能超过发行总量）</div>
                 </el-form-item>
                 <el-form-item label="秒杀限领">
                     <el-input-number v-model="seckillForm.maxPerUser" :min="1" :max="1" :disabled="true" style="width:100%"></el-input-number>
-                    <div style="font-size:12px;color:#909399;margin-top:4px;">秒杀优惠券每人限领1张，不可修改</div>
+                    <div style="font-size:12px;color:#666666;margin-top:4px;">秒杀优惠券每人限领1张，不可修改</div>
                 </el-form-item>
                 <el-form-item label="秒杀时间">
                     <div style="display:flex;align-items:center;gap:8px;">
                         <el-date-picker v-model="seckillForm.rushBegin" type="datetime" placeholder="开抢时间" style="flex:1" :picker-options="sRushBeginPickerOptions" default-time="10:00:00"></el-date-picker>
-                        <span style="color:#909399;">至</span>
+                        <span style="color:#666666;">至</span>
                         <el-date-picker v-model="seckillForm.rushEnd" type="datetime" placeholder="结束时间" style="flex:1" :picker-options="sRushEndPickerOptions" default-time="22:00:00"></el-date-picker>
                     </div>
                 </el-form-item>
                 <el-form-item label="有效期">
                     <div style="display:flex;align-items:center;gap:8px;">
                         <el-date-picker v-model="seckillForm.termBegin" type="datetime" placeholder="有效期开始" style="flex:1" :picker-options="sTermBeginPickerOptions" default-time="00:00:00"></el-date-picker>
-                        <span style="color:#909399;">至</span>
+                        <span style="color:#666666;">至</span>
                         <el-date-picker v-model="seckillForm.termEnd" type="datetime" placeholder="有效期结束" style="flex:1" :picker-options="sTermEndPickerOptions" default-time="23:59:59"></el-date-picker>
                     </div>
-                    <div style="font-size:12px;color:#909399;margin-top:4px;">选填，不修改则保留原有效期</div>
+                    <div style="font-size:12px;color:#666666;margin-top:4px;">选填，不修改则保留原有效期</div>
                 </el-form-item>
             </el-form>
             <span slot="footer">
@@ -241,15 +248,11 @@ Vue.component('coupon-list-page', {
     `,
     data() {
         return {
-            loading: false,
-            tableData: [],
-            total: 0,
-            currentPage: 1,
-            pageSize: 10,
             search: { status: null, couponType: null },
             dialogVisible: false,
             dialogTitle: '添加优惠券',
             submitLoading: false,
+            submitValidationPending: false,
             form: this.getDefaultForm(),
             allItemList: [],
             filteredItemList: [],
@@ -274,23 +277,6 @@ Vue.component('coupon-list-page', {
         };
     },
     computed: {
-        filteredData() {
-            let list = this.tableData;
-            if (this.search.status !== null && this.search.status !== '') {
-                list = list.filter(item => item.status === this.search.status);
-            }
-            if (this.search.couponType !== null && this.search.couponType !== '') {
-                list = list.filter(item => item.couponType === this.search.couponType);
-            }
-            return list;
-        },
-        filteredTotal() {
-            return this.filteredData.length;
-        },
-        pagedData() {
-            const start = (this.currentPage - 1) * this.pageSize;
-            return this.filteredData.slice(start, start + this.pageSize);
-        },
         // ===== 添加/编辑弹窗的日期选择器 =====
         beginPickerOptions() {
             return { disabledDate: time => time.getTime() < Date.now() - 86400000 };
@@ -344,7 +330,7 @@ Vue.component('coupon-list-page', {
         }
     },
     mounted() {
-        this.loadList();
+        this.loadPage();
         this.loadStats();
         this.loadAllItems();
     },
@@ -399,27 +385,9 @@ Vue.component('coupon-list-page', {
                 seckillStock: 10, seckillMaxPerUser: 1, seckillBegin: null, seckillEnd: null
             };
         },
-        loadList() {
-            this.loading = true;
-            ZM.http.get('/coupons/admin/page', { params: { page: 1, size: 99999 } }).then(res => {
-                this.loading = false;
-                let data = res;
-                if (res && res.data && res.data.list) data = res.data;
-                if (data && data.list) {
-                    this.tableData = data.list;
-                    this.total = data.total || 0;
-                } else if (Array.isArray(res)) {
-                    this.tableData = res;
-                    this.total = res.length;
-                } else {
-                    this.tableData = [];
-                    this.total = 0;
-                }
-            }).catch(() => { this.loading = false; });
-        },
         resetSearch() {
             this.search = { status: null, couponType: null };
-            this.currentPage = 1;
+            return this.applySearch();
         },
         handleAdd() {
             this.dialogTitle = '添加优惠券';
@@ -456,7 +424,10 @@ Vue.component('coupon-list-page', {
             this.dialogVisible = true;
         },
         submitForm() {
+            if (!this.dialogVisible || this.submitLoading || this.submitValidationPending) return;
+            this.submitValidationPending = true;
             this.$refs.form.validate(valid => {
+                this.submitValidationPending = false;
                 if (!valid) return;
                 // 有效期起始时间校验（日期级约束由picker-options控制，精确时间由后端校验）
                 if (this.form.termType === 1 && this.form.termBegin) {
@@ -536,7 +507,7 @@ Vue.component('coupon-list-page', {
                     this.submitLoading = false;
                     this.$message.success(this.form.id ? '修改成功' : '添加成功');
                     this.dialogVisible = false;
-                    this.loadList();
+                    this.loadPage();
                 }).catch(() => {
                     this.submitLoading = false;
                     this.$message.error('操作失败');
@@ -551,12 +522,12 @@ Vue.component('coupon-list-page', {
             return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds());
         },
         toggleStatus(row) {
-            const newStatus = row.status === 1 ? 2 : 1;
+            const newStatus = row.status === 1 ? 0 : 1;
             const action = newStatus === 1 ? '上架' : '下架';
             this.$confirm('确定要' + action + '该优惠券吗？', '提示', { type: 'warning' }).then(() => {
                 ZM.http.put('/coupons/admin/' + row.id + '/status/' + newStatus).then(() => {
                     this.$message.success(action + '成功');
-                    this.loadList();
+                    this.loadPage();
                 }).catch(() => { this.$message.error('操作失败'); });
             }).catch(() => {});
         },
@@ -627,7 +598,7 @@ Vue.component('coupon-list-page', {
                     this.seckillSubmitLoading = false;
                     this.$message.success('秒杀设置成功');
                     this.seckillDialogVisible = false;
-                    this.loadList();
+                    this.loadPage();
                 }).catch(() => {
                     this.seckillSubmitLoading = false;
                     this.$message.error('操作失败');
@@ -638,7 +609,7 @@ Vue.component('coupon-list-page', {
             this.$confirm('确定要删除该优惠券吗？', '提示', { type: 'warning' }).then(() => {
                 ZM.http.delete('/coupons/admin/' + row.id).then(() => {
                     this.$message.success('删除成功');
-                    this.loadList();
+                    this.loadPage();
                 }).catch(() => { this.$message.error('删除失败'); });
             }).catch(() => {});
         }

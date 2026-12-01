@@ -44,12 +44,14 @@ class AgentState(TypedDict, total=False):
     # 结构化输入字段
     shop_ids: list[int]               # 指定店铺内检索（支持多选），None/空则全平台
     color: list[str] | None             # 偏好色调列表（中文，如 ['白色','蓝色']）
-    color_is_explicit: bool             # 是否来自用户结构化选择；明确选择时首轮硬过滤，候选不足再放宽
+    color_is_explicit: bool             # 是否来自用户结构化选择；明确选择在各轮检索中保持硬过滤
     # 注解对齐实际行为。categories 缺省/None 时节点2 走默认品类组合，
     # state.get("categories") 返回 None，故注解需显式允许 None
     categories: list[str] | None       # 用户指定品类组合（中文），None/空则默认 [上衣, 下装, 鞋]
     note: str | None                   # 自然语言备注补充，节点1 调 LlmClient 解析后合并到上述字段
-    budget_max: float | None           # 预算上限，节点3 按总价过滤
+    budget_min: float | None           # 需购商品预算下限（分）
+    budget_target: float | None        # 需购总价排序目标（分）
+    budget_max: float | None           # 需购商品预算上限（分）
     # 季节感知（节点1 注入）
     # 节点2 用 state.get("season")，缺失时返回 None 且不过滤；
     # QdrantSearcher.search_complementary_items 形参 season 也是 str | None，注解需对齐
@@ -163,6 +165,8 @@ class AgentState(TypedDict, total=False):
 
     # ===== 用户偏好字段（US-AT-21/22，P0 同会话累积）=====
     # 同会话累积的不喜欢颜色（跨轮次持续生效，会话结束 Redis TTL 30min 后自然清除）
+    wardrobe_item_sources: dict[int, str]
+    user_dislike_styles: list[str]
     user_dislike_colors: list[str]
     # 本轮不喜欢的商品 ID（不累积，下轮自动失效，节点2 后置过滤）
     dislike_item_ids: list[int]

@@ -1,0 +1,4 @@
+# Container-only protobuf/gRPC set: Python 3.11 wheels, no TensorFlow in image.
+protobuf==4.25.3
+grpcio==1.62.1
+grpcio-tools==1.62.1

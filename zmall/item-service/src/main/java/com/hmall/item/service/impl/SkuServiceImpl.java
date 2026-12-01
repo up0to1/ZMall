@@ -1,11 +1,12 @@
 package com.hmall.item.service.impl;
 
-import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
-import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.hmall.item.domain.po.Sku;
 import com.hmall.item.mapper.SkuMapper;
 import com.hmall.item.service.ISkuService;
 import org.springframework.stereotype.Service;
+import org.springframework.beans.factory.annotation.Value;
+import com.hmall.item.inventory.InventoryGuardedService;
+import java.io.Serializable;
 
 import java.util.Collection;
 import java.util.List;
@@ -14,7 +15,11 @@ import java.util.List;
  * SKU 服务实现类
  */
 @Service
-public class SkuServiceImpl extends ServiceImpl<SkuMapper, Sku> implements ISkuService {
+public class SkuServiceImpl extends InventoryGuardedService<SkuMapper, Sku> implements ISkuService {
+
+    @Override public boolean save(Sku sku) { requireLegacyGenericWrite(); return super.save(sku); }
+    @Override public boolean updateById(Sku sku) { requireLegacyGenericWrite(); return super.updateById(sku); }
+    @Override public boolean removeById(Serializable id) { requireLegacyGenericWrite(); return super.removeById(id); }
 
     @Override
     public List<Sku> querySkuByIds(Collection<Long> ids) {

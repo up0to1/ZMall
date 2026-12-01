@@ -1,0 +1,37 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>商家与入驻审核</title><link rel="stylesheet" href="css/element.css"><link rel="stylesheet" href="css/workbench.css"><style>body.zma-admin main#app{max-width:1200px;margin:0 auto;padding:24px;box-sizing:border-box;width:auto;min-width:0}.records{overflow:auto;max-width:100%;min-width:0}.records table{width:100%;min-width:680px;border-collapse:collapse}.records th,.records td{padding:10px;text-align:left;border-bottom:1px solid #D9D9D9}.records td:last-child{min-width:170px}.records .el-button{margin:2px}button{min-height:44px;padding:8px 16px;border:1px solid #858585;border-radius:6px;background:#fff;color:#333;font:inherit;cursor:pointer}button[type=submit]{background:#171717;border-color:#171717;color:#fff}button:disabled{background:#F5F5F5;color:#6B6B6B;border-color:#E5E5E5;cursor:not-allowed}input{min-height:44px;box-sizing:border-box;padding:8px 12px;border:1px solid #858585;border-radius:6px;font:inherit;color:#333;background:#fff}button:focus-visible,input:focus-visible,a:focus-visible{outline:2px solid #333;outline-offset:2px}nav{display:flex;gap:20px;flex-wrap:wrap}@media(max-width:599px){body.zma-admin main#app{padding:16px}}</style></head><body class="zma-admin"><main id="app"><nav><a href="users.html">用户管理</a><a href="items.html">商品管理</a><a href="governance.html" aria-current="page">商家与入驻审核</a></nav><h1>商家与入驻审核</h1><p>经营冻结保留历史履约能力；恢复经营后需逐项确认商品销售状态。</p><p role="status">{{error}}</p><el-button @click="load" :disabled="busy">刷新</el-button><p>第 {{page}} 页 <button :disabled="busy || page===1" @click="page--;load()">上一页</button><button :disabled="busy || page*20>=Math.max(applicationTotal,shopTotal)" @click="page++;load()">下一页</button></p><h2>入驻申请（共 {{applicationTotal}} 条）</h2><div class="records">
+  <table aria-label="入驻申请">
+    <thead><tr><th>账号</th><th>店铺</th><th>联系人</th><th>电话</th><th>地址</th><th>经营说明</th><th>状态</th><th>审核理由</th><th>审核</th></tr></thead>
+    <tbody>
+      <tr v-if="!applications.length"><td colspan="9">暂无申请</td></tr>
+      <tr v-for="row in applications" :key="row.user_id">
+        <td>{{row.user_id}}</td><td>{{row.shop_name}}</td><td>{{row.contact}}</td><td>{{row.phone}}</td>
+        <td>{{row.address}}</td><td>{{row.description}}</td><td>{{row.state}}</td><td>{{row.reason}}</td>
+        <td>
+          <el-button v-if="['PENDING','APPROVING'].includes(row.state)" :disabled="busy" @click="review(row,true)">{{row.state==='APPROVING'?'重试审批':'通过'}}</el-button>
+          <el-button v-if="row.state==='PENDING'" :disabled="busy" @click="review(row,false)">驳回</el-button>
+        </td>
+      </tr>
+    </tbody>
+  </table>
+</div>
+<legacy-return-review></legacy-return-review>
+<h2>商家与店铺</h2>
+<div class="records">
+  <table aria-label="商家与店铺">
+    <thead><tr><th>商家账号</th><th>店铺</th><th>电话</th><th>地址</th><th>经营状态</th><th>操作</th></tr></thead>
+    <tbody>
+      <tr v-if="!shops.length"><td colspan="6">暂无店铺</td></tr>
+      <tr v-for="row in shops" :key="row.id">
+        <td>{{row.user_id}}</td><td>{{row.shop_name}}</td><td>{{row.contact_phone}}</td><td>{{row.address}}</td><td>{{row.state}}</td>
+        <td>
+          <el-button :disabled="busy" @click="editShop(row)">编辑资料</el-button>
+          <el-button @click="audit(row)">审计记录</el-button>
+          <el-button :disabled="busy" @click="state(row)">{{row.state==='FROZEN'?'恢复经营':'冻结经营'}}</el-button>
+          <el-button :disabled="busy" @click="remove(row)">删除空店</el-button>
+        </td>
+      </tr>
+    </tbody>
+  </table>
+</div><el-dialog title="商家店铺资料" :visible.sync="editing"><form @submit.prevent="saveShop"><label v-for="f in fields" :key="f[0]" style="display:block;margin:14px">{{f[1]}}<input v-model.trim="draft[f[0]]" required :aria-label="f[1]" style="max-width:100%"></label><button :disabled="busy">保存资料</button></form></el-dialog><el-dialog title="审计记录" :visible.sync="auditVisible"><pre style="white-space:pre-wrap">{{auditRows}}</pre></el-dialog></main><script src="js/vue.js"></script><script src="js/element.js"></script><script src="js/axios.min.js"></script><script src="js/legacy-return-review.js"></script><script src="js/governance.js"></script></body></html>
+
+

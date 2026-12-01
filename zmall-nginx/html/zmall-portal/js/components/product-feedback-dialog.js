@@ -172,14 +172,14 @@ Vue.component('product-feedback-dialog', {
       <div class="modal-box" style="max-width:640px;">
         <h3>🤔 多轮反馈调整</h3>
         <div class="modal-info">
-          <p style="background:#fff8e1;padding:8px 12px;border-radius:4px;font-size:13px;color:#666;">
+          <p style="background:#FAFAFA;padding:8px 12px;border-radius:4px;font-size:13px;color:#666;">
             💡 反馈不扣 credits，同会话内最多 {{ maxRounds }} 轮（当前第 {{ round }} 轮，剩余 {{ remainingRounds }} 轮）
           </p>
-          <p v-if="pickHint" style="background:#fef0f0;padding:8px 12px;border-radius:4px;font-size:13px;color:#e54346;">
+          <p v-if="pickHint" style="background:#F5F5F5;padding:8px 12px;border-radius:4px;font-size:13px;color:#171717;">
             🎯 {{ pickHint }}
             <button class="btn-link" @click="clearPick" style="margin-left:8px;">取消定点</button>
           </p>
-          <p v-if="round === 1" style="background:#e3f2fd;padding:8px 12px;border-radius:4px;font-size:13px;color:#1976d2;">
+          <p v-if="round === 1" style="background:#F0F0F0;padding:8px 12px;border-radius:4px;font-size:13px;color:#333333;">
             🔒 主商品不可替换，仅调整互补商品
           </p>
         </div>
@@ -201,7 +201,7 @@ Vue.component('product-feedback-dialog', {
               <span v-for="(it, iIdx) in o.items" :key="iIdx"
                     style="display:inline-flex;align-items:center;gap:2px;">
                 <!-- 主商品 isMain=True 不可替换，只显示标记 -->
-                <span v-if="it.isMain" class="chip" style="padding:4px 10px;font-size:12px;background:#ffebee;color:#c62828;">
+                <span v-if="it.isMain" class="chip" style="padding:4px 10px;font-size:12px;background:#F5F5F5;color:#171717;">
                   {{ it.name }} 🔒
                 </span>
                 <template v-else>

@@ -33,6 +33,17 @@ public class RabbitMQConfig {
         return BindingBuilder.bind(delayOrderQueue()).to(delayExchange()).with(MqConstants.DELAY_ORDER_KEY);
     }
 
+    @Bean
+    public Queue seckillOrderTimeoutQueue() {
+        return QueueBuilder.durable(MqConstants.SECKILL_ORDER_TIMEOUT_QUEUE).build();
+    }
+
+    @Bean
+    public Binding seckillOrderTimeoutBinding() {
+        return BindingBuilder.bind(seckillOrderTimeoutQueue()).to(delayExchange())
+                .with(MqConstants.SECKILL_ORDER_TIMEOUT_KEY);
+    }
+
     // ===== 优惠券自动下架延迟队列 =====
 
     @Bean

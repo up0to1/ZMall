@@ -10,6 +10,8 @@ import java.util.List;
 @Data
 @ApiModel(description = "交易下单表单实体")
 public class OrderFormDTO {
+    @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+    private String buyerQuoteProof;
     @ApiModelProperty("收货地址id")
     private Long addressId;
     @ApiModelProperty("支付类型")

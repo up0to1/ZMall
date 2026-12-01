@@ -5,6 +5,8 @@ import com.hmall.pay.domain.dto.PayApplyDTO;
 import com.hmall.pay.domain.dto.PayOrderFormDTO;
 import com.hmall.pay.domain.po.PayOrder;
 
+import java.util.List;
+
 
 /**
  * <p>
@@ -16,7 +18,17 @@ import com.hmall.pay.domain.po.PayOrder;
  */
 public interface IPayOrderService extends IService<PayOrder> {
 
+    void reconcileDueBalances();
+
     String applyPayOrder(PayApplyDTO applyDTO);
 
     void tryPayOrderByBalance(PayOrderFormDTO payOrderFormDTO);
+
+    List<PayOrder> queryPayOrdersForCurrentUser();
+
+    PayOrder queryPayOrderForCurrentUser(Long bizOrderNo);
+
+    PayOrder queryByBizOrderNo(Long bizOrderNo);
+
+    int closeForOrderTimeout(long orderId, long userId, int amount);
 }

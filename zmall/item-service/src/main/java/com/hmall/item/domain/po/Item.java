@@ -90,8 +90,9 @@ public class Item implements Serializable {
     private Integer itemType;
 
     /**
-     * 商品状态 1-正常，2-下架
-     * <p>注意：删除为物理删除（ItemServiceImpl.removeById），不再使用 status=3 软删除。
+     * 商品状态 1-正常，2-下架，3-已删除（SKU 库存新模式保留历史身份）
+     * <p>新模式普通商品保留商品/SKU 以供原订单取消、退货恢复，不允许重新上架。
+     * <p>旧模式及独立秒杀路径仍沿用物理删除（ItemServiceImpl.removeById）。
      * <p>商品被物理删除后，trade-service 的 order_detail 快照会被标记为
      * "【原商品名】商品已删除"，image 替换为 /uploads/items/deleted.jpg。
      */

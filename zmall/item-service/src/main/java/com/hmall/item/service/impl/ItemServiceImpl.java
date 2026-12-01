@@ -2,7 +2,6 @@ package com.hmall.item.service.impl;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
-import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.hmall.common.constants.MqConstants;
@@ -21,10 +20,15 @@ import com.hmall.item.domain.po.SpuAttrValue;
 import com.hmall.item.mapper.AttributeValueMapper;
 import com.hmall.item.mapper.ItemMapper;
 import com.hmall.item.mapper.SpuAttrValueMapper;
+import com.hmall.item.inventory.InventoryMutationPolicy;
+import com.hmall.item.inventory.CatalogRevisionWriter;
+import com.hmall.item.inventory.InventoryGuardedService;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.hmall.item.service.IItemService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
@@ -44,7 +48,7 @@ import java.time.LocalDateTime;
 @Slf4j
 @Service
 @RequiredArgsConstructor
-public class ItemServiceImpl extends ServiceImpl<ItemMapper, Item> implements IItemService {
+public class ItemServiceImpl extends InventoryGuardedService<ItemMapper, Item> implements IItemService {
 
     private final RabbitMqHelper rabbitMqHelper;
     private final SpuAttrValueMapper spuAttrValueMapper;
@@ -52,6 +56,11 @@ public class ItemServiceImpl extends ServiceImpl<ItemMapper, Item> implements II
     private final TradeClient tradeClient;
     // v6 工具拓展：库存查询走 Redis 缓存（与 item-service 其他模块共享同一 Redis 实例）
     private final org.springframework.data.redis.core.StringRedisTemplate stringRedisTemplate;
+
+
+    @Autowired(required = false)
+    private CatalogRevisionWriter catalogRevisions;
+
 
     /** EAV 属性ID常量（与 hm-item.sql attribute 表定义对齐） */
     private static final Long ATTR_ID_COLOR = 1L;      // 颜色（销售属性，存文本值如 '白色'）
@@ -74,12 +83,27 @@ public class ItemServiceImpl extends ServiceImpl<ItemMapper, Item> implements II
     @Override
     @Transactional
     public boolean save(Item item) {
+        if (!Integer.valueOf(2).equals(item.getItemType())) {
+            if (item.getCreater() == null || item.getCreater() <= 0) {
+                throw new BadRequestException("新商品需要可信商家归属");
+            }
+            if (item.getStock() != null && item.getStock() != 0) {
+                throw new BadRequestException("SKU_REQUIRED：新商品先以零库存创建，再通过规格库存入口入库");
+            }
+            if (item.getStatus() != null && item.getStatus() != 1 && item.getStatus() != 2) {
+                throw new BadRequestException("无效新商品状态");
+            }
+            item.setStock(0);
+        }
         // P0 穿搭类目过滤：非穿搭类目不同步 Qdrant，但仍正常落 MySQL
         if (!OutfitCategories.isOutfitCategory(item.getCategory())) {
             log.debug("非穿搭类目，跳过 Qdrant 同步: itemId={}, category={}", item.getId(), item.getCategory());
-            return super.save(item);
+            boolean ok = super.save(item);
+            if (ok) recordCatalogChange(item.getId(),true);
+            return ok;
         }
         boolean ok = super.save(item);
+        if (ok) recordCatalogChange(item.getId(),true);
         if (ok && item.getId() != null) {
             // 新增商品：所有字段都是"变更"字段
             sendItemUpsertSync(item.getId(), true, ALL_FIELDS_CHANGED);
@@ -91,11 +115,18 @@ public class ItemServiceImpl extends ServiceImpl<ItemMapper, Item> implements II
     @Transactional
     public boolean updateById(Item item) {
         // P0 穿搭类目过滤：先查原商品判断类目
-        Item oldItem = (item.getId() != null) ? getById(item.getId()) : null;
+        Item oldItem = (item.getId() != null) ? currentForMutation(item.getId()) : null;
+        if (oldItem == null) throw new BadRequestException("商品不存在");
+        try {
+            InventoryMutationPolicy.sanitizeProductUpdate(oldItem, item);
+        } catch (IllegalArgumentException error) {
+            throw new BadRequestException(error.getMessage(), error);
+        }
         if (oldItem == null || !OutfitCategories.isOutfitCategory(oldItem.getCategory())) {
             // 原商品非穿搭类目（或不存在），直接更新 MySQL，不同步 Qdrant
             // 但若类目从非穿搭改为穿搭，按新增处理（发全字段变更）
             boolean ok = super.updateById(item);
+            if (ok) recordCatalogChange(item.getId());
             if (ok && oldItem == null) {
                 return ok;
             }
@@ -114,6 +145,7 @@ public class ItemServiceImpl extends ServiceImpl<ItemMapper, Item> implements II
         List<String> changedFields = detectChangedFields(oldItem, item);
 
         boolean ok = super.updateById(item);
+        if (ok) recordCatalogChange(item.getId());
         if (ok && item.getId() != null) {
             // updateById 可能只更新部分字段（如上下架只设 status），需查 DB 拿完整数据
             // isActive = (status == 1)，下架(status=2)/删除(status=3) 都视为软删除
@@ -138,7 +170,12 @@ public class ItemServiceImpl extends ServiceImpl<ItemMapper, Item> implements II
     public boolean removeById(java.io.Serializable id) {
         // 1. 物理删除前先查商品名（用于订单快照前缀）
         Long itemId = (id instanceof Long) ? (Long) id : Long.valueOf(id.toString());
-        Item existing = itemId != null ? getById(itemId) : null;
+        Item existing = itemId != null ? currentForMutation(itemId) : null;
+        if (existing != null && !Integer.valueOf(2).equals(existing.getItemType())) {
+            // Preserve the original parent/SKU identity for pending cancellations and physical returns.
+            if (Integer.valueOf(3).equals(existing.getStatus())) return true;
+            return updateById(new Item().setId(itemId).setStatus(3));
+        }
         String itemName = (existing != null) ? existing.getName() : null;
 
         // 2. 物理删除 item 记录
@@ -169,6 +206,25 @@ public class ItemServiceImpl extends ServiceImpl<ItemMapper, Item> implements II
             }
         }
         return ok;
+    }
+
+    private Item currentForMutation(Long itemId) {
+        if (!TransactionSynchronizationManager.isActualTransactionActive()) {
+            throw new IllegalStateException("库存模式的商品修改必须处于事务中");
+        }
+        return baseMapper.selectForInventoryUpdate(itemId);
+    }
+
+    private void recordCatalogChange(Long itemId) {
+        recordCatalogChange(itemId,false);
+    }
+
+    private void recordCatalogChange(Long itemId,boolean creation) {
+        Item latest = getById(itemId);
+        if (latest != null && !Integer.valueOf(2).equals(latest.getItemType())) {
+            if (catalogRevisions == null) throw new IllegalStateException("商品版本记录组件未就绪");
+            catalogRevisions.record(latest,creation);
+        }
     }
 
     /**
@@ -429,6 +485,7 @@ public class ItemServiceImpl extends ServiceImpl<ItemMapper, Item> implements II
     @Override
     @Transactional
     public void deductStock(List<OrderDetailDTO> items) {
+        verifyLegacyInventoryRoute(items);
         for (OrderDetailDTO item : items) {
             int rows = baseMapper.updateStock(item);
             if (rows == 0) {
@@ -441,12 +498,15 @@ public class ItemServiceImpl extends ServiceImpl<ItemMapper, Item> implements II
 
     @Override
     public List<ItemDTO> queryItemByIds(Collection<Long> ids) {
-        return BeanUtils.copyList(listByIds(ids), ItemDTO.class);
+        List<Item> items = listByIds(ids);
+        items = items.stream().filter(item -> !Integer.valueOf(3).equals(item.getStatus())).collect(Collectors.toList());
+        return BeanUtils.copyList(items, ItemDTO.class);
     }
 
     @Override
     @Transactional
     public void restoreStock(List<OrderDetailDTO> items) {
+        verifyLegacyInventoryRoute(items);
         for (OrderDetailDTO item : items) {
             // 商品已被删除则跳过，下架状态仍可恢复库存
             Item existItem = getById(item.getItemId());
@@ -520,10 +580,12 @@ public class ItemServiceImpl extends ServiceImpl<ItemMapper, Item> implements II
         if (item == null) {
             throw new BadRequestException("商品不存在");
         }
-        lambdaUpdate()
+        if (!Integer.valueOf(2).equals(item.getItemType())) {
+            throw new BadRequestException("SKU_REQUIRED：请通过规格库存入口调整，并提供版本及幂等键");
+        }
+        baseMapper.update(null, new LambdaUpdateWrapper<Item>()
                 .eq(Item::getId, itemId)
-                .set(Item::getStock, targetStock)
-                .update();
+                .set(Item::getStock, targetStock));
         log.info("库存调整: itemId={}, 原库存={}, 新库存={}", itemId, item.getStock(), targetStock);
         // P1 修复：补货/缺货场景同步到 Qdrant
         // 避免补货后 MySQL stock 已更新，但 Qdrant payload.stock 仍为旧值（0），
@@ -536,6 +598,21 @@ public class ItemServiceImpl extends ServiceImpl<ItemMapper, Item> implements II
         sendItemUpsertSync(itemId, isActive, Collections.singletonList("stock"));
         // 失效库存缓存，保证 AI 随心搭读到最新库存
         invalidateStockCache(Collections.singletonList(itemId));
+    }
+
+    private void verifyLegacyInventoryRoute(List<OrderDetailDTO> lines) {
+        if (lines == null || lines.isEmpty() || lines.stream().anyMatch(line -> line == null
+                || line.getItemId() == null || line.getNum() == null || line.getNum() <= 0)) {
+            throw new BadRequestException("无效库存明细");
+        }
+        Set<Long> itemIds = lines.stream().map(OrderDetailDTO::getItemId).collect(Collectors.toSet());
+        List<Item> products = listByIds(itemIds);
+        if (products.size() != itemIds.size()) throw new BadRequestException("商品不存在");
+        try {
+            InventoryMutationPolicy.requireLegacyRouteAllowed(products);
+        } catch (IllegalArgumentException error) {
+            throw new BadRequestException(error.getMessage(), error);
+        }
     }
 
     @Override

@@ -9,6 +9,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.web.client.RestTemplate;
 
 @EnableFeignClients(basePackages = "com.hmall.api.client", defaultConfiguration = DefaultFeignConfig.class)
+@org.springframework.scheduling.annotation.EnableScheduling
 @MapperScan("com.hmall.pay.mapper")
 @SpringBootApplication
 public class PayApplication {

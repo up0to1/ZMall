@@ -15,8 +15,15 @@ import java.util.List;
 @FeignClient(value = "trade-service", fallbackFactory = TradeClientFallbackFactory.class)
 public interface TradeClient {
 
-    @PutMapping("/orders/{orderId}/pay")
+    @PutMapping("/orders/internal/{orderId}/pay")
     void markOrderPaySuccess(@PathVariable("orderId") Long orderId);
+
+    @GetMapping("/orders/internal/{orderId}/balance-evidence")
+    MerchantOrderVO balanceOrderEvidence(@PathVariable("orderId") Long orderId);
+
+    /** Current-account scoped payment preflight; the trade service verifies this order's owner. */
+    @GetMapping("/orders/{orderId}")
+    MerchantOrderVO queryOrderById(@PathVariable("orderId") Long orderId);
 
     @GetMapping("/orders/merchant/page")
     PageDTO<MerchantOrderVO> queryMerchantOrderPage(
@@ -88,7 +95,7 @@ public interface TradeClient {
      * 服务间调用：查询用户所有已完成订单中的 item_id 去重列表
      * 用于 US-AT-17 排除已购买的商品
      */
-    @GetMapping("/orders/user/item-ids")
+    @GetMapping("/orders/internal/user/item-ids")
     List<Long> queryUserOrderItemIds(@RequestParam("userId") Long userId);
 
     /**
@@ -98,4 +105,11 @@ public interface TradeClient {
      */
     @PostMapping("/orders/internal/item-deleted")
     void markItemDeletedInOrders(@RequestBody ItemDeletedMessage msg);
+
+    /** Anonymizes retained orders and removes recipient data after verifying no order is in flight. */
+    @GetMapping("/orders/internal/users/{userId}/erasure-check")
+    void checkUserOrderErasure(@PathVariable("userId") Long userId);
+
+    @PostMapping("/orders/internal/users/{userId}/erase")
+    void eraseUserOrderData(@PathVariable("userId") Long userId);
 }

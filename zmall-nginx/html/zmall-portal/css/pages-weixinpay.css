@@ -31,14 +31,14 @@
 }
 
 .seven {
-    color: #c81623;
+    color: #171717;
     margin-top: 20px
 }
 
 .price {
     font: 14px "微软雅黑";
     font-weight: 700;
-    color: #e12228
+    color: #171717
 }
 
 ul.addr-detail li {
@@ -88,7 +88,7 @@ ul.send-detail li {
 }
 
 .sendGoods {
-    background: #feedef
+    background: #FAFAFA
 }
 
 .num, .exit {
@@ -118,7 +118,7 @@ ul.send-detail li {
 }
 
 .trade .fc-receiverInfo {
-    color: #999
+    color:#666666
 }
 
 .pay {
@@ -126,7 +126,7 @@ ul.send-detail li {
 }
 
 .pay .orange {
-    color: #ea4d08
+    color: #444444
 }
 
 .pay .money {
@@ -169,17 +169,17 @@ ul.send-detail li {
     padding-left: 25px;
     padding-bottom: 15px;
     margin-bottom: 10px;
-    border: 2px solid #c81523
+    border: 2px solid #171717
 }
 
 .check-info h4 {
-    color: #c81523
+    color: #171717
 }
 
 .check-info .save {
     font-size: 18px;
     font-weight: 700;
-    color: #c81523
+    color: #171717
 }
 
 .check-info ol, .check-info ul {
@@ -187,7 +187,7 @@ ul.send-detail li {
 }
 
 .zfb {
-    color: #c81523;
+    color: #171717;
     font-weight: 700
 }
 
@@ -220,7 +220,7 @@ ul.send-detail li {
 }
 
 .checkout-steps .saosao {
-    background: url(../img/icon-red.png) 50px 8px no-repeat #ff7674;
+    background: url(../img/icon-red.png) 50px 8px no-repeat #999999;
     margin-top: 15px;
     padding: 8px 0 8px 125px
 }

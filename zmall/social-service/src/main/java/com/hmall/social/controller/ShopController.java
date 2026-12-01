@@ -4,6 +4,8 @@ import com.hmall.common.domain.PageDTO;
 import com.hmall.api.dto.FansStatsDTO;
 import com.hmall.api.vo.FansVO;
 import com.hmall.api.vo.FeedVO;
+import com.hmall.common.enums.UserRole;
+import com.hmall.common.exception.ForbiddenException;
 import com.hmall.common.service.FileStorageStrategy;
 import com.hmall.common.utils.UserContext;
 import com.hmall.api.dto.ShopFeedDTO;
@@ -17,6 +19,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
+import javax.servlet.http.HttpServletRequest;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
@@ -55,8 +58,11 @@ public class ShopController {
 
     @ApiOperation("商家发布推送动态")
     @PostMapping("/feed")
-    public Long publishFeed(@RequestBody ShopFeedDTO feedDTO) {
-        return shopService.publishFeed(feedDTO);
+    public Long publishFeed(@RequestBody ShopFeedDTO feedDTO,
+                            @RequestHeader(value = "Idempotency-Key", required = false) String requestKey,
+                            HttpServletRequest request) {
+        requireMerchant(request);
+        return shopService.publishFeed(feedDTO, requestKey);
     }
 
     @ApiOperation("查询商家推送动态列表")
@@ -85,17 +91,37 @@ public class ShopController {
 
     @ApiOperation("商家后台-删除Feed")
     @DeleteMapping("/feed/{feedId}")
-    public void deleteFeed(@PathVariable("feedId") Long feedId) {
+    public void deleteFeed(@PathVariable("feedId") Long feedId, HttpServletRequest request) {
+        requireMerchant(request);
         shopService.deleteFeed(feedId);
+    }
+
+    private void requireMerchant(HttpServletRequest request) {
+        Long scope = UserContext.getUser();
+        // The gateway replaces these headers after verifying the merchant role or store authorization.
+        if (scope == null || !(String.valueOf(UserRole.MERCHANT_ADMIN).equals(request.getHeader("user-role"))
+                || scope.toString().equals(request.getHeader("source-store-id")))) {
+            throw new ForbiddenException("需要商家权限");
+        }
     }
 
     @ApiOperation("商家后台-分页查询Feed")
     @GetMapping("/feed/page")
-    public PageDTO<FeedVO> queryFeedPage(
+    public FeedPage queryFeedPage(
             @RequestParam(value = "page", defaultValue = "1") int page,
             @RequestParam(value = "size", defaultValue = "10") int size,
             @RequestParam(value = "keyword", required = false) String keyword) {
-        return shopService.queryFeedPage(page, size, keyword);
+        return new FeedPage(shopService.queryFeedPage(page, size, keyword));
+    }
+
+    public static final class FeedPage extends PageDTO<FeedVO> {
+        private FeedPage(PageDTO<FeedVO> page) {
+            super(page.getTotal(), page.getPages(), page.getList());
+        }
+
+        public boolean isPublishRetrySafe() {
+            return true;
+        }
     }
 
     @ApiOperation("前台-根据商家用户ID查询店铺信息")

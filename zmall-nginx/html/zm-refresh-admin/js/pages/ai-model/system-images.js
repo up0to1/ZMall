@@ -20,6 +20,7 @@ Vue.component('ai-model-system-images-page', {
             <el-button type="primary" size="small" icon="el-icon-plus" @click="openCreate">上传新模特图</el-button>
           </div>
         </div>
+        <zma-request-state :requests="zmaRequests"></zma-request-state>
 
         <el-alert type="info" :closable="false" style="margin-bottom:16px;">
           <template slot="title">
@@ -30,11 +31,11 @@ Vue.component('ai-model-system-images-page', {
 
         <!-- 搜索栏 -->
         <div class="search-bar">
-          <el-select v-model="search.gender" placeholder="性别" size="small" clearable style="width:120px">
+          <el-select v-model="search.gender" aria-label="性别" placeholder="性别" size="small" clearable style="width:120px">
             <el-option label="男" value="male"></el-option>
             <el-option label="女" value="female"></el-option>
           </el-select>
-          <el-select v-model="search.skinTone" placeholder="肤色" size="small" clearable style="width:120px">
+          <el-select v-model="search.skinTone" aria-label="肤色" placeholder="肤色" size="small" clearable style="width:120px">
             <el-option label="白皙" value="fair"></el-option>
             <el-option label="小麦" value="wheat"></el-option>
             <el-option label="深色" value="dark"></el-option>
@@ -46,7 +47,11 @@ Vue.component('ai-model-system-images-page', {
 
         <!-- 列表 -->
         <div v-loading="loading" style="min-height:200px;">
-          <div v-if="tableData.length === 0 && !loading" style="color:#999;text-align:center;padding:40px;">
+          <div v-if="loadError && !loading" role="alert" style="color:#171717;text-align:center;padding:40px;">
+            <span>{{ loadError }}</span>
+            <el-button type="text" @click="loadList">重试</el-button>
+          </div>
+          <div v-else-if="tableData.length === 0 && !loading && !zmaUnknown" style="color:#666666;text-align:center;padding:40px;">
             暂无模特图，点击右上角"上传新模特图"
           </div>
           <div class="model-grid">
@@ -80,11 +85,11 @@ Vue.component('ai-model-system-images-page', {
                   <div class="ops">
                     <el-tooltip v-if="row.mine" :content="row.isActive ? '点击隐藏（隐藏后其他商家和 AI 随心搭都不可用）' : '点击展示（展示后全平台可用）'" placement="top">
                       <el-switch v-model="row.isActive" :active-value="1" :inactive-value="0"
-                                 @change="handleVisibilityChange(row)" active-color="#13ce66" inactive-color="#ff4949">
+                                 @change="handleVisibilityChange(row)" active-color="#333333" inactive-color="#171717">
                       </el-switch>
                     </el-tooltip>
-                    <el-button size="mini" @click="openEdit(row)" :disabled="!row.mine">编辑</el-button>
-                    <el-button size="mini" type="danger" @click="handleDelete(row)" :disabled="!row.mine">删除</el-button>
+                    <el-button size="mini" @click="openEdit(row)" :disabled="!row.mine" :title="!row.mine ? '仅上传者可操作' : ''">编辑</el-button>
+                    <el-button size="mini" type="danger" @click="handleDelete(row)" :disabled="!row.mine" :title="!row.mine ? '仅上传者可操作' : ''">删除</el-button>
                   </div>
                 </div>
               </div>
@@ -94,7 +99,7 @@ Vue.component('ai-model-system-images-page', {
 
         <!-- 分页 -->
         <div style="margin-top:16px;text-align:right;display:flex;align-items:center;justify-content:flex-end;gap:8px;">
-          <span style="font-size:13px;color:#606266;">共 {{ total }} 条 / 共 {{ totalPages }} 页，当前第 {{ currentPage }} 页</span>
+          <span v-if="!zmaUnknown" style="font-size:14px;color:#666666;">共 {{ total }} 条 / 共 {{ totalPages }} 页，当前第 {{ currentPage }} 页</span>
           <el-pagination background layout="prev, pager, next, jumper" :pager-count="11"
                          :total="total" :page-size="pageSize"
                          :current-page.sync="currentPage" @current-change="loadList">
@@ -124,7 +129,7 @@ Vue.component('ai-model-system-images-page', {
               <img v-if="previewUrl" :src="previewUrl" class="uploaded-image" style="max-width:200px;max-height:240px;display:block;">
               <el-button v-else size="small" type="primary" icon="el-icon-upload2">选择图片</el-button>
             </el-upload>
-            <div style="font-size:12px;color:#909399;margin-top:4px;">
+            <div style="font-size:12px;color:#666666;margin-top:4px;">
               支持 JPG/PNG/WebP，建议 750×1000，单张 ≤ 5MB；上传后作为系统默认模特图全平台共享
             </div>
           </el-form-item>
@@ -151,7 +156,7 @@ Vue.component('ai-model-system-images-page', {
             <el-input-number v-model="form.weight" :min="30" :max="150" :step="1" style="width:160px"></el-input-number>
           </el-form-item>
           <el-form-item label="年龄段">
-            <el-select v-model="form.ageRange" placeholder="请选择" style="width:160px" clearable>
+            <el-select v-model="form.ageRange" aria-label="请选择" placeholder="请选择" style="width:160px" clearable>
               <el-option label="18-25" value="18-25"></el-option>
               <el-option label="26-35" value="26-35"></el-option>
               <el-option label="36-45" value="36-45"></el-option>
@@ -159,7 +164,7 @@ Vue.component('ai-model-system-images-page', {
             </el-select>
           </el-form-item>
           <el-form-item label="体型">
-            <el-select v-model="form.bodyType" placeholder="请选择" style="width:160px" clearable>
+            <el-select v-model="form.bodyType" aria-label="请选择" placeholder="请选择" style="width:160px" clearable>
               <el-option label="苗条 slim" value="slim"></el-option>
               <el-option label="标准 standard" value="standard"></el-option>
               <el-option label="曲线 curvy" value="curvy"></el-option>
@@ -168,7 +173,7 @@ Vue.component('ai-model-system-images-page', {
           </el-form-item>
           <el-form-item label="风格标签">
             <el-select v-model="form.styleTags" multiple filterable allow-create
-                       default-first-option placeholder="可选可输入" style="width:100%">
+                       default-first-option aria-label="可选可输入" placeholder="可选可输入" style="width:100%">
               <el-option label="通勤" value="通勤"></el-option>
               <el-option label="休闲" value="休闲"></el-option>
               <el-option label="约会" value="约会"></el-option>
@@ -182,7 +187,7 @@ Vue.component('ai-model-system-images-page', {
           </el-form-item>
           <el-form-item label="备注">
             <el-input v-model="form.note" type="textarea" :rows="2" maxlength="50" show-word-limit
-                      placeholder="≤50 字，如：站立全身照、白底、干净背景"></el-input>
+                      label="≤50 字，如：站立全身照、白底、干净背景" placeholder="≤50 字，如：站立全身照、白底、干净背景"></el-input>
           </el-form-item>
         </el-form>
         <span slot="footer">
@@ -201,6 +206,8 @@ Vue.component('ai-model-system-images-page', {
       totalPages: 1,
       currentPage: 1,
       pageSize: 12,
+      listRequestVersion: 0,
+      loadError: '',
       search: { gender: '', skinTone: '', mineOnly: false },
 
       dialogVisible: false,
@@ -221,7 +228,7 @@ Vue.component('ai-model-system-images-page', {
   computed: {
     dialogTitle() { return this.isEdit ? '编辑模特图元信息' : '上传新模特图'; },
     uploadHeaders() {
-      return { authorization: 'Bearer ' + (localStorage.getItem('zm-admin-token') || '') };
+      return { authorization: 'Bearer ' + ((typeof sessionStorage !== 'undefined' && sessionStorage.getItem('zm-admin-token') || localStorage.getItem('zm-admin-token')) || '') };
     },
     uploadData() {
       // el-upload 的 data 字段：multipart 表单附加字段
@@ -267,24 +274,41 @@ Vue.component('ai-model-system-images-page', {
     goGenerate() { this.$root.currentMenu = 'ai-model-generate'; },
 
     loadList() {
+      const requestVersion = ++this.listRequestVersion;
       this.loading = true;
+      this.loadError = '';
       const params = { pageNo: this.currentPage, pageSize: this.pageSize };
       if (this.search.gender) params.gender = this.search.gender;
       if (this.search.skinTone) params.skinTone = this.search.skinTone;
+      if (this.search.mineOnly) params.mineOnly = true;
       ZM.http.get('/items/admin/ai-model/system-images', { params }).then(res => {
+        if (requestVersion !== this.listRequestVersion) return;
         this.loading = false;
+        this.loadError = '';
         let list = [], total = 0;
-        if (res && res.list) { list = res.list; total = res.total || 0; }
-        else if (Array.isArray(res)) { list = res; total = res.length; }
-        // 客户端"仅看我的"过滤（后端可能未支持 mineOnly）
-        if (this.search.mineOnly) {
-          list = list.filter(it => it.mine);
-          total = list.length;
+        if (res && Array.isArray(res.list)) {
+          list = res.list;
+          total = Number(res.total) || 0;
+          const serverPages = Number(res.pages);
+          this.totalPages = Number.isFinite(serverPages) && serverPages > 0
+            ? serverPages : Math.max(1, Math.ceil(total / this.pageSize));
+        } else if (Array.isArray(res)) {
+          list = res;
+          total = res.length;
+          this.totalPages = Math.max(1, Math.ceil(total / this.pageSize));
+        } else {
+          this.totalPages = 1;
         }
         this.tableData = list;
         this.total = total;
-        this.totalPages = Math.max(1, Math.ceil(total / this.pageSize));
-      }).catch(() => { this.loading = false; });
+      }).catch(() => {
+        if (requestVersion !== this.listRequestVersion) return;
+        this.loading = false;
+        this.tableData = [];
+        this.total = 0;
+        this.totalPages = 1;
+        this.loadError = '模特图加载失败，请重试';
+      });
     },
     resetSearch() {
       this.search = { gender: '', skinTone: '', mineOnly: false };
@@ -372,9 +396,13 @@ Vue.component('ai-model-system-images-page', {
         this.$message.warning('请先选择图片');
         return;
       }
+      if (this.submitLoading) return;
+      this.submitLoading = true;
       this.$refs.form.validate(valid => {
-        if (!valid) return;
-        this.submitLoading = true;
+        if (!valid) {
+          this.submitLoading = false;
+          return;
+        }
         // 直接使用 manualUpload：el-upload 内部 FormData 对 styleTags 数组
         // 会调用 toString() 拼成逗号字符串，与后端 List<String> 不匹配；
         // manualUpload 手动遍历数组逐项 append，符合 multipart 多值规范
@@ -391,7 +419,7 @@ Vue.component('ai-model-system-images-page', {
         else if (v !== '' && v !== null && v !== undefined) fd.append(k, v);
       });
       axios.post('/api/items/admin/ai-model/system-images', fd, {
-        headers: { authorization: 'Bearer ' + (localStorage.getItem('zm-admin-token') || '') },
+        headers: { authorization: 'Bearer ' + ((typeof sessionStorage !== 'undefined' && sessionStorage.getItem('zm-admin-token') || localStorage.getItem('zm-admin-token')) || '') },
       }).then(res => {
         this.handleUploadSuccess(res.data);
       }).catch(err => {
@@ -425,9 +453,13 @@ Vue.component('ai-model-system-images-page', {
       this.$nextTick(() => { if (this.$refs.form) this.$refs.form.clearValidate(); });
     },
     submitEdit() {
+      if (this.submitLoading) return;
+      this.submitLoading = true;
       this.$refs.form.validate(valid => {
-        if (!valid) return;
-        this.submitLoading = true;
+        if (!valid) {
+          this.submitLoading = false;
+          return;
+        }
         const body = {
           gender: this.form.gender,
           skinTone: this.form.skinTone,

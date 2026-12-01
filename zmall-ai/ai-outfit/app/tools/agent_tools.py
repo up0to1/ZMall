@@ -32,8 +32,9 @@ class ToolExecutor:
     LLM 通过 react_feedback 调用 executor.execute(tool_name, action_input)。
     """
 
-    def __init__(self, user_id: int, allow_persistent_memory: bool = False):
+    def __init__(self, user_id: int, allow_persistent_memory: bool = False, correction_text: str | None = None):
         self.user_id = user_id
+        self.correction_text = correction_text
         self.allow_persistent_memory = allow_persistent_memory
 
     async def execute(self, tool_name: str, action_input: dict) -> dict:
@@ -80,8 +81,13 @@ class ToolExecutor:
                 preferred_price_range = None
 
         # ReAct 里的普通任务约束只作用于当前反馈轮，不能因为模型推断
-        # 就直接写入跨会话画像；明确纠错仍允许执行。
-        if not self.allow_persistent_memory and not corrections:
+        # 就直接写入或纠正跨会话画像。
+        if self.correction_text:
+            from shared.memory_policy import durable_field
+            corrections = [c for c in corrections if isinstance(c, dict) and durable_field(
+                tuple(str(v) for v in (c.get("old_value"), c.get("item_id"), c.get("task_id")) if v)
+                or ("撤回", "纠正", "忘掉"), self.correction_text)]
+        if not self.allow_persistent_memory and not (self.correction_text and corrections):
             logger.info(
                 "[ReAct Tool] 仅保留任务级偏好，不写入长期记忆: userId=%s",
                 self.user_id,

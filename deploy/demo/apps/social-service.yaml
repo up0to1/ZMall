@@ -1,0 +1,37 @@
+server:
+  port: 8087
+feign:
+  okhttp:
+    enabled: true
+  sentinel:
+    enabled: true
+hm:
+  db:
+    database: hm-social
+  mq:
+    shop-feed:
+      enabled: true
+  swagger:
+    title: ZMall商家社交服务接口文档
+    package: com.hmall.social.controller
+  oss:
+    endpoint: null
+    access-key-id: ''
+    access-key-secret: ''
+    bucket-name: null
+  upload:
+    base-path: ../zmall-nginx/html/uploads
+    url-prefix: /uploads/
+spring:
+  mvc:
+    pathmatch:
+      matching-strategy: ant_path_matcher
+  jackson:
+    default-property-inclusion: non_null
+  servlet:
+    multipart:
+      max-file-size: 5MB
+      max-request-size: 10MB
+  data:
+    redis:
+      database: 0

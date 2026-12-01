@@ -19,12 +19,21 @@ Vue.component('credits-bar', {
     expiringSoon: { type: Number, default: 0 },
     nearestExpiry: { type: String, default: '' },
     serviceAvailable: { type: Boolean, default: true },
+    loading: { type: Boolean, default: false },
+    error: { type: Boolean, default: false },
   },
   computed: {
     // M8 修复：优先用 serviceAvailable prop，兼容旧版 balance=-1 哨兵
     serviceUnavailable() { return !this.serviceAvailable || this.balance === -1; },
     displayBalance() { return this.serviceUnavailable ? 0 : this.balance; },
+    balanceReady() { return !this.loading && !this.error && !this.serviceUnavailable; },
+    balanceText() {
+      if (this.loading) return '正在读取余额…';
+      if (this.error) return '余额暂无法确认';
+      return this.serviceUnavailable ? '余额：服务不可用' : ('余额：' + this.displayBalance + ' credits');
+    },
     barClass() {
+      if (this.loading || this.error) return '';
       if (this.serviceUnavailable) return 'low';
       if (this.balance === 0) return 'zero';
       if (this.balance < 7) return 'low';
@@ -39,12 +48,13 @@ Vue.component('credits-bar', {
   },
   template: `
     <div>
-      <div class="expiring-tip" v-if="expiryText">{{ expiryText }}</div>
-      <div class="credits-bar" :class="barClass">
+      <div class="expiring-tip" v-if="balanceReady && expiryText">{{ expiryText }}</div>
+      <div class="credits-bar" :class="barClass" :aria-busy="loading ? 'true' : 'false'">
         <span class="credits-icon">💎</span>
-        <span class="credits-text">{{ serviceUnavailable ? '余额：服务不可用' : ('余额：' + displayBalance + ' credits') }}</span>
-        <button class="btn-recharge" @click="$emit('recharge')">充值</button>
-        <span class="credits-tip">首充赠送 50 credits · 1 元 = 5 credits</span>
+        <span class="credits-text" role="status" aria-live="polite">{{ balanceText }}</span>
+        <button v-if="error && !loading" type="button" class="btn-credits-retry" @click="$emit('retry')">重试读取余额</button>
+        <button v-else-if="balanceReady" type="button" class="btn-recharge" @click="$emit('recharge')">充值</button>
+        <span v-if="balanceReady" class="credits-tip">首充赠送 50 credits · 1 元 = 5 credits</span>
       </div>
     </div>
   `,

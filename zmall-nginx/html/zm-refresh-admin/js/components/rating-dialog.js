@@ -21,14 +21,14 @@ Vue.component('rating-dialog', {
       <div v-if="finalImageUrl" style="text-align:center;margin-bottom:16px;">
         <img :src="finalImageUrl" alt="AI 模特图" style="max-width:100%;max-height:300px;border-radius:8px;border:1px solid #eee;"/>
       </div>
-      <div v-else style="text-align:center;color:#999;padding:20px 0;">
+      <div v-else style="text-align:center;color:#666666;padding:20px 0;">
         暂无模特图预览
       </div>
 
       <el-form :model="form" :rules="rules" ref="ratingForm" label-width="120px" size="small">
         <el-form-item label="整体满意度" prop="starRating">
           <el-rate v-model="form.starRating" :texts="['很差','不满意','一般','满意','很满意']"
-                   show-text :colors="['#f56c6c','#e54346','#67c23a']">
+                   show-text :colors="['#171717','#171717','#333333']">
           </el-rate>
         </el-form-item>
         <el-form-item label="评分标签">
@@ -45,10 +45,10 @@ Vue.component('rating-dialog', {
           <el-checkbox v-model="form.saveToPool">
             同意将此模特图入系统池
           </el-checkbox>
-          <div style="font-size:12px;color:#909399;line-height:1.5;">
+          <div style="font-size:12px;color:#767676;line-height:1.5;">
             评分 ≥3★ + 勾选 → 自动入系统池（全平台商家可复用）<br/>
             评分 &lt;3★ 或未勾选 → 仅记录反馈<br/>
-            <span style="color:#e6a23c;">🎁 评分 ≥4★ + 入池 + 首次发布 奖励 1 credit（每日上限 5 次）</span>
+            <span style="color:#444444;">🎁 评分 ≥4★ + 入池 + 首次发布 奖励 1 credit（每日上限 5 次）</span>
           </div>
         </el-form-item>
       </el-form>

@@ -26,7 +26,9 @@ COLLECTION_ITEM_STYLE = "item_style"
 # 同时排除阿里百炼 LLM/千问 API，避免代理 SSL 握手失败
 # 注：阿里百炼在杭州，是国内服务，不应走海外代理
 _NO_PROXY_ADDRS = ("localhost,127.0.0.1,192.168.59.128,192.168.0.0/16,10.0.0.0/8,172.16.0.0/12,"
-                   "dashscope.aliyuncs.com,aliyuncs.com")
+                   "dashscope.aliyuncs.com,aliyuncs.com,mysql,redis,rabbitmq,nacos,seata,qdrant,"
+                   "gateway,item-service,cart-service,user-service,trade-service,pay-service,"
+                   "social-service,dashboard-service,ai-models,ai-outfit,host.docker.internal")
 
 
 class QdrantClientWrapper:
@@ -63,8 +65,11 @@ class QdrantClientWrapper:
             if self.proxy_url:
                 os.environ["HTTP_PROXY"] = self.proxy_url
                 os.environ["HTTPS_PROXY"] = self.proxy_url
-                os.environ["NO_PROXY"] = _NO_PROXY_ADDRS
-                logger.info("Qdrant 客户端启用代理（环境变量）: %s", self.proxy_url)
+                bypass = dict.fromkeys(entry.strip() for source in
+                    (os.environ.get("NO_PROXY", ""), os.environ.get("no_proxy", ""), _NO_PROXY_ADDRS)
+                    for entry in source.split(",") if entry.strip())
+                os.environ["NO_PROXY"] = os.environ["no_proxy"] = ",".join(bypass)
+                logger.info("Qdrant 客户端启用代理（环境变量）")
 
             client_kwargs = {
                 "host": host,
@@ -72,6 +77,7 @@ class QdrantClientWrapper:
                 "api_key": self.api_key,
                 "prefix": self.prefix,
                 "https": self.use_ssl,
+                "timeout": 3.0,
             }
             self._instance = QdrantClient(**client_kwargs)
             logger.info(

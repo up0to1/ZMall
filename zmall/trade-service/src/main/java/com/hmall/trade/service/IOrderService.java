@@ -16,6 +16,7 @@ import java.util.List;
 public interface IOrderService {
 
     Long createOrder(OrderFormDTO orderFormDTO);
+    java.util.Map<String,Object> previewBuyerOrder(OrderFormDTO form);
 
     MerchantOrderVO queryOrderById(Long orderId);
 
@@ -27,7 +28,15 @@ public interface IOrderService {
 
     void cancelOrder(Long orderId);
 
-    PageDTO<MerchantOrderVO> queryMerchantOrderPage(int page, int size, Integer status, String beginTime, String endTime);
+    /** Shared automatic-timeout entry: reconcile payment before cancelling or marking paid. */
+    void reconcileTimeoutOrder(Long orderId);
+    boolean reconcileDelayedOrder(Long orderId);
+
+    /** Returns false while the payment result needs another check. */
+    boolean reconcileSeckillTimeout(Long orderId);
+
+    PageDTO<MerchantOrderVO> queryMerchantOrderPage(int page, int size, Integer status,
+                                                   String beginTime, String endTime, String orderId);
 
     MerchantOrderVO queryMerchantOrderDetail(Long orderId);
 
@@ -116,4 +125,6 @@ public interface IOrderService {
      * @return 分页结果
      */
     PageDTO<MerchantOrderVO> queryTrashOrderPage(Long userId, int page, int size);
+
+    void releaseOrderCouponAfterFullRefund(Order order);
 }

@@ -9,5 +9,6 @@ import org.springframework.stereotype.Component;
 @Component
 @ConfigurationProperties(prefix = "hm.cart")
 public class CartProPerties {
-    private Integer maxItems;
+    /** Default cart limit when hm.cart.max-items is omitted by a workstation profile. */
+    private int maxItems = 20;
 }

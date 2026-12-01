@@ -14,6 +14,7 @@ class Settings(BaseSettings):
 
     # ===== Nacos =====
     nacos_server: str = "192.168.59.128:8848"
+    nacos_register_ip: str = ""  # NACOS_REGISTER_IP; empty means auto detection
     nacos_username: str = ""
     nacos_password: str = ""
 

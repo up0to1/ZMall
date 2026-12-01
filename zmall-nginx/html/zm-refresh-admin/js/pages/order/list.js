@@ -1,9 +1,12 @@
 // 订单列表页面组件
 Vue.component('order-list-page', {
+    mixins: [ZMA.pagedList('/orders/merchant/page', ({ search }) => ({
+        orderId: search.orderId.trim() || undefined, status: search.status === '' ? undefined : search.status
+    }))],
     template: `
     <div>
         <!-- 订单统计卡片 -->
-        <div class="stat-cards" style="margin-bottom:16px;">
+        <div v-if="!zmaUnknown" class="stat-cards" style="margin-bottom:16px;">
             <div class="stat-card">
                 <div class="stat-icon red"><i class="el-icon-s-order"></i></div>
                 <div class="stat-info">
@@ -38,10 +41,11 @@ Vue.component('order-list-page', {
             <div class="page-header">
                 <h3>订单列表</h3>
             </div>
+        <zma-request-state :requests="zmaRequests"></zma-request-state>
             <!-- 搜索栏 -->
             <div class="search-bar">
-                <el-input v-model="search.orderId" placeholder="订单号" size="small" clearable></el-input>
-                <el-select v-model="search.status" placeholder="订单状态" size="small" clearable>
+                <el-input v-model="search.orderId" @keyup.enter.native="applySearch" label="订单号" placeholder="订单号" size="small" clearable></el-input>
+                <el-select v-model="search.status" aria-label="订单状态" placeholder="订单状态" size="small" clearable>
                     <el-option label="待付款" :value="1"></el-option>
                     <el-option label="待发货" :value="2"></el-option>
                     <el-option label="已到货" :value="3"></el-option>
@@ -51,11 +55,11 @@ Vue.component('order-list-page', {
                     <el-option label="退货审核中" :value="7"></el-option>
                     <el-option label="退货被拒绝" :value="8"></el-option>
                 </el-select>
-                <el-button type="primary" size="small" icon="el-icon-search" @click="currentPage=1">搜索</el-button>
+                <el-button type="primary" size="small" icon="el-icon-search" @click="applySearch">搜索</el-button>
                 <el-button size="small" @click="resetSearch">重置</el-button>
             </div>
             <!-- 表格 -->
-            <el-table :data="pagedData" border stripe v-loading="loading" style="width:100%">
+            <el-table :empty-text="zmaEmptyText" :data="rows" border stripe v-loading="loading" style="width:100%">
                 <el-table-column prop="id" label="订单号" width="180" align="center"></el-table-column>
                 <el-table-column label="下单用户" width="100" align="center">
                     <template slot-scope="scope">
@@ -83,34 +87,37 @@ Vue.component('order-list-page', {
                 <el-table-column label="操作" width="280" align="center" fixed="right">
                     <template slot-scope="scope">
                         <el-button size="mini" @click="viewDetail(scope.row)">详情</el-button>
-                        <el-button size="mini" type="primary" v-if="scope.row.status===2" @click="handleShip(scope.row)">发货</el-button>
-                        <el-button size="mini" type="success" v-if="scope.row.status===7" @click="handleApproveReturn(scope.row)">通过退货</el-button>
-                        <el-button size="mini" type="danger" v-if="scope.row.status===7" @click="handleRejectReturn(scope.row)">拒绝退货</el-button>
+                        <template v-if="!scope.row.packageAware && scope.row.status===2 && scope.row.orderType!==2">
+                            <el-tag v-if="scope.row.crossShopOrder" size="mini" type="warning">跨店订单暂不支持发货</el-tag>
+                            <el-button v-else size="mini" type="primary" @click="handleShip(scope.row)">发货</el-button>
+                        </template>
+                        <el-button size="mini" type="success" v-if="!scope.row.packageAware && scope.row.status===7" :disabled="loading || !!returnReviews[scope.row.id]" @click="handleApproveReturn(scope.row)">通过退货</el-button>
+                        <el-button size="mini" type="danger" v-if="!scope.row.packageAware && scope.row.status===7" :disabled="loading || !!returnReviews[scope.row.id]" @click="handleRejectReturn(scope.row)">拒绝退货</el-button>
                     </template>
                 </el-table-column>
             </el-table>
             <!-- 分页 -->
             <div style="margin-top:16px;text-align:right;display:flex;align-items:center;justify-content:flex-end;gap:8px;">
-                <span style="font-size:13px;color:#606266;">共 {{filteredTotal}} 条 / 共 {{Math.ceil(filteredTotal/pageSize)||1}} 页</span>
-                <el-pagination background layout="prev, pager, next, jumper" :total="filteredTotal" :page-size="pageSize" :current-page.sync="currentPage"></el-pagination>
+                <span v-if="listReady" style="font-size:14px;color:#666666;">共 {{total}} 条 / 共 {{Math.ceil(total/pageSize)||1}} 页</span>
+                <el-pagination background layout="prev, pager, next, jumper" :total="total" :page-size="pageSize" :current-page="currentPage" @current-change="changePage"></el-pagination>
             </div>
         </div>
 
         <!-- 订单详情弹窗 -->
         <el-dialog title="订单详情" :visible.sync="detailVisible" width="780px">
-            <div class="order-detail" v-if="currentOrder">
+            <div class="order-detail" v-if="currentOrder"><store-packages v-if="currentOrder.packageAware" merchant :order-id="currentOrder.id" @changed="refreshPackageOrder"></store-packages>
                 <div class="detail-row"><div class="detail-label">订单号：</div><div class="detail-value">{{currentOrder.id}}</div></div>
                 <div class="detail-row"><div class="detail-label">下单用户：</div><div class="detail-value">{{currentOrder.userId}}</div></div>
                 <div class="detail-row"><div class="detail-label">订单状态：</div><div class="detail-value"><el-tag :type="statusTagType(currentOrder.status)" size="small">{{statusText(currentOrder.status)}}</el-tag></div></div>
-                <div class="detail-row"><div class="detail-label">订单金额：</div><div class="detail-value" style="color:#e54346;font-weight:bold;">&yen;{{formatMoney(currentOrder.totalFee)}}</div></div>
-                <div class="detail-row" v-if="currentOrder.postFee != null"><div class="detail-label">运费：</div><div class="detail-value" style="color:#27ae60;">&yen;{{formatMoney(currentOrder.postFee)}}（商家承担）</div></div>
+                <div class="detail-row"><div class="detail-label">订单金额：</div><div class="detail-value" style="color:#171717;font-weight:bold;">&yen;{{formatMoney(currentOrder.totalFee)}}</div></div>
+                <div class="detail-row" v-if="currentOrder.postFee != null"><div class="detail-label">运费：</div><div class="detail-value" style="color:#333333;">&yen;{{formatMoney(currentOrder.postFee)}}（商家承担）</div></div>
                 <div class="detail-row"><div class="detail-label">下单时间：</div><div class="detail-value">{{formatDate(currentOrder.createTime || currentOrder.createdTime)}}</div></div>
                 <div class="detail-row"><div class="detail-label">支付时间：</div><div class="detail-value">{{formatDate(currentOrder.payTime || currentOrder.paymentTime)}}</div></div>
                 <div class="detail-row" v-if="currentOrder.consignTime"><div class="detail-label">发货时间：</div><div class="detail-value">{{formatDate(currentOrder.consignTime)}}</div></div>
                 <div class="detail-row" v-if="currentOrder.closeTime"><div class="detail-label">关闭时间：</div><div class="detail-value">{{formatDate(currentOrder.closeTime)}}</div></div>
                 <el-divider></el-divider>
                 <h4 style="margin-bottom:10px;">商品列表</h4>
-                <el-table :data="currentOrder.orderDetails || []" border size="small">
+                <el-table :empty-text="zmaEmptyText" :data="currentOrder.orderDetails || []" border size="small">
                     <el-table-column label="商品名称" min-width="150">
                         <template slot-scope="scope">
                             <span>{{scope.row.name}}</span>
@@ -128,16 +135,44 @@ Vue.component('order-list-page', {
                         <template slot-scope="scope">&yen;{{formatMoney(scope.row.price * scope.row.num)}}</template>
                     </el-table-column>
                 </el-table>
+                <template v-if="returnReceiptLines.length">
+                    <el-divider></el-divider>
+                    <h4>登记退货收货</h4>
+                    <p>实际收到商品后再登记。库存恢复完成后，数量会计入「已入库」。</p>
+                    <el-table :data="returnReceiptLines" size="small" border>
+                        <el-table-column prop="name" label="商品" min-width="130"></el-table-column>
+                        <el-table-column prop="skuId" label="SKU" min-width="120"></el-table-column>
+                        <el-table-column prop="registered" label="已登记" width="80"></el-table-column>
+                        <el-table-column prop="restored" label="已入库" width="80"></el-table-column>
+                        <el-table-column prop="remaining" label="可收数量" width="90"></el-table-column>
+                        <el-table-column label="本次实收" min-width="120">
+                            <template slot-scope="scope">
+                                <el-input-number v-model="returnReceiptQuantities[scope.row.orderDetailId]"
+                                    :min="0" :max="scope.row.remaining" :precision="0" :controls="false" size="mini"
+                                    :aria-label="'本次实收 SKU ' + scope.row.skuId"
+                                    :disabled="receiptSubmitting || !!receiptAttempt || scope.row.remaining === 0"
+                                    style="width:95px"></el-input-number>
+                            </template>
+                        </el-table-column>
+                    </el-table>
+                    <div style="margin-top:12px;">
+                        <el-button type="primary" size="small" v-if="receiptAttempt || returnReceiptLines.some(line => line.remaining > 0)"
+                            :loading="receiptSubmitting" @click="submitReturnReceipt">
+                            {{ receiptAttempt ? '重试上一笔登记' : '登记退货收货' }}
+                        </el-button>
+                        <el-button size="small" :disabled="receiptSubmitting" @click="viewDetail(currentOrder)">刷新收货状态</el-button>
+                    </div>
+                </template>
                 <!-- 物流信息 -->
                 <template v-if="currentOrder.logistics">
                     <el-divider></el-divider>
                     <h4 style="margin-bottom:10px;">物流信息</h4>
                     <div class="detail-row" v-if="currentOrder.logistics.logisticsCompany"><div class="detail-label">物流公司：</div><div class="detail-value">{{currentOrder.logistics.logisticsCompany}}</div></div>
                     <div class="detail-row" v-if="currentOrder.logistics.logisticsNumber"><div class="detail-label">物流单号：</div><div class="detail-value">{{currentOrder.logistics.logisticsNumber}}</div></div>
-                    <div class="detail-row" v-if="currentOrder.logistics.trackingUrl"><div class="detail-label">追踪链接：</div><div class="detail-value"><a :href="currentOrder.logistics.trackingUrl" target="_blank" style="color:#409eff;">查看物流</a></div></div>
+                    <div class="detail-row" v-if="currentOrder.logistics.trackingUrl"><div class="detail-label">追踪链接：</div><div class="detail-value"><a :href="currentOrder.logistics.trackingUrl" target="_blank" style="color:#171717;">查看物流</a></div></div>
                     <div class="detail-row" v-if="currentOrder.logistics.shipFromText"><div class="detail-label">发货地：</div><div class="detail-value">{{currentOrder.logistics.shipFromText}}</div></div>
                     <div class="detail-row" v-if="currentOrder.logistics.weight"><div class="detail-label">包裹重量：</div><div class="detail-value">{{currentOrder.logistics.weight}} 克</div></div>
-                    <div class="detail-row" v-if="currentOrder.logistics.shippingFee != null"><div class="detail-label">运费：</div><div class="detail-value" style="color:#27ae60;">&yen;{{formatMoney(currentOrder.logistics.shippingFee)}}</div></div>
+                    <div class="detail-row" v-if="currentOrder.logistics.shippingFee != null"><div class="detail-label">运费：</div><div class="detail-value" style="color:#333333;">&yen;{{formatMoney(currentOrder.logistics.shippingFee)}}</div></div>
                     <div class="detail-row" v-if="currentOrder.logistics.contact"><div class="detail-label">收件人：</div><div class="detail-value">{{currentOrder.logistics.contact}} {{currentOrder.logistics.mobile}}</div></div>
                     <div class="detail-row" v-if="currentOrder.logistics.province"><div class="detail-label">收货地址：</div><div class="detail-value">{{currentOrder.logistics.province}} {{currentOrder.logistics.city}} {{currentOrder.logistics.town}} {{currentOrder.logistics.street}}</div></div>
                 </template>
@@ -148,10 +183,10 @@ Vue.component('order-list-page', {
         <el-dialog title="订单发货" :visible.sync="shipVisible" width="500px" :close-on-click-modal="false">
             <el-form :model="shipForm" label-width="100px" size="small">
                 <el-form-item label="订单号">
-                    <span style="color:#909399;">{{shipForm.orderId}}</span>
+                    <span style="color:#666666;">{{shipForm.orderId}}</span>
                 </el-form-item>
                 <el-form-item label="物流公司">
-                    <el-select v-model="shipForm.logisticsCompany" placeholder="选择或输入物流公司" filterable allow-create default-first-option style="width:100%">
+                    <el-select v-model="shipForm.logisticsCompany" aria-label="选择或输入物流公司" placeholder="选择或输入物流公司" filterable allow-create default-first-option style="width:100%">
                         <el-option label="顺丰速运" value="顺丰速运"></el-option>
                         <el-option label="中通快递" value="中通快递"></el-option>
                         <el-option label="圆通速递" value="圆通速递"></el-option>
@@ -165,12 +200,12 @@ Vue.component('order-list-page', {
                     </el-select>
                 </el-form-item>
                 <el-form-item label="物流单号">
-                    <el-input v-model="shipForm.logisticsNumber" placeholder="请输入物流单号"></el-input>
+                    <el-input v-model="shipForm.logisticsNumber" label="请输入物流单号" placeholder="请输入物流单号"></el-input>
                 </el-form-item>
                 <el-form-item label="追踪链接">
-                    <el-input v-model="shipForm.trackingUrl" placeholder="可选，国际物流常用URL追踪"></el-input>
+                    <el-input v-model="shipForm.trackingUrl" label="可选，国际物流常用URL追踪" placeholder="可选，国际物流常用URL追踪"></el-input>
                 </el-form-item>
-                <div style="margin:8px 0 0 100px;color:#909399;font-size:12px;">
+                <div style="margin:8px 0 0 100px;color:#666666;font-size:12px;">
                     不填物流信息将走"模拟发货"流程（直接到货）。填写后物流记录将同步更新。
                 </div>
             </el-form>
@@ -181,13 +216,13 @@ Vue.component('order-list-page', {
         </el-dialog>
 
         <!-- 销售趋势与热销商品 -->
-        <div class="chart-row" style="display:flex;gap:15px;margin-top:16px;">
+        <div class="chart-row zma-order-charts">
             <div class="page-card" style="flex:1;">
-                <div style="font-size:15px;font-weight:bold;margin-bottom:10px;">销售趋势（近7天）</div>
+                <div style="font-size:16px;font-weight:bold;margin-bottom:10px;">销售趋势（近7天）</div>
                 <div id="orderSalesChart" style="height:320px;"></div>
             </div>
             <div class="page-card" style="flex:1;">
-                <div style="font-size:15px;font-weight:bold;margin-bottom:10px;">热销商品排行</div>
+                <div style="font-size:16px;font-weight:bold;margin-bottom:10px;">热销商品排行</div>
                 <div id="orderTopItemsChart" style="height:320px;"></div>
             </div>
         </div>
@@ -195,42 +230,28 @@ Vue.component('order-list-page', {
     `,
     data() {
         return {
-            loading: false,
-            tableData: [],
-            total: 0,
-            currentPage: 1,
-            pageSize: 10,
+            statsRequestVersion: 0,
             search: { orderId: '', status: null },
             orderStats: { todayNew: 0, pendingShip: 0, shipped: 0, refunding: 0 },
             detailVisible: false,
             currentOrder: null,
+            detailRequestVersion: 0,
+            returnReceiptQuantities: {},
+            receiptAttempt: null,
+            receiptSubmitting: false,
             shipVisible: false,
             shipLoading: false,
+            returnReviews: {},
             shipForm: { orderId: null, logisticsCompany: '', logisticsNumber: '', trackingUrl: '' }
         };
     },
     computed: {
-        filteredData() {
-            let list = this.tableData;
-            if (this.search.orderId) {
-                const key = String(this.search.orderId);
-                list = list.filter(item => String(item.id).includes(key));
-            }
-            if (this.search.status !== null && this.search.status !== '') {
-                list = list.filter(item => item.status === this.search.status);
-            }
-            return list;
+        returnReceiptLines() {
+            return this.currentOrder?.returnReceiptLines || [];
         },
-        filteredTotal() {
-            return this.filteredData.length;
-        },
-        pagedData() {
-            const start = (this.currentPage - 1) * this.pageSize;
-            return this.filteredData.slice(start, start + this.pageSize);
-        }
     },
     mounted() {
-        this.loadList();
+        this.loadPage();
         this.loadStats();
         this.loadSalesTrend();
         this.loadTopItems();
@@ -250,21 +271,10 @@ Vue.component('order-list-page', {
         isItemDeleted(name) {
             return !!name && name.indexOf('】商品已删除') >= 0;
         },
-        loadList() {
-            this.loading = true;
-            ZM.http.get('/orders/merchant/page', { params: { page: 1, size: 99999 } }).then(res => {
-                this.loading = false;
-                if (res && res.list) {
-                    this.tableData = res.list;
-                    this.total = res.total || 0;
-                } else if (Array.isArray(res)) {
-                    this.tableData = res;
-                    this.total = res.length;
-                }
-            }).catch(() => { this.loading = false; });
-        },
         loadStats() {
+            const requestVersion = ++this.statsRequestVersion;
             ZM.http.get('/orders/merchant/stats').then(res => {
+                if (requestVersion !== this.statsRequestVersion) return;
                 if (res) {
                     this.orderStats = {
                         todayNew: res.todayNew || 0,
@@ -277,18 +287,92 @@ Vue.component('order-list-page', {
         },
         resetSearch() {
             this.search = { orderId: '', status: null };
-            this.currentPage = 1;
+            return this.applySearch();
+        },
+        refreshPackageOrder() {
+            this.loadData();
+            if (this.currentOrder) this.viewDetail(this.currentOrder);
         },
         viewDetail(row) {
-            ZM.http.get('/orders/merchant/' + row.id).then(res => {
-                this.currentOrder = res || row;
+            if (this.receiptSubmitting) return;
+            const requestVersion = ++this.detailRequestVersion;
+            const apply = order => {
+                if (requestVersion !== this.detailRequestVersion) return;
+                this.currentOrder = order;
+                this.returnReceiptQuantities = Object.fromEntries(this.returnReceiptLines.map(line => [line.orderDetailId, 0]));
+                this.receiptAttempt = this.returnReceiptLines.length ? this.loadReceiptAttempt(order.id) : null;
                 this.detailVisible = true;
-            }).catch(() => {
-                this.currentOrder = row;
-                this.detailVisible = true;
+            };
+            return ZM.http.get('/orders/merchant/' + row.id).then(res => apply(res || row)).catch(() => {
+                apply({ ...row, returnReceiptLines: [] });
+                this.$message.error('订单详情加载失败');
             });
         },
+        receiptStorageKey(orderId) {
+            return 'zmall-return-receipt:' + ZM.getUser().userId + ':' + orderId;
+        },
+        loadReceiptAttempt(orderId) {
+            try {
+                return JSON.parse(sessionStorage.getItem(this.receiptStorageKey(orderId)));
+            } catch {
+                return null;
+            }
+        },
+        async submitReturnReceipt() {
+            if (this.receiptSubmitting || !this.returnReceiptLines.length) return;
+            const order = this.currentOrder;
+            const storageKey = this.receiptStorageKey(order.id);
+            let attempt = this.receiptAttempt;
+            if (!attempt) {
+                const lines = this.returnReceiptLines.map(line => ({
+                    id: line.orderDetailId,
+                    quantity: this.returnReceiptQuantities[line.orderDetailId] || 0,
+                    remaining: line.remaining
+                })).filter(line => line.quantity !== 0);
+                if (!lines.length || lines.some(line => !/^[1-9]\d{0,18}$/.test(line.id)
+                        || !Number.isInteger(line.quantity) || line.quantity < 1 || line.quantity > line.remaining)) {
+                    this.$message.warning('请输入有效的本次实收数量');
+                    return;
+                }
+                const key = 'receipt-' + Array.from(crypto.getRandomValues(new Uint8Array(16)),
+                    value => value.toString(16).padStart(2, '0')).join('');
+                // Send exact decimal JSON integers, including IDs beyond JavaScript's safe integer range.
+                const body = '{"lines":[' + lines.map(line =>
+                    '{"orderDetailId":' + line.id + ',"quantity":' + line.quantity + '}').join(',') + ']}';
+                attempt = { key, body };
+                try {
+                    sessionStorage.setItem(storageKey, JSON.stringify(attempt));
+                } catch {
+                    this.$message.error('无法保存登记凭证，请检查浏览器存储后重试');
+                    return;
+                }
+                this.receiptAttempt = attempt;
+            }
+            this.receiptSubmitting = true;
+            let refresh = false;
+            try {
+                const result = await ZM.http.post('/orders/merchant/' + order.id + '/return-receipts', attempt.body, {
+                    headers: { 'Idempotency-Key': attempt.key, 'Content-Type': 'application/json' }
+                });
+                if (!result?.receiptId) throw new Error('Missing receipt identifier');
+                this.$message.success(result.status === 'SUCCEEDED' ? '退货已入库' : '已登记实收，库存恢复处理中');
+                refresh = true;
+            } catch (error) {
+                const status = error.response?.status;
+                refresh = [400, 403, 409].includes(status);
+                this.$message.error(refresh ? (error.response.data?.msg || '收货登记被拒绝，请核对订单')
+                    : '登记结果暂未确认，请重试上一笔登记');
+            } finally {
+                this.receiptSubmitting = false;
+            }
+            if (refresh) {
+                sessionStorage.removeItem(storageKey);
+                this.receiptAttempt = null;
+                await this.viewDetail(order);
+            }
+        },
         handleShip(row) {
+            if (row.crossShopOrder) return;
             this.shipForm = {
                 orderId: row.id,
                 logisticsCompany: '',
@@ -316,31 +400,42 @@ Vue.component('order-list-page', {
                     this.shipLoading = false;
                     this.shipVisible = false;
                     this.$message.success('发货成功');
-                    this.loadList();
+                    this.loadPage();
                     this.loadStats();
-                }).catch(() => {
+                }).catch(error => {
                     this.shipLoading = false;
-                    this.$message.error('发货失败');
+                    const message = error.response && error.response.data && error.response.data.msg;
+                    this.$message.error(message || '发货失败');
                 });
             }).catch(() => {});
         },
         handleApproveReturn(row) {
-            this.$confirm('确定通过退货申请？将自动退款并恢复库存', '提示', { type: 'warning' }).then(() => {
-                ZM.http.put('/orders/merchant/' + row.id + '/approve-return').then(() => {
-                    this.$message.success('已通过退货申请');
-                    this.loadList();
-                    this.loadStats();
-                }).catch(() => { this.$message.error('操作失败'); });
-            }).catch(() => {});
+            return this.reviewReturn(row, 'approve-return', '确定通过退货申请并退回余额？', '已通过退货申请');
         },
         handleRejectReturn(row) {
-            this.$confirm('确定拒绝退货申请？用户可再次申请退货', '提示', { type: 'warning' }).then(() => {
-                ZM.http.put('/orders/merchant/' + row.id + '/reject-return').then(() => {
-                    this.$message.success('已拒绝退货申请');
-                    this.loadList();
-                    this.loadStats();
-                }).catch(() => { this.$message.error('操作失败'); });
-            }).catch(() => {});
+            return this.reviewReturn(row, 'reject-return', '确定拒绝退货申请？用户可再次申请退货', '已拒绝退货申请');
+        },
+        async reviewReturn(row, action, prompt, successMessage) {
+            const id = row.id;
+            if (this.loading || this.returnReviews[id] || !this.rows.some(order => order.id === id && order.status === 7)) return;
+            this.$set(this.returnReviews, id, true);
+            try {
+                const confirmed = await this.$confirm(prompt, '提示', { type: 'warning' }).then(() => true, () => false);
+                if (!confirmed) return;
+                await ZM.http.put('/orders/merchant/' + id + '/' + action);
+                this.$message.success(successMessage);
+                this.loadStats();
+                await this.loadPage();
+            } catch (error) {
+                if (error.response?.status === 409) {
+                    this.$message.warning('订单状态已变化，正在刷新列表');
+                    await this.loadPage();
+                } else {
+                    this.$message.error('操作失败');
+                }
+            } finally {
+                this.$delete(this.returnReviews, id);
+            }
         },
         loadSalesTrend() {
             ZM.http.get('/orders/merchant/sales-trend').then(res => {
@@ -350,21 +445,12 @@ Vue.component('order-list-page', {
         renderSalesTrendChart(data) {
             const chartDom = document.getElementById('orderSalesChart');
             if (!chartDom) return;
-            const chart = echarts.init(chartDom);
+            const chart = ZMA.chart(chartDom, Array.isArray(data) && data.length > 0);
+            if (!chart) return;
             const list = Array.isArray(data) ? data : [];
             const days = list.map(d => d.date || '');
             const salesData = list.map(d => d.sales ? d.sales / 100 : 0);
             const orderData = list.map(d => d.orders || 0);
-            if (days.length === 0) {
-                const now = new Date();
-                for (let i = 6; i >= 0; i--) {
-                    const d = new Date(now);
-                    d.setDate(d.getDate() - i);
-                    days.push((d.getMonth() + 1) + '/' + d.getDate());
-                    salesData.push(0);
-                    orderData.push(0);
-                }
-            }
             chart.setOption({
                 tooltip: { trigger: 'axis' },
                 legend: { data: ['销售额', '订单量'] },
@@ -377,23 +463,20 @@ Vue.component('order-list-page', {
                 series: [
                     {
                         name: '销售额', type: 'line', smooth: true, data: salesData,
-                        itemStyle: { color: '#e54346' },
-                        areaStyle: { color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
-                            { offset: 0, color: 'rgba(229,67,70,0.3)' },
-                            { offset: 1, color: 'rgba(229,67,70,0.05)' }
-                        ])}
+                        itemStyle: { color: '#171717' },
+                        lineStyle: { width: 2, type: 'solid' },
+                        symbol: 'circle',
+                        areaStyle: { color: ZMA.chartArea('#171717') }
                     },
                     {
                         name: '订单量', type: 'line', smooth: true, yAxisIndex: 1, data: orderData,
-                        itemStyle: { color: '#409eff' },
-                        areaStyle: { color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
-                            { offset: 0, color: 'rgba(64,158,255,0.3)' },
-                            { offset: 1, color: 'rgba(64,158,255,0.05)' }
-                        ])}
+                        itemStyle: { color: '#8A8A8A' },
+                        lineStyle: { width: 2, type: 'dashed' },
+                        symbol: 'rect',
+                        areaStyle: { color: ZMA.chartArea('#8A8A8A') }
                     }
                 ]
             });
-            window.addEventListener('resize', () => chart.resize());
         },
         loadTopItems() {
             ZM.http.get('/orders/merchant/top-items').then(res => {
@@ -403,14 +486,11 @@ Vue.component('order-list-page', {
         renderTopItemsChart(data) {
             const chartDom = document.getElementById('orderTopItemsChart');
             if (!chartDom) return;
-            const chart = echarts.init(chartDom);
+            const chart = ZMA.chart(chartDom, Array.isArray(data) && data.length > 0);
+            if (!chart) return;
             const items = Array.isArray(data) ? data.slice(0, 5) : [];
             const names = items.map(i => i.name || '商品');
             const values = items.map(i => i.sold || 0);
-            if (names.length === 0) {
-                names.push('暂无数据');
-                values.push(0);
-            }
             chart.setOption({
                 tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' } },
                 grid: { left: '3%', right: '10%', bottom: '3%', containLabel: true },
@@ -420,17 +500,14 @@ Vue.component('order-list-page', {
                     type: 'bar',
                     data: values.reverse(),
                     itemStyle: {
-                        color: new echarts.graphic.LinearGradient(0, 0, 1, 0, [
-                            { offset: 0, color: '#409eff' },
-                            { offset: 1, color: '#67c23a' }
-                        ]),
+                        color: '#333333',
                         borderRadius: [0, 4, 4, 0]
                     },
                     barWidth: 20,
                     label: { show: true, position: 'right', formatter: '{c}件' }
                 }]
             });
-            window.addEventListener('resize', () => chart.resize());
         }
     }
 });
+

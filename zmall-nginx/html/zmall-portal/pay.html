@@ -1,89 +1,38 @@
 <!DOCTYPE html>
-<html>
+<html lang="zh-CN">
 
 <head>
   <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
   <title>支付页</title>
   <link rel="stylesheet" type="text/css" href="./css/webbase.css"/>
   <link rel="stylesheet" type="text/css" href="./css/pay.css"/>
   <link rel="stylesheet" type="text/css" href="./css/pages-weixinpay.css"/>
+  <link rel="stylesheet" href="./css/tokens.css"/>
+  <link rel="stylesheet" href="./css/theme.css"/>
+  <link rel="stylesheet" href="./css/commerce.css"/>
+  <script src="./js/studio.js" defer></script>
 </head>
 
-<body>
+<body class="zm-portal zm-page-pay">
 <!--head-->
 <div id="payApp">
   <top></top>
-  <div class="cart py-container">
-    <!--logoArea-->
-    <div class="logoArea">
-      <a href="/">
-        <div class="logo">
-        </div>
-      </a>
-      <span>收银台 </span>
+  <main id="zm-main" tabindex="-1">
+    <nav class="commerce-steps" aria-label="购物步骤"><a href="/cart.html">购物车</a><span>／</span><span>确认订单</span><span>／</span><span aria-current="step">支付</span><span>／</span><span>订单状态</span></nav>
+    <h1>收银台</h1>
+    <div v-if="loading" class="zm-state" role="status">正在查询订单…</div>
+    <div v-else-if="loadError" class="zm-state zm-state-error" role="alert"><h2>订单暂不可用</h2><p>{{loadError}}</p><button type="button" v-if="orderId" class="commerce-primary" @click="loadOrder">重新查询</button><a class="commerce-secondary" href="/order.html">查看我的订单</a></div>
+    <div v-else-if="order.status !== 1 || orderTimeout" class="commerce-panel"><h2>{{isPaid ? '该订单已付款' : (orderTimeout ? '支付时间已结束' : '订单无法支付')}}</h2><p class="commerce-note">订单号 {{order.id}} · {{statusText}}</p><a v-if="isPaid" class="commerce-primary" :href="'/paysuccess.html?orderId='+order.id">查看订单状态</a><a class="commerce-secondary" href="/order.html">查看我的订单</a></div>
+    <div v-else class="commerce-columns">
+      <section class="commerce-panel"><h2>选择支付方式</h2><p class="commerce-note">订单号 {{order.id}}</p><p v-if="remainTime" class="commerce-note">剩余支付时间 {{remainTime}}</p>
+        <fieldset class="commerce-pay-methods"><legend>支付方式</legend><label class="commerce-pay-option is-disabled"><input type="radio" name="tab-radio" :value="1" disabled/>支付宝 <span>暂未开放</span></label><label class="commerce-pay-option is-disabled"><input type="radio" name="tab-radio" :value="2" disabled/>微信支付 <span>暂未开放</span></label><label class="commerce-pay-option is-selected"><input type="radio" name="tab-radio" v-model="tab" :value="3"/>余额支付</label></fieldset>
+        <p v-if="payOrderLoading" role="status">正在准备支付…</p><p v-if="payError" class="commerce-error" role="alert">{{payError}}</p><button v-if="payUncertain" type="button" class="commerce-secondary" :disabled="payPending" @click="loadOrder">重新查询支付状态</button><button v-else-if="!payOrderNo && !payOrderLoading" type="button" class="commerce-secondary" @click="createPayOrder(order.id)">重新准备支付</button>
+        <form class="commerce-pay-form" @submit.prevent="payByBalance"><label for="payPassword">支付密码</label><input id="payPassword" type="password" autocomplete="current-password" v-model="password" :disabled="payPending || payUncertain" required/><button type="submit" class="commerce-primary" :disabled="payPending || payUncertain || payOrderLoading || !payOrderNo || !password">{{payPending ? '正在支付…' : '确认余额支付'}}</button></form>
+      </section>
+      <aside class="commerce-summary"><h2>支付摘要</h2><div class="commerce-row"><span>订单状态</span><span>{{statusText}}</span></div><div class="commerce-row"><span>应付金额</span><strong class="commerce-money">{{order.totalFee == null ? '待确认' : '￥'+util.formatPrice(order.totalFee)}}</strong></div><p class="commerce-note">按订单金额扣款。请在确认支付前核对订单。</p><a href="/order.html" class="commerce-back">返回我的订单</a></aside>
     </div>
-    <!--主内容-->
-    <div class="checkout py-container  pay">
-      <div class="checkout-tit">
-        <h4 class="fl tit-txt">
-          <span class="success-icon"></span>
-          <span class="success-info">订单提交成功，订单号：{{order.id}}。请您及时付款，订单将在时间
-          <span style="color: #9d261d">{{remainTime}}</span> 后取消。</span>
-        </h4>
-        <span class="fr">
-						<em class="sui-lead">应付金额：</em>
-						<em class="orange money">￥{{util.formatPrice(order.totalFee)}}</em>元</span>
-        <div class="clearfix"></div>
-      </div>
-      <div class="checkout-steps">
-        <div class="container">
-          <div class="tab-wrapper">
-            <!--tab section 1-->
-            <div style="padding: 15px 20px 15px 20px">
-              <input type="radio" name="tab-radio" v-model="tab" :value="1" class="tab-radio" id="tab-radio-1" checked>
-              <label for="tab-radio-1" class="tab-handler tab-handler-1"
-                     :class='{"tab-selected": tab === 1}'>支付宝支付</label>
-              <!--tab section 2-->
-              <input type="radio" name="tab-radio" v-model="tab" :value="2" id="tab-radio-2" class="tab-radio">
-              <label for="tab-radio-2" class="tab-handler tab-handler-2"
-                     :class='{"tab-selected": tab === 2}'>微信支付</label>
-              <!--tab section 3-->
-              <input type="radio" name="tab-radio" v-model="tab" :value="3" id="tab-radio-3" class="tab-radio">
-              <label for="tab-radio-3" class="tab-handler tab-handler-3"
-                     :class='{"tab-selected": tab === 3}'>余额支付</label>
-            </div>
-            <div class="hr"></div>
-            <div class="tab-content" style="padding: 10px 20px" v-show="tab === 1 || tab === 2">
-              <div class="fl sao">
-                <div class="fl code">
-                  <div id="qrImage2">
-                    <img src="./img/erweima.png" alt="">
-                  </div>
-                  <div class="saosao">
-                    <p>请使用{{paymentTypes[tab - 1].label}}扫一扫</p>
-                    <p>扫描二维码支付</p>
-                  </div>
-                </div>
-                <div class="fl phone">
-
-                </div>
-
-              </div>
-            </div>
-            <div class="tab-content" v-show="tab === 3" style="padding: 10px 20px">
-
-              <label for="payPassword">请输入支付密码：</label>
-              <input id="payPassword" type="password" v-model="password">
-
-              <button @click="payByBalance">确认支付</button>
-            </div>
-          </div>
-        </div>
-        <div class="clearfix"></div>
-      </div>
-    </div>
-
-  </div>
+  </main>
 </div>
 <script src="./js/vue.js"></script>
 <script src="./js/axios.min.js"></script>
@@ -104,93 +53,96 @@
         user: null,
         payOrderNo: "", // 支付单号
         orderTimeout: false,
+        loading: true, loadError: '', orderId: null, orderRequestVersion: 0,
+        payOrderLoading: false, payPending: false, payUncertain: false, payError: '',
+        countdownId: null,
       }
     },
     created() {
       util.store.set("return-url", location.href);
       this.user = util.store.get("user-info")
-      // 从URL获取订单ID
-      var orderId = util.getUrlParam("id");
-      if(!orderId){
-        alert("订单ID不能为空");
-        location.href = "/";
-        return;
-      }
-      // 查询订单
-      axios.get("/orders/" + orderId)
-        .then(resp => {
-          if(!resp || !resp.id){
-            alert("订单不存在");
-            location.href = "/";
-            return;
-          }
-          // 检查订单状态，如果已关闭则不允许支付
-          if(resp.status !== 1){
-            alert("订单已关闭，无法支付");
-            location.href = "/order.html";
-            return;
-          }
-          // 检查是否超时（创建时间超过30分钟）
-          const deadLine = new Date(resp.createTime).getTime() + 30 * 60 * 1000;
-          if(new Date().getTime() > deadLine){
-            alert("订单已超时关闭，无法支付");
-            location.href = "/order.html";
-            return;
-          }
-          // 查询到订单了
-          this.order = resp;
-          this.tab = this.order.paymentType || 3;
-          // 创建支付单
-          this.createPayOrder(this.order.id);
-          // 设置倒计时
-          const tid = setInterval(() => {
-            const remainTime = deadLine - new Date().getTime();
-            if(remainTime <= 0){
-              clearInterval(tid);
-              this.orderTimeout = true;
-              alert("支付超时，订单已关闭！");
-              location.href = "/order.html";
-              return;
-            }
-            this.remainTime = Math.floor(remainTime / 60000) + "分" + Math.floor((remainTime % 60000) / 1000) + "秒";
-          })
-          setTimeout(() => {
-            // 清除倒计时
-            clearInterval(tid)
-            // 跳转到失败页
-            alert("支付超时！");
-          }, deadLine - new Date().getTime())
-        })
-        .catch(err => {
-          console.log(err);
-          alert("查询订单失败，请重试");
-          location.href = "/";
-        });
+      if (!util.isLogin()) { location.href = '/login.html'; return; }
+      this.orderId = new URLSearchParams(location.search).get('id');
+      this.loadOrder();
+    },
+    mounted() {
+      document.addEventListener('visibilitychange', this.refreshOrderState);
+      window.addEventListener('pageshow', this.refreshOrderState);
+    },
+    beforeDestroy() {
+      clearInterval(this.countdownId);
+      document.removeEventListener('visibilitychange', this.refreshOrderState);
+      window.removeEventListener('pageshow', this.refreshOrderState);
+    },
+    computed: {
+      isPaid() { return [2,3,4,6].includes(this.order.status); },
+      statusText() { return {1:'待付款',2:'已付款，待发货',3:'已发货',4:'已收货',5:'已取消 / 关闭',6:'已评价'}[this.order.status] || '状态待确认'; }
     },
     watch: {
       tab(val) {
-        // 创建支付单
-        this.createPayOrder(this.order.id);
+        if (val === 3 && this.order.status === 1 && !this.payOrderNo && !this.payOrderLoading) this.createPayOrder(this.order.id);
       }
     },
     methods: {
+      refreshOrderState() {
+        if (document.visibilityState === 'visible' && this.orderId) this.loadOrder();
+      },
+      loadOrder() {
+        const requestVersion = ++this.orderRequestVersion;
+        clearInterval(this.countdownId);
+        this.countdownId = null;
+        this.payOrderNo = ''; this.payOrderLoading = false;
+        this.loading = true; this.loadError = ''; this.orderTimeout = false; this.remainTime = '';
+        if (!this.orderId) { this.loading = false; this.loadError = '缺少订单号，请从我的订单进入收银台。'; return; }
+        return axios.get('/orders/' + encodeURIComponent(this.orderId)).then(resp => {
+          if (requestVersion !== this.orderRequestVersion) return;
+          if (!resp || !resp.id || String(resp.id) !== String(this.orderId)) throw new Error('订单不存在');
+          this.order = resp;
+          if (resp.status !== 1) { this.password = ''; return; }
+          if (this.payUncertain) return;
+          if (resp.totalFee == null) throw new Error('订单金额不可用');
+          // The API's DATETIME comes from MySQL CURRENT_TIMESTAMP (UTC) without an offset.
+          const createdAt = Date.parse(String(resp.createTime || '').trim().replace(' ', 'T') + 'Z');
+          if (!Number.isFinite(createdAt)) throw new Error('订单创建时间不可用');
+          const deadLine = createdAt + 30 * 60 * 1000;
+          const tick = () => {
+            const remaining = deadLine - Date.now();
+            if (remaining <= 0) { this.orderTimeout = true; clearInterval(this.countdownId); return; }
+            this.remainTime = Math.floor(remaining / 60000) + '分' + Math.floor(remaining % 60000 / 1000) + '秒';
+          };
+          tick();
+          if (!this.orderTimeout) this.countdownId = setInterval(tick, 1000);
+          this.tab = 3;
+          if (!this.orderTimeout) this.createPayOrder(this.order.id);
+        }).catch(() => {
+          if (requestVersion === this.orderRequestVersion) this.loadError = '无法读取订单，请稍后重新查询。';
+        }).finally(() => {
+          if (requestVersion === this.orderRequestVersion) this.loading = false;
+        });
+      },
       createPayOrder(id) {
+        if (!id || this.payUncertain || this.loadError || this.order.status !== 1 || this.orderTimeout || this.tab !== 3 || this.payOrderLoading) return;
+        const requestVersion = this.orderRequestVersion;
+        this.payOrderLoading = true; this.payError = '';
         axios.post("/pay-orders",
           {
             bizOrderNo: this.order.id,
             amount: this.order.totalFee,
-            payType: this.tab === 3 ? 5 : 4,
-            orderInfo: "Michael杂货铺商品",
+            payType: 5,
+            orderInfo: "ZMall商品",
             payChannelCode: this.paymentTypes[this.tab - 1].value
           },
           {
             transformResponse: data => data
           }
         ).then(resp => {
+            if (requestVersion !== this.orderRequestVersion || this.order.status !== 1 || this.orderTimeout) return;
             // 判断支付方式
             if (this.tab === 3) {
               // 余额支付，保存交易单号即可
-              this.payOrderNo = resp;
+              const payOrderNo = typeof resp === 'string' ? resp.trim() : '';
+              if (!payOrderNo) throw new Error('支付单号不可用');
+              this.payOrderNo = payOrderNo;
               return;
             }
             // 扫描支付，生成二维码
@@ -214,9 +166,24 @@
               this.queryPayStatus();
             }, 300000)
           })
-          .catch(err => console.log(err));
+          .catch(err => {
+            if (requestVersion !== this.orderRequestVersion) return;
+            const response = err.response;
+            let data = response && response.data;
+            if (typeof data === 'string') { try { data = JSON.parse(data); } catch (_) { data = null; } }
+            const message = data && data.msg;
+            if ((response && response.status === 409) || /订单.*状态|已(?:经)?支付|已付款|已取消|已关闭/.test(message || '')) {
+              this.payUncertain = true;
+              this.payError = '订单支付结果尚未确认，请查询最新状态，勿重复支付。';
+              return this.loadOrder();
+            }
+            this.payError = '支付准备失败，请重试';
+          }).finally(() => {
+            if (requestVersion === this.orderRequestVersion) this.payOrderLoading = false;
+          });
       },
       queryOrderStatus(taskId) {
+        const id = this.order.id;
         axios.get("/order/status/" + id)
           .then(resp => {
             let i = resp;
@@ -225,7 +192,7 @@
               clearInterval(taskId);
               // 跳转到付款失败页
               alert("支付失败，请重试！")
-            } else if (i !== 1) {
+            } else if ([2,3,4,6].includes(i)) {
               // 付款成功
               clearInterval(taskId);
               // 跳转到付款成功页
@@ -237,12 +204,14 @@
         })
       },
       queryPayStatus() {
+        const id = this.order.id;
         axios.get("/pay/status/" + id)
           .then(resp => {
             // resp是返回的状态，1代表未支付、2代表已支付、3代表支付失败、4正在支付
             if (resp !== 2) {
               // 未支付或者支付失败，跳转到失败页
               alert("支付失败，请重试！")
+              return;
             }
             // 已经支付，跳转到支付成功页面
             location.href = "/paysuccess.html?orderId=" + id;
@@ -253,6 +222,7 @@
           })
       },
       payByBalance() {
+        if (this.payPending || this.payUncertain || this.loading || this.loadError || this.payOrderLoading || this.order.status !== 1 || this.tab !== 3) return;
         if(this.orderTimeout){
           alert("订单已超时，无法支付");
           location.href = "/order.html";
@@ -262,7 +232,9 @@
           alert("交易单号为空")
           return;
         }
-        axios.post("/pay-orders/" + this.payOrderNo,
+        if (!this.password) { this.payError = '请输入支付密码'; return; }
+        this.payPending = true; this.payError = '';
+        return axios.post("/pay-orders/" + this.payOrderNo,
           {id: this.payOrderNo, pw: this.password},{
             transformResponse: data => data
           })
@@ -271,9 +243,18 @@
             location.href = "/paysuccess.html?orderId=" + this.order.id;
           })
           .catch(err => {
-            console.log(err)
-            alert("支付失败，请重试！")
-          })
+            const status = err.response && err.response.status;
+            let data = err.response && err.response.data;
+            if (typeof data === 'string') { try { data = JSON.parse(data); } catch (_) { data = null; } }
+            const message = data && data.msg;
+            if (!err.response || status >= 500 || status === 408 || status === 409 || /订单.*状态|已(?:经)?支付|已付款|已取消|已关闭/.test(message || '')) {
+              this.payUncertain = true;
+              this.password = '';
+              this.payError = '支付结果尚未确认，请重新查询订单状态，勿重复支付。';
+              return this.loadOrder();
+            }
+            this.payError = message || '支付失败，请核对密码和余额后重试';
+          }).finally(() => { this.payPending = false; });
       }
     }
   });

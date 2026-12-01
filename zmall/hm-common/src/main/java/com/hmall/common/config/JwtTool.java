@@ -21,7 +21,7 @@ public class JwtTool {
     /**
      * 创建 access-token
      * @param userId 用户ID
-     * @param role 用户角色：1-普通用户 2-商家管理员
+     * @param role 用户角色：1-普通用户 2-商家管理员 3-平台管理员
      * @param ttl 有效期
      * @return token字符串
      */

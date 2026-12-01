@@ -1,0 +1,11 @@
+{
+  "knife4j": {
+    "enable": false
+  },
+  "springfox": {
+    "documentation": {
+      "enabled": false
+    }
+  }
+}
+

@@ -63,4 +63,8 @@ public interface SocialClient {
      */
     @GetMapping("/merchant/profile/shop-name")
     String getShopNameByUserId(@RequestParam("userId") Long userId);
+
+    /** Deletes consumer comments, uploaded comment images and shop follows. */
+    @DeleteMapping("/comments/internal/users/{userId}")
+    void eraseUserSocialData(@PathVariable("userId") Long userId);
 }

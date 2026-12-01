@@ -3,6 +3,8 @@ package com.hmall.api.client;
 import com.hmall.api.client.fallback.UserClientFallbackFactory;
 import com.hmall.api.dto.AddressDTO;
 import com.hmall.api.dto.DeductMoneyDTO;
+import com.hmall.api.dto.WalletDebitEvidenceDTO;
+import com.hmall.api.dto.WalletRefundDTO;
 import org.springframework.cloud.openfeign.FeignClient;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -17,7 +19,12 @@ public interface UserClient {
     void deductMoney(@RequestBody DeductMoneyDTO dto);
 
     @PutMapping("/users/money/refund")
-    void refundMoney(@RequestParam("userId") Long userId, @RequestParam("amount") Integer amount);
+    void refundMoney(@RequestBody WalletRefundDTO refund);
+
+    @GetMapping("/users/internal/money/debit/{payOrderId}")
+    WalletDebitEvidenceDTO queryDebitEvidence(@PathVariable("payOrderId") Long payOrderId,
+                                               @RequestParam("userId") Long userId,
+                                               @RequestParam("amount") Integer amount);
 
     /**
      * 内部接口：根据地址ID查询收货地址（服务间调用，无需登录态）

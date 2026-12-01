@@ -1,25 +1,20 @@
 <!DOCTYPE html>
-<html>
+<html lang="zh-CN">
 
 <head>
   <meta charset="UTF-8">
-  <title>Michael杂货铺--注册页面</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>ZMall--注册页面</title>
   <link rel="stylesheet" type="text/css" href="./css/index.css"/>
   <link rel="stylesheet" type="text/css" href="./css/webbase.css"/>
   <link rel="stylesheet" type="text/css" href="./css/pages-login.css"/>
-  <style>
-    .loginArea { height: 600px !important; }
-    .login { height: 600px !important; background-size: cover !important; background-position: center !important; }
-    .loginform { top: 20px !important; }
-    .field-error { color: #e54346; font-size: 12px; min-height: 16px; line-height: 16px; }
-    .input-prepend input.field-invalid { border-color: #e54346 !important; }
-    .error-msg { color: #e54346; font-size: 12px; min-height: 16px; }
-    .otherlogin .register { font-size: 14px; }
-    .otherlogin .register a { color: #e54346; text-decoration: none; }
-  </style>
+  <link rel="stylesheet" href="./css/tokens.css"/>
+  <link rel="stylesheet" href="./css/theme.css"/>
+  <link rel="stylesheet" href="./css/flows.css"/>
+  <script src="./js/studio.js" defer></script>
 </head>
 
-<body>
+<body class="zm-portal zm-page-register">
 <div class="login-box" id="registerApp">
   <top></top>
   <!--head-->
@@ -30,85 +25,65 @@
     </div>
   </div>
   <!--registerArea-->
-  <div class="loginArea">
+  <main class="loginArea flow-task-content">
     <div class="py-container login">
+      <header class="flow-auth-heading"><h1>创建账户</h1><p>创建 ZMall 账户，选购服装并管理订单。</p></header>
       <div class="loginform">
-        <ul class="sui-nav nav-tabs tab-wraped">
-          <li>
-            <a href="#index" data-toggle="tab">
-              <h3>扫描登录</h3>
-            </a>
-          </li>
-          <li class="active">
-            <a href="#profile" data-toggle="tab">
-              <h3>账户注册</h3>
-            </a>
-          </li>
-        </ul>
         <div class="tab-content tab-wraped">
-          <div id="index" class="tab-pane">
-            <p>二维码登录，暂为官网二维码</p>
-            <img src="./img/wx_cz.jpg"/>
-          </div>
           <div id="profile" class="tab-pane active">
-            <form class="sui-form" @submit.prevent="register">
+            <form class="sui-form" @submit.prevent="register" :aria-busy="loading ? 'true' : 'false'" aria-describedby="auth-message">
+              <label class="flow-field-label" for="register-username">用户名</label>
               <div class="input-prepend"><span class="add-on loginname"></span>
-                <input type="text" placeholder="请输入用户名（2-20位）" class="span2 input-xfat"
+                <input id="register-username" aria-describedby="register-username-error" :aria-invalid="errors.username ? 'true' : 'false'" type="text" placeholder="请输入用户名（2-20位）" class="span2 input-xfat"
                        :class="{'field-invalid': errors.username}"
-                       v-model="form.username" @blur="validateUsername" @input="clearError('username')" autocomplete="off">
+                       v-model="form.username" @blur="validateUsername" @input="clearError('username')" autocomplete="username">
               </div>
-              <div class="field-error" v-text="errors.username"></div>
+              <div id="register-username-error" class="field-error" aria-live="polite" v-text="errors.username"></div>
+              <label class="flow-field-label" for="register-password">密码</label>
               <div class="input-prepend"><span class="add-on loginpwd"></span>
-                <input type="password" placeholder="请输入密码（3-20位）" class="span2 input-xfat"
+                <input id="register-password" aria-describedby="register-password-error" :aria-invalid="errors.password ? 'true' : 'false'" type="password" autocomplete="new-password" placeholder="请输入密码（3-20位）" class="span2 input-xfat"
                        :class="{'field-invalid': errors.password}"
                        v-model="form.password" @blur="validatePassword" @input="clearError('password')">
               </div>
-              <div class="field-error" v-text="errors.password"></div>
+              <div id="register-password-error" class="field-error" aria-live="polite" v-text="errors.password"></div>
+              <label class="flow-field-label" for="register-confirmPassword">确认密码</label>
               <div class="input-prepend"><span class="add-on loginpwd"></span>
-                <input type="password" placeholder="请再次输入密码" class="span2 input-xfat"
+                <input id="register-confirmPassword" aria-describedby="register-confirmPassword-error" :aria-invalid="errors.confirmPassword ? 'true' : 'false'" type="password" autocomplete="new-password" placeholder="请再次输入密码" class="span2 input-xfat"
                        :class="{'field-invalid': errors.confirmPassword}"
                        v-model="confirmPassword" @blur="validateConfirmPassword" @input="clearError('confirmPassword')">
               </div>
-              <div class="field-error" v-text="errors.confirmPassword"></div>
+              <div id="register-confirmPassword-error" class="field-error" aria-live="polite" v-text="errors.confirmPassword"></div>
+              <label class="flow-field-label" for="register-phone">手机号（选填）</label>
               <div class="input-prepend"><span class="add-on loginname"></span>
-                <input type="text" placeholder="手机号（选填）" class="span2 input-xfat"
+                <input id="register-phone" aria-describedby="register-phone-error" :aria-invalid="errors.phone ? 'true' : 'false'" type="text" placeholder="手机号（选填）" class="span2 input-xfat"
                        :class="{'field-invalid': errors.phone}"
-                       v-model="form.phone" @blur="validatePhone" @input="clearError('phone')" autocomplete="off">
+                       v-model="form.phone" @blur="validatePhone" @input="clearError('phone')" autocomplete="tel">
               </div>
-              <div class="field-error" v-text="errors.phone"></div>
-              <div class="setting" style="margin: 8px 0;">
-                <label class="checkbox inline" style="margin-right: 16px;">
+              <div id="register-phone-error" class="field-error" aria-live="polite" v-text="errors.phone"></div>
+              <fieldset class="flow-auth-role"><legend>账户类型</legend>
+                <label>
                   <input type="radio" name="role" v-model="form.role" :value="1" checked> 普通用户
                 </label>
-                <label class="checkbox inline">
+                <label>
                   <input type="radio" name="role" v-model="form.role" :value="2"> 商家
                 </label>
-              </div>
-              <div class="error-msg" v-text="msg"></div>
+              </fieldset>
+              <div class="flow-auth-error" id="auth-message" role="alert" v-text="msg"></div>
               <div class="logined">
-                <a class="sui-btn btn-block btn-xlarge btn-danger" @click="register"
-                   href="javascript:void(0)">注&nbsp;&nbsp;册</a>
+                <button type="submit" class="sui-btn btn-block btn-xlarge btn-danger flow-auth-submit" :disabled="loading">{{loading ? '注册中…' : '注册并登录'}}</button>
               </div>
             </form>
             <div class="otherlogin">
-              <div class="types">
-                <ul>
-                  <li><img src="./img/qq.png" width="35px" height="35px"/></li>
-                  <li><img src="./img/sina.png"/></li>
-                  <li><img src="./img/ali.png"/></li>
-                  <li><img src="./img/weixin.png"/></li>
-                </ul>
-              </div>
+
               <span class="register">已有账号？<a href="/login.html">去登录</a></span>
             </div>
           </div>
         </div>
       </div>
     </div>
-  </div>
+  </main>
 </div>
 
-</body>
 <script src="./js/vue.js"></script>
 <script src="./js/axios.min.js"></script>
 <script src="./js/common.js"></script>
@@ -135,11 +110,12 @@ new Vue({
   },
   methods: {
     validateUsername() {
-      if (!this.form.username) {
+      const username = (this.form.username || '').trim();
+      if (!username) {
         this.errors.username = '请输入用户名';
         return false;
       }
-      if (this.form.username.length < 2 || this.form.username.length > 20) {
+      if (username.length < 2 || username.length > 20) {
         this.errors.username = '用户名长度必须在2-20之间';
         return false;
       }
@@ -189,6 +165,8 @@ new Vue({
       this.msg = '';
     },
     register() {
+      if (this.loading) return;
+      this.form.username = (this.form.username || '').trim();
       const v1 = this.validateUsername();
       const v2 = this.validatePassword();
       const v3 = this.validateConfirmPassword();
@@ -198,7 +176,12 @@ new Vue({
       this.loading = true;
       this.msg = '';
       axios.post("/users/register", this.form)
-        .then(({token, ... user}) => {
+        .then(response => {
+          if (!response || typeof response.token !== 'string' || !response.token.trim()) {
+            throw new Error('注册响应缺少有效凭据');
+          }
+          const {token, ...user} = response;
+          clearPortalSession();
           localStorage.setItem("token", token);
           util.store.set("user-info", user);
           const url = util.store.get("return-url");

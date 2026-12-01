@@ -2,12 +2,13 @@ package com.hmall.cart.controller;
 
 
 
+import com.hmall.api.dto.OrderDetailDTO;
 import com.hmall.api.dto.CartBatchDTO;
 import com.hmall.cart.domain.dto.CartFormDTO;
 import com.hmall.cart.domain.po.Cart;
 import com.hmall.cart.domain.vo.CartVO;
 import com.hmall.cart.service.ICartService;
-import com.hmall.common.utils.CollUtils;
+import com.hmall.common.exception.UnauthorizedException;
 import com.hmall.common.utils.UserContext;
 import io.swagger.annotations.Api;
 import io.swagger.annotations.ApiImplicitParam;
@@ -27,6 +28,11 @@ import java.util.List;
 public class CartController {
     private final ICartService cartService;
 
+    @PostMapping("/internal/checkout")
+    public void checkoutRows(@RequestBody List<OrderDetailDTO> rows) {
+        cartService.checkoutRows(requireCurrentUser(), rows);
+    }
+
     @ApiOperation("添加商品到购物车")
     @PostMapping
     public void addItem2Cart(@Valid @RequestBody CartFormDTO cartFormDTO){
@@ -43,12 +49,24 @@ public class CartController {
     @ApiOperation("更新购物车数据")
     @PutMapping
     public void updateCart(@RequestBody Cart cart){
-        cartService.updateById(cart);
+        Long userId = requireCurrentUser();
+        Cart existing = cart == null || cart.getId() == null ? null : cartService.getById(cart.getId());
+        if (existing == null || !userId.equals(existing.getUserId())) {
+            throw new UnauthorizedException("购物车条目不存在或不属于当前用户");
+        }
+        // Only quantity is mutable from this endpoint; never trust caller-supplied ownership or price fields.
+        Cart update = new Cart().setId(existing.getId()).setUserId(userId).setNum(cart.getNum());
+        cartService.updateById(update);
     }
 
     @ApiOperation("删除购物车中商品")
     @DeleteMapping("{id}")
     public void deleteCartItem(@Param ("购物车条目id")@PathVariable("id") Long id){
+        Long userId = requireCurrentUser();
+        Cart existing = id == null ? null : cartService.getById(id);
+        if (existing == null || !userId.equals(existing.getUserId())) {
+            throw new UnauthorizedException("购物车条目不存在或不属于当前用户");
+        }
         cartService.removeById(id);
     }
 
@@ -68,13 +86,36 @@ public class CartController {
     @ApiOperation("查询用户购物车所有 item_id 去重列表（用于排除已在购物车中的商品）")
     @GetMapping("/my-item-ids")
     public List<Long> queryMyCartItemIds(
-            @ApiParam("用户ID（服务间调用时显式传入；用户端调用可不传，自动从 UserContext 获取）")
+            @ApiParam("可选当前用户ID；若提供必须与登录身份一致")
             @RequestParam(value = "userId", required = false) Long userId) {
-        // 同时支持 UserContext 用户端调用和服务间显式 userId 调用
-        Long targetUserId = userId != null ? userId : UserContext.getUser();
-        if (targetUserId == null) {
-            return CollUtils.emptyList();
+        Long currentUserId = requireCurrentUser();
+        if (userId != null && !userId.equals(currentUserId)) {
+            throw new UnauthorizedException("无权查询其他用户的购物车");
         }
-        return cartService.queryMyCartItemIds(targetUserId);
+        return cartService.queryMyCartItemIds(currentUserId);
+    }
+
+    /** Internal recommendation helper. The gateway blocks /carts/internal/** from external callers. */
+    @GetMapping("/internal/user/{userId}/item-ids")
+    public List<Long> queryUserCartItemIdsInternal(@PathVariable("userId") Long userId) {
+        if (userId == null || userId <= 0) {
+            throw new IllegalArgumentException("用户ID无效");
+        }
+        return cartService.queryMyCartItemIds(userId);
+    }
+
+    /** Internal idempotent account-erasure hook; blocked by the gateway from external callers. */
+    @DeleteMapping("/internal/users/{userId}")
+    public void eraseUserCart(@PathVariable("userId") Long userId) {
+        if (userId == null || userId <= 0) throw new IllegalArgumentException("用户ID无效");
+        cartService.lambdaUpdate().eq(Cart::getUserId, userId).remove();
+    }
+
+    private Long requireCurrentUser() {
+        Long userId = UserContext.getUser();
+        if (userId == null || userId <= 0) {
+            throw new UnauthorizedException("请先登录");
+        }
+        return userId;
     }
 }

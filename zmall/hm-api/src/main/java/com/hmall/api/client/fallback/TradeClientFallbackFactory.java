@@ -7,6 +7,7 @@ import com.hmall.api.vo.SeckillItemVO;
 import com.hmall.api.dto.*;
 import com.hmall.common.domain.PageDTO;
 import com.hmall.common.exception.BizIllegalException;
+import com.hmall.common.exception.CommonException;
 import com.hmall.common.utils.CollUtils;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.cloud.openfeign.FallbackFactory;
@@ -24,6 +25,17 @@ public class TradeClientFallbackFactory implements FallbackFactory<TradeClient> 
             public void markOrderPaySuccess(Long orderId) {
                 log.error("远程调用TradeClient#markOrderPaySuccess方法出现异常，参数：{}", orderId, cause);
                 throw new BizIllegalException("交易服务不可用，标记支付成功失败", cause);
+            }
+
+            @Override
+            public MerchantOrderVO balanceOrderEvidence(Long orderId) {
+                throw new BizIllegalException("订单查证暂不可用", cause);
+            }
+
+            @Override
+            public MerchantOrderVO queryOrderById(Long orderId) {
+                log.error("远程调用TradeClient#queryOrderById方法出现异常，参数：{}", orderId, cause);
+                throw new BizIllegalException("交易服务不可用，无法验证订单归属", cause);
             }
 
             @Override
@@ -106,8 +118,7 @@ public class TradeClientFallbackFactory implements FallbackFactory<TradeClient> 
 
             @Override
             public List<SeckillItemVO> listSeckillItems() {
-                log.error("远程调用TradeClient#listSeckillItems方法出现异常", cause);
-                return Collections.emptyList();
+                throw new CommonException("交易服务不可用，无法读取秒杀活动", cause, 503);
             }
 
             @Override
@@ -144,6 +155,18 @@ public class TradeClientFallbackFactory implements FallbackFactory<TradeClient> 
             public void markItemDeletedInOrders(ItemDeletedMessage msg) {
                 log.error("远程调用TradeClient#markItemDeletedInOrders方法出现异常，参数：{}", msg, cause);
                 // 商品删除标记订单快照失败不阻断商品删除流程，仅记日志
+            }
+
+            @Override
+            public void eraseUserOrderData(Long userId) {
+                log.error("远程调用TradeClient#eraseUserOrderData方法出现异常，参数：{}", userId, cause);
+                throw new BizIllegalException("交易服务不可用，无法完成订单匿名化", cause);
+            }
+
+            @Override
+            public void checkUserOrderErasure(Long userId) {
+                log.error("远程调用TradeClient#checkUserOrderErasure方法出现异常，参数：{}", userId, cause);
+                throw new BizIllegalException("交易服务不可用，无法核验用户订单", cause);
             }
         };
     }

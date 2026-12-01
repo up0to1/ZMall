@@ -3,6 +3,7 @@ package com.hmall.item.controller;
 
 import cn.hutool.core.thread.ThreadUtil;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.hmall.common.config.CacheClient;
 import com.hmall.common.domain.PageDTO;
 import com.hmall.common.domain.PageQuery;
@@ -20,6 +21,12 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
+import org.springframework.beans.factory.annotation.Autowired;
+import com.hmall.item.inventory.InventoryLegacyAdjustmentService;
+import com.hmall.item.inventory.InventoryAuthorizationException;
+import com.hmall.item.inventory.InventoryConflictException;
+import org.springframework.web.server.ResponseStatusException;
+import org.springframework.http.HttpStatus;
 
 import java.util.List;
 import java.util.Map;
@@ -39,12 +46,24 @@ public class ItemController {
 
     private final CacheClient cacheClient;
 
+
+    @Autowired(required=false)
+    private InventoryLegacyAdjustmentService legacyAdjustment;
+
+    @ExceptionHandler(com.hmall.item.cache.ItemStateUnconfirmedException.class)
+    public org.springframework.http.ResponseEntity<Map<String,String>> itemStateUnconfirmed() {
+        return org.springframework.http.ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).header("Retry-After","1")
+                .body(Map.of("code","ITEM_STATE_UNCONFIRMED","message","状态待确认，请稍后重试"));
+    }
+
     // ========== 前台接口 ==========
 
     @ApiOperation("分页查询商品")
     @GetMapping("/page")
     public PageDTO<ItemDTO> queryItemByPage(PageQuery query) {
-        Page<Item> result = itemService.page(new Page<>(query.getPageNo(), query.getPageSize()));
+        Page<Item> result = itemService.page(new Page<>(query.getPageNo(), query.getPageSize()),
+                new LambdaQueryWrapper<Item>().and(
+                        filter -> filter.ne(Item::getStatus, 3).or().isNull(Item::getStatus)));
         return PageDTO.of(result.getTotal(), result.getPages(), BeanUtils.copyList(result.getRecords(), ItemDTO.class));
     }
 
@@ -59,7 +78,9 @@ public class ItemController {
     @HotKeyCache(prefix = "cache:item:", keyParamIndex = 0, threshold = 50, hotCacheTime = 30, warmCacheTime = 5)
     @GetMapping("{id}")
     public ItemDTO queryItemById(@PathVariable("id") Long id) {
-        ItemDTO dto = BeanUtils.copyBean(itemService.getById(id), ItemDTO.class);
+        Item current = itemService.getById(id);
+        if (current != null && Integer.valueOf(3).equals(current.getStatus())) return null;
+        ItemDTO dto = BeanUtils.copyBean(current, ItemDTO.class);
         // 填充 EAV 属性（color/season/styleTags/sizes/material），来自 spu_attr_value 表
         itemService.fillEavAttrs(dto);
         // P0-3 修复：ITEM_VIEW 埋点已移至 ItemViewBehaviorAspect 切面（@Order(0) 包裹 @HotKeyCache），
@@ -231,11 +252,25 @@ public class ItemController {
 
     @ApiOperation("库存调整")
     @PutMapping("/admin/stock/adjust/{id}")
-    public void adjustStock(@PathVariable("id") Long id, @RequestParam("targetStock") int targetStock) {
-        checkItemOwnership(id);
-        itemService.adjustStock(id, targetStock);
+    public void adjustStock(@PathVariable("id") Long id, @RequestParam("targetStock") int targetStock,
+            @RequestHeader(value="Idempotency-Key",required=false) String key,
+            @RequestParam(value="expectedRevision",required=false) Long expectedRevision) {
+        Long actor=UserContext.getUser();
+        if(actor==null||actor<=0) throw new ResponseStatusException(HttpStatus.UNAUTHORIZED,"需要商家登录");
+        Item current=itemService.getById(id);
+        if(current!=null&&Integer.valueOf(2).equals(current.getItemType())) {
+            checkItemOwnership(id);itemService.adjustStock(id,targetStock);
+        } else {
+            if(legacyAdjustment==null) throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,"调整组件未就绪");
+            try { legacyAdjustment.adjust(actor,key,id,targetStock,expectedRevision); }
+            catch(InventoryAuthorizationException error) {throw new ResponseStatusException(HttpStatus.FORBIDDEN,error.getMessage());}
+            catch(InventoryConflictException error) {throw new ResponseStatusException(HttpStatus.CONFLICT,error.getMessage());}
+            catch(IllegalArgumentException error) {throw new ResponseStatusException(HttpStatus.BAD_REQUEST,error.getMessage());}
+        }
         cacheClient.delete(CACHE_ITEM_KEY + id);
     }
+
+    public void adjustStock(Long id,int targetStock) {adjustStock(id,targetStock,null,null);}
 
     @ApiOperation("低库存预警（按商家过滤）")
     @GetMapping("/admin/stock/low")

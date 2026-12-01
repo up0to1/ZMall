@@ -10,9 +10,10 @@ Vue.component('seckill-coupon-page', {
                     <el-button type="primary" size="small" icon="el-icon-plus" @click="openBatchSetSeckill">批量设置秒杀</el-button>
                 </div>
             </div>
+        <zma-request-state :requests="zmaRequests"></zma-request-state>
             <!-- 搜索栏 -->
             <div class="search-bar" style="margin-bottom:15px;">
-                <el-input v-model="searchKeyword" placeholder="搜索优惠券名称或ID" size="small" style="width:220px;" clearable prefix-icon="el-icon-search"></el-input>
+                <el-input v-model="searchKeyword" label="搜索优惠券名称或ID" placeholder="搜索优惠券名称或ID" size="small" style="width:220px;" clearable prefix-icon="el-icon-search"></el-input>
                 <el-button type="primary" size="small" icon="el-icon-search" @click="currentPage=1">搜索</el-button>
                 <el-button size="small" @click="searchKeyword='';currentPage=1">重置</el-button>
             </div>
@@ -29,7 +30,7 @@ Vue.component('seckill-coupon-page', {
                 </el-tab-pane>
             </el-tabs>
             <!-- 表格 -->
-            <el-table :data="pagedData" border stripe v-loading="loading" style="width:100%">
+            <el-table :empty-text="zmaEmptyText" :data="pagedData" border stripe v-loading="loading" style="width:100%">
                 <el-table-column prop="couponId" label="优惠券ID" width="100" align="center"></el-table-column>
                 <el-table-column prop="couponName" label="优惠券名称" min-width="180" show-overflow-tooltip></el-table-column>
                 <el-table-column label="优惠方式" width="140" align="center">
@@ -41,7 +42,7 @@ Vue.component('seckill-coupon-page', {
                 </el-table-column>
                 <el-table-column prop="seckillStock" label="秒杀库存" width="100" align="center">
                     <template slot-scope="scope">
-                        <span :style="{color: scope.row.seckillStock <= 10 ? '#e54346' : ''}">{{scope.row.seckillStock}}</span>
+                        <span :style="{color: scope.row.seckillStock <= 10 ? '#171717' : ''}">{{scope.row.seckillStock}}</span>
                     </template>
                 </el-table-column>
                 <el-table-column label="秒杀时间" width="180" align="center">
@@ -75,7 +76,7 @@ Vue.component('seckill-coupon-page', {
                 </el-table-column>
             </el-table>
             <div style="margin-top:15px;text-align:right;display:flex;align-items:center;justify-content:flex-end;gap:8px;">
-                <span style="font-size:13px;color:#606266;">共 {{filteredTotal}} 条 / 共 {{Math.ceil(filteredTotal/pageSize)||1}} 页</span>
+                <span v-if="!zmaUnknown" style="font-size:14px;color:#666666;">共 {{filteredTotal}} 条 / 共 {{Math.ceil(filteredTotal/pageSize)||1}} 页</span>
                 <el-pagination background layout="prev, pager, next, jumper" :total="filteredTotal" :page-size="pageSize" :current-page.sync="currentPage"></el-pagination>
             </div>
         </div>
@@ -84,24 +85,24 @@ Vue.component('seckill-coupon-page', {
         <el-dialog title="批量预热秒杀优惠券" :visible.sync="batchVisible" width="700px" :close-on-click-modal="false">
             <div style="margin-bottom:12px;display:flex;justify-content:space-between;align-items:center;">
                 <div style="display:flex;align-items:center;gap:8px;">
-                    <el-input v-model="batchSearchKey" placeholder="搜索优惠券名称或ID" size="small" style="width:220px;" clearable @input="filterBatchCoupons" prefix-icon="el-icon-search"></el-input>
+                    <el-input v-model="batchSearchKey" label="搜索优惠券名称或ID" placeholder="搜索优惠券名称或ID" size="small" style="width:220px;" clearable @input="filterBatchCoupons" prefix-icon="el-icon-search"></el-input>
                     <el-button size="small" type="text" @click="selectAllCoupons">选择全部({{tableData.length}})</el-button>
                 </div>
                 <div>
                     <el-checkbox v-model="batchSelectAll" @change="toggleBatchSelectAll" :indeterminate="batchSelectedIds.length>0 && batchSelectedIds.length<filteredBatchList.length">全选当前列表</el-checkbox>
-                    <span v-if="batchSelectedIds.length" style="margin-left:12px;font-size:13px;color:#409eff;">已选 {{batchSelectedIds.length}} 个优惠券</span>
+                    <span v-if="batchSelectedIds.length" style="margin-left:12px;font-size:14px;color:#171717;">已选 {{batchSelectedIds.length}} 个优惠券</span>
                 </div>
             </div>
             <el-checkbox-group v-model="batchSelectedIds" @change="handleBatchSelectChange">
                 <div style="max-height:350px;overflow-y:auto;border:1px solid #eee;border-radius:4px;padding:8px;">
                     <div v-for="item in filteredBatchList" :key="item.couponId" style="display:flex;align-items:center;padding:6px 4px;border-bottom:1px solid #f5f5f5;">
                         <el-checkbox :label="item.couponId" style="margin-right:8px;">&nbsp;</el-checkbox>
-                        <span style="font-size:13px;width:70px;color:#666;">ID:{{item.couponId}}</span>
-                        <span style="font-size:13px;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">{{item.couponName}}</span>
+                        <span style="font-size:14px;width:70px;color:#666;">ID:{{item.couponId}}</span>
+                        <span style="font-size:14px;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">{{item.couponName}}</span>
                         <el-tag :type="getStatusType(item)" size="mini" style="margin-left:8px;">{{getStatusText(item)}}</el-tag>
                         <el-tag :type="item.preheatStatus===1?'success':'info'" size="mini" style="margin-left:4px;">{{item.preheatStatus===1?'已预热':'未预热'}}</el-tag>
                     </div>
-                    <div v-if="!filteredBatchList.length" style="text-align:center;color:#999;padding:20px;">暂无匹配的秒杀优惠券</div>
+                    <div v-if="!filteredBatchList.length" style="text-align:center;color:#666666;padding:20px;">暂无匹配的秒杀优惠券</div>
                 </div>
             </el-checkbox-group>
             <span slot="footer">
@@ -122,7 +123,7 @@ Vue.component('seckill-coupon-page', {
                 <el-form-item label="秒杀时间">
                     <div style="display:flex;align-items:center;gap:8px;">
                         <el-date-picker v-model="form.seckillBegin" type="datetime" placeholder="开抢时间" style="flex:1" :picker-options="rushBeginPickerOptions" default-time="10:00:00"></el-date-picker>
-                        <span style="color:#909399;">至</span>
+                        <span style="color:#666666;">至</span>
                         <el-date-picker v-model="form.seckillEnd" type="datetime" placeholder="结束时间" style="flex:1" :picker-options="rushEndPickerOptions" default-time="22:00:00"></el-date-picker>
                     </div>
                 </el-form-item>
@@ -139,24 +140,24 @@ Vue.component('seckill-coupon-page', {
             <div v-if="setSeckillStep===1">
                 <div style="margin-bottom:12px;display:flex;justify-content:space-between;align-items:center;">
                     <div style="display:flex;align-items:center;gap:8px;">
-                        <el-input v-model="setSeckillSearchKey" placeholder="搜索优惠券名称或ID" size="small" style="width:220px;" clearable @input="filterSetSeckillCoupons" prefix-icon="el-icon-search"></el-input>
+                        <el-input v-model="setSeckillSearchKey" label="搜索优惠券名称或ID" placeholder="搜索优惠券名称或ID" size="small" style="width:220px;" clearable @input="filterSetSeckillCoupons" prefix-icon="el-icon-search"></el-input>
                         <el-button size="small" type="text" @click="selectAllNormalCoupons">选择全部({{normalCouponList.length}})</el-button>
                     </div>
                     <div>
                         <el-checkbox v-model="setSeckillSelectAll" @change="toggleSetSeckillSelectAll" :indeterminate="setSeckillSelectedIds.length>0 && setSeckillSelectedIds.length<filteredNormalCouponList.length">全选当前列表</el-checkbox>
-                        <span v-if="setSeckillSelectedIds.length" style="margin-left:12px;font-size:13px;color:#409eff;">已选 {{setSeckillSelectedIds.length}} 个优惠券</span>
+                        <span v-if="setSeckillSelectedIds.length" style="margin-left:12px;font-size:14px;color:#171717;">已选 {{setSeckillSelectedIds.length}} 个优惠券</span>
                     </div>
                 </div>
                 <el-checkbox-group v-model="setSeckillSelectedIds" @change="handleSetSeckillSelectChange">
                     <div style="max-height:350px;overflow-y:auto;border:1px solid #eee;border-radius:4px;padding:8px;">
                         <div v-for="item in filteredNormalCouponList" :key="item.id" style="display:flex;align-items:center;padding:6px 4px;border-bottom:1px solid #f5f5f5;">
                             <el-checkbox :label="item.id" style="margin-right:8px;">&nbsp;</el-checkbox>
-                            <span style="font-size:13px;width:70px;color:#666;">ID:{{item.id}}</span>
-                            <span style="font-size:13px;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">{{item.name}}</span>
-                            <span style="font-size:12px;color:#999;margin-left:8px;">库存:{{item.stock}}</span>
+                            <span style="font-size:14px;width:70px;color:#666;">ID:{{item.id}}</span>
+                            <span style="font-size:14px;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">{{item.name}}</span>
+                            <span style="font-size:12px;color:#666666;margin-left:8px;">库存:{{item.stock}}</span>
                         </div>
-                        <div v-if="normalCouponListLoading" style="text-align:center;color:#999;padding:20px;">加载中...</div>
-                        <div v-else-if="!filteredNormalCouponList.length" style="text-align:center;color:#999;padding:20px;">暂无可选的普通优惠券</div>
+                        <div v-if="normalCouponListLoading" style="text-align:center;color:#666666;padding:20px;">加载中...</div>
+                        <div v-else-if="!filteredNormalCouponList.length" style="text-align:center;color:#666666;padding:20px;">暂无可选的普通优惠券</div>
                     </div>
                 </el-checkbox-group>
             </div>
@@ -169,12 +170,12 @@ Vue.component('seckill-coupon-page', {
                     </el-form-item>
                     <el-form-item label="秒杀限领">
                         <el-input-number v-model="setSeckillForm.maxPerUser" :min="1" :max="1" :disabled="true" style="width:100%"></el-input-number>
-                        <div style="font-size:12px;color:#909399;margin-top:4px;">秒杀优惠券每人限领1张，不可修改</div>
+                        <div style="font-size:12px;color:#666666;margin-top:4px;">秒杀优惠券每人限领1张，不可修改</div>
                     </el-form-item>
                     <el-form-item label="秒杀时间">
                         <div style="display:flex;align-items:center;gap:8px;">
                             <el-date-picker v-model="setSeckillForm.rushBegin" type="datetime" placeholder="开抢时间" style="flex:1" :picker-options="sRushBeginPickerOptions" default-time="10:00:00"></el-date-picker>
-                            <span style="color:#909399;">至</span>
+                            <span style="color:#666666;">至</span>
                             <el-date-picker v-model="setSeckillForm.rushEnd" type="datetime" placeholder="结束时间" style="flex:1" :picker-options="sRushEndPickerOptions" default-time="22:00:00"></el-date-picker>
                         </div>
                     </el-form-item>
@@ -201,6 +202,7 @@ Vue.component('seckill-coupon-page', {
             dialogVisible: false,
             dialogTitle: '添加秒杀优惠券',
             submitLoading: false,
+            submitValidationPending: false,
             form: { id: null, couponId: null, stock: 10, seckillBegin: null, seckillEnd: null },
             formRules: {
                 couponId: [{ required: true, message: '请输入优惠券ID', trigger: 'blur' }],
@@ -335,7 +337,11 @@ Vue.component('seckill-coupon-page', {
             this.dialogVisible = true;
         },
         submitForm() {
+            if (!this.dialogVisible || this.submitLoading || this.submitValidationPending) return;
+            this.submitValidationPending = true;
             this.$refs.form.validate(valid => {
+                this.submitValidationPending = false;
+                if (!this.dialogVisible) return;
                 if (!valid) return;
                 if (this.form.seckillBegin && new Date(this.form.seckillBegin).getTime() <= Date.now() + 300000) {
                     this.$message.warning('开抢时间请选择5分钟之后');
@@ -424,19 +430,28 @@ Vue.component('seckill-coupon-page', {
             this.batchSelectAll = val.length === this.filteredBatchList.length;
         },
         doBatchPreheat() {
+            if (this.batchLoading) return;
             if (this.batchSelectedIds.length === 0) {
                 this.$message.warning('请选择要预热的优惠券');
                 return;
             }
             this.batchLoading = true;
-            ZM.http.post('/seckill/admin/coupon/preheat/batch', this.batchSelectedIds).then(() => {
-                this.batchLoading = false;
-                this.$message.success('批量预热成功');
+            const ids = this.batchSelectedIds.slice();
+            ZM.http.post('/seckill/admin/coupon/preheat/batch', ids).then(count => {
+                if (!Number.isInteger(count) || count < 0 || count > ids.length) {
+                    throw new Error('批量预热结果无效');
+                }
+                if (count === ids.length) {
+                    this.$message.success(`批量预热成功，共 ${count} 项`);
+                } else {
+                    this.$message.warning(`预热成功 ${count} 项，未完成 ${ids.length - count} 项`);
+                }
                 this.batchVisible = false;
                 this.loadList();
             }).catch(() => {
-                this.batchLoading = false;
                 this.$message.error('批量预热失败');
+            }).finally(() => {
+                this.batchLoading = false;
             });
         },
         // 批量设置秒杀

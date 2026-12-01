@@ -29,16 +29,28 @@ import org.springframework.data.redis.serializer.StringRedisSerializer;
 @AutoConfigureBefore(RedisAutoConfiguration.class)
 public class RedisConfig {
 
-    @Value("${spring.data.redis.host:localhost}")
+    @Value("${spring.redis.host:${spring.data.redis.host:localhost}}")
     private String redisHost;
 
-    @Value("${spring.data.redis.port:6379}")
+    @Value("${spring.redis.port:${spring.data.redis.port:6379}}")
     private int redisPort;
+
+    @Value("${spring.redis.username:${spring.data.redis.username:}}")
+    private String redisUsername;
+
+    @Value("${spring.redis.password:${spring.data.redis.password:}}")
+    private String redisPassword;
+
+    @Value("${spring.redis.database:${spring.data.redis.database:0}}")
+    private int redisDatabase;
 
     @Bean
     public LettuceConnectionFactory lettuceConnectionFactory() {
         log.info("创建LettuceConnectionFactory: host={}, port={}", redisHost, redisPort);
         RedisStandaloneConfiguration config = new RedisStandaloneConfiguration(redisHost, redisPort);
+        config.setDatabase(redisDatabase);
+        if (!redisUsername.isEmpty()) config.setUsername(redisUsername);
+        if (!redisPassword.isEmpty()) config.setPassword(redisPassword);
         return new LettuceConnectionFactory(config);
     }
 

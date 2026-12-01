@@ -43,4 +43,7 @@ public class SeckillItemVO {
 
     @ApiModelProperty("Redis当前剩余库存")
     private Integer redisStock;
+
+    @ApiModelProperty("当前活动中已付款且未关闭的正式订单件数（仅商家端）")
+    private Long paidSoldCount;
 }

@@ -2,39 +2,32 @@
 <html lang="zh-CN">
 <head>
   <meta charset="UTF-8">
-  <title>添加衣橱 - Michael杂货铺</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>添加衣橱 - ZMall</title>
   <link rel="stylesheet" type="text/css" href="./css/webbase.css"/>
   <link rel="stylesheet" type="text/css" href="./css/index.css"/>
   <link rel="stylesheet" type="text/css" href="./css/ai-outfit.css"/>
+  <link rel="stylesheet" href="./css/tokens.css"/>
+  <link rel="stylesheet" href="./css/theme.css"/>
+  <link rel="stylesheet" href="./css/flows.css"/>
+  <script src="./js/studio.js" defer></script>
 </head>
-<body>
+<body class="zm-portal zm-page-wardrobe-upload">
 <div id="app">
   <top></top>
   <div class="ai-container">
-    <h1 class="ai-page-title">添加衣橱</h1>
+    <h1 class="ai-page-title">添加衣橱</h1><p class="zm-page-intro">选择平台单品，或上传自己的服饰与试衣照片，再补充便于整理的信息。</p>
 
     <!-- 类型选择 -->
     <div class="ai-section">
-      <h3>选择衣橱条目类型</h3>
-      <div class="photo-options">
-        <div class="photo-option" :class="{active: itemType === 1}" @click="switchType(1)">
-          <div class="option-icon">🛍️</div>
-          <div class="option-label">关联商品单品</div>
-          <div class="option-desc">从平台商品中挑选</div>
-        </div>
-        <div class="photo-option" :class="{active: itemType === 2}" @click="switchType(2)">
-          <div class="option-icon">📸</div>
-          <div class="option-label">自定义上传</div>
-          <div class="option-desc">上传已有服饰图</div>
-        </div>
-        <div class="photo-option" :class="{active: itemType === 3}" @click="switchType(3)">
-          <div class="option-icon">🤳</div>
-          <div class="option-label">全身自拍</div>
-          <div class="option-desc">用于 VTON 真人换装</div>
-        </div>
+      <h2 class="flow-subheading">选择添加方式</h2>
+      <div class="flow-source-options" aria-label="衣橱条目类型">
+        <button type="button" class="flow-source-option" :class="{active: itemType === 1}" :aria-pressed="itemType === 1 ? 'true' : 'false'" @click="switchType(1)"><strong>平台商品</strong><span>搜索并关联单品</span></button>
+        <button type="button" class="flow-source-option" :class="{active: itemType === 2}" :aria-pressed="itemType === 2 ? 'true' : 'false'" @click="switchType(2)"><strong>自己的服饰</strong><span>上传已有服饰图</span></button>
+        <button type="button" class="flow-source-option" :class="{active: itemType === 3}" :aria-pressed="itemType === 3 ? 'true' : 'false'" @click="switchType(3)"><strong>全身自拍</strong><span>用于真人换装</span></button>
       </div>
       <div class="form-hint">
-        注：AI 搭配效果图（itemType=4）由"满意搭配入库"流程自动写入，不可在此手动添加
+        AI 搭配效果图会在采纳搭配后自动加入衣橱，无需在这里上传。
       </div>
     </div>
 
@@ -49,6 +42,7 @@
         </div>
       </div>
       <div v-if="searching" class="ai-no-data">搜索中...</div>
+      <div v-else-if="searchError" class="zm-state zm-state-error" role="alert"><p>商品搜索失败，请稍后重试。</p><button class="zm-button" @click="searchItems">重试搜索</button></div>
       <div v-else-if="searchResults.length > 0" class="picker-list">
         <div v-for="it in searchResults" :key="it.id"
              class="picker-item" :class="{selected: form.itemId === it.id}"
@@ -84,8 +78,9 @@
     </div>
 
     <!-- 通用属性 -->
-    <div class="ai-section">
-      <h3>属性标注（选填，便于 AI 检索）</h3>
+    <details class="flow-optional">
+      <summary>补充单品信息 <span class="flow-muted">选填 · 品类、颜色、风格与场景</span></summary>
+      <div class="flow-optional-content">
       <div class="form-group">
         <label class="form-label">品类</label>
         <select v-model="form.category" class="form-select">
@@ -115,12 +110,15 @@
       </div>
     </div>
 
+    </details>
+
     <!-- 提交按钮 -->
-    <div style="text-align:center;padding:20px 0;">
-      <button class="btn-ai-outfit" :disabled="!canSubmit || submitting" @click="submit" style="padding:14px 60px;">
+    <div class="flow-submit-panel">
+      <p v-if="selectedItem && itemType === 1">已选：{{ selectedItem.name }}</p>
+      <button class="btn-ai-outfit" :disabled="!canSubmit || submitting" :aria-busy="submitting ? 'true' : 'false'" @click="submit">
         {{ submitting ? '提交中...' : '加入衣橱' }}
       </button>
-      <div class="form-hint" v-if="!canSubmit" style="margin-top:8px;color:#ff9800;">
+      <div class="form-hint" v-if="!canSubmit" role="status">
         {{ submitHint }}
       </div>
     </div>
@@ -137,12 +135,15 @@ new Vue({
   data: {
     itemType: 1,                // 默认单品
     searchKey: '',
+    searchRequestVersion: 0,
     searching: false,
+    searchError: false,
     searched: false,
     searchResults: [],
     selectedItem: null,
     photoPreview: '',           // base64 预览
     photoBase64: '',            // 提交用 base64
+    photoReadVersion: 0,         // 丢弃模式切换之后迟到的 FileReader 结果
     submitting: false,
     form: {
       itemId: null,
@@ -176,6 +177,7 @@ new Vue({
   methods: {
     formatPrice(val) { return util.formatPrice(val); },
     switchType(t) {
+      this.photoReadVersion++;
       this.itemType = t;
       // 重置相关字段
       this.form.itemId = null;
@@ -192,7 +194,8 @@ new Vue({
     async searchItems() {
       const key = this.searchKey.trim();
       if (!key) return;
-      this.searching = true;
+      const requestVersion = ++this.searchRequestVersion;
+      this.searching = true; this.searchError = false;
       this.searched = false;
       try {
         // 优先按 ID 搜索
@@ -202,18 +205,24 @@ new Vue({
             const item = await axios.get('/items/' + key);
             res = item ? [item] : [];
           } catch (e) { res = []; }
+          if (requestVersion !== this.searchRequestVersion) return;
         }
         if (!res || res.length === 0) {
           // 调搜索接口
           const list = await axios.get('/items/search', { params: { key, page: 1, size: 20 } });
+          if (requestVersion !== this.searchRequestVersion) return;
           res = (list && list.records) || (list && list.list) || (Array.isArray(list) ? list : []);
         }
+        if (requestVersion !== this.searchRequestVersion) return;
         this.searchResults = res;
       } catch (e) {
-        this.searchResults = [];
+        if (requestVersion !== this.searchRequestVersion) return;
+        this.searchResults = []; this.searchError = true;
       } finally {
-        this.searching = false;
-        this.searched = true;
+        if (requestVersion === this.searchRequestVersion) {
+          this.searching = false;
+          this.searched = true;
+        }
       }
     },
     selectItem(it) {
@@ -230,19 +239,48 @@ new Vue({
       const file = e.target.files[0];
       if (!file) return;
       if (file.size > 10 * 1024 * 1024) {
+        e.target.value = '';
         util.toast('图片不能超过 10MB', 'error');
         return;
       }
+      if (!['image/jpeg', 'image/png'].includes((file.type || '').toLowerCase())) {
+        e.target.value = '';
+        util.toast('仅支持 JPG 或 PNG 图片', 'error');
+        return;
+      }
+      const readVersion = ++this.photoReadVersion;
       const reader = new FileReader();
-      reader.onload = (ev) => {
-        this.photoPreview = ev.target.result;
-        this.photoBase64 = ev.target.result;
+      reader.onload = async (ev) => {
+        if (readVersion !== this.photoReadVersion) return;
+        try {
+          const image = new Image();
+          image.src = ev.target.result;
+          await image.decode();
+          if (readVersion !== this.photoReadVersion) return;
+          const scale = Math.min(1, 1024 / Math.max(image.width, image.height));
+          const canvas = document.createElement('canvas');
+          canvas.width = Math.max(1, Math.round(image.width * scale));
+          canvas.height = Math.max(1, Math.round(image.height * scale));
+          const ctx = canvas.getContext('2d');
+          ctx.fillStyle = '#fff';
+          ctx.fillRect(0, 0, canvas.width, canvas.height);
+          ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
+          this.photoBase64 = canvas.toDataURL('image/jpeg', 0.85);
+          this.photoPreview = this.photoBase64;
+        } catch {
+          util.toast('无法读取该照片，请选择有效的 JPG 或 PNG', 'error');
+        }
+      };
+      reader.onerror = () => {
+        if (readVersion !== this.photoReadVersion) return;
+        util.toast('图片读取失败，请重试', 'error');
       };
       reader.readAsDataURL(file);
       // P2 修复：清空 input value，允许重复选择同一文件
       e.target.value = '';
     },
     clearPhoto() {
+      this.photoReadVersion++;
       this.photoPreview = '';
       this.photoBase64 = '';
     },

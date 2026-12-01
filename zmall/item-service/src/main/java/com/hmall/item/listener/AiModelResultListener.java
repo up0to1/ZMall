@@ -27,7 +27,8 @@ public class AiModelResultListener {
     private final IAiTaskService aiTaskService;
     private final AiMetrics aiMetrics;
 
-    @RabbitListener(bindings = @QueueBinding(
+    @RabbitListener(autoStartup = "${zmall.ai-model-results.enabled:${spring.rabbitmq.listener.simple.auto-startup:true}}",
+            bindings = @QueueBinding(
             value = @Queue(name = MqConstants.AI_MODEL_RESULT_QUEUE, durable = "true"),
             exchange = @Exchange(name = MqConstants.AI_MODEL_EXCHANGE, type = ExchangeTypes.TOPIC),
             key = MqConstants.AI_MODEL_RESULT_KEY

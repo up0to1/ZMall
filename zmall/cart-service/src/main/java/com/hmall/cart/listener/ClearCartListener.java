@@ -26,7 +26,7 @@ public class ClearCartListener {
     private static final String CART_CLEARED_KEY_PREFIX = "cart:cleared:";
     private static final long CART_CLEARED_TTL_HOURS = 24;
 
-    @RabbitListener(bindings = @QueueBinding(
+    @RabbitListener(autoStartup = "${zmall.legacy-cart-clear.enabled:false}", bindings = @QueueBinding(
             value = @Queue(name = "cart.clear.queue", durable = "true"),
             exchange = @Exchange(name = MqConstants.TRADE_TOPIC_EXCHANGE, type = ExchangeTypes.TOPIC),
             key = MqConstants.ORDER_CREATE_KEY

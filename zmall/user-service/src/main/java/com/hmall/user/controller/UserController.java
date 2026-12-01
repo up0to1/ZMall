@@ -2,8 +2,12 @@ package com.hmall.user.controller;
 
 
 import com.hmall.api.dto.DeductMoneyDTO;
+import com.hmall.api.dto.WalletDebitEvidenceDTO;
+import com.hmall.api.dto.WalletRefundDTO;
+import com.hmall.api.dto.WalletRechargeDTO;
 import com.hmall.common.utils.BeanUtils;
 import com.hmall.common.utils.UserContext;
+import com.hmall.common.exception.ForbiddenException;
 import com.hmall.user.domain.dto.ChangePasswordDTO;
 import com.hmall.user.domain.dto.LoginFormDTO;
 import com.hmall.user.domain.dto.RegisterFormDTO;
@@ -17,6 +21,7 @@ import io.swagger.annotations.Api;
 import io.swagger.annotations.ApiOperation;
 import lombok.RequiredArgsConstructor;
 import org.springframework.validation.annotation.Validated;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.web.bind.annotation.*;
 
 @Api(tags = "用户相关接口")
@@ -28,6 +33,9 @@ public class UserController {
     private final IUserService userService;
     private final IBodyProfileService bodyProfileService;
 
+    @Value("${wallet.simulated-recharge-enabled:false}")
+    private boolean simulatedWalletRechargeEnabled;
+
     @ApiOperation("用户登录接口")
     @PostMapping("login")
     public UserLoginVO login(@RequestBody @Validated LoginFormDTO loginFormDTO){
@@ -37,7 +45,15 @@ public class UserController {
     @ApiOperation("扣减余额")
     @PutMapping("/money/deduct")
     public void deductMoney(@RequestBody DeductMoneyDTO dto){
-        userService.deductMoney(dto.getPw(), dto.getAmount());
+        userService.deductMoney(dto.getPw(), dto.getAmount(), dto.getPayOrderId());
+    }
+
+    @ApiOperation("内部接口：按支付业务键查证余额扣款结果")
+    @GetMapping("/internal/money/debit/{payOrderId}")
+    public WalletDebitEvidenceDTO queryDebitEvidence(@PathVariable("payOrderId") Long payOrderId,
+                                                      @RequestParam("userId") Long userId,
+                                                      @RequestParam("amount") Integer amount) {
+        return userService.queryDebitEvidence(userId, payOrderId, amount);
     }
 
     @ApiOperation("用户注册接口")
@@ -85,29 +101,17 @@ public class UserController {
 
     @ApiOperation("余额充值（模拟）")
     @PostMapping("/recharge")
-    public void recharge(@RequestBody java.util.Map<String, Integer> params) {
-        Long userId = UserContext.getUser();
-        Integer amount = params.get("amount");
-        if (amount == null || amount <= 0) {
-            throw new IllegalArgumentException("充值金额必须大于0");
+    public void recharge(@RequestBody @Validated WalletRechargeDTO recharge) {
+        if (!simulatedWalletRechargeEnabled) {
+            throw new ForbiddenException("模拟钱包充值未启用");
         }
-        User user = userService.getById(userId);
-        user.setBalance(user.getBalance() + amount);
-        userService.updateById(user);
+        userService.rechargeWalletForSimulation(UserContext.getUser(), recharge);
     }
 
     @ApiOperation("退款到余额（供微服务内部调用）")
     @PutMapping("/money/refund")
-    public void refundMoney(@RequestParam("userId") Long userId, @RequestParam("amount") Integer amount) {
-        if (userId == null || amount == null || amount <= 0) {
-            throw new IllegalArgumentException("参数无效");
-        }
-        User user = userService.getById(userId);
-        if (user == null) {
-            throw new IllegalArgumentException("用户不存在");
-        }
-        user.setBalance(user.getBalance() + amount);
-        userService.updateById(user);
+    public void refundMoney(@RequestBody @Validated WalletRefundDTO refund) {
+        userService.refundWallet(refund);
     }
 
     /**

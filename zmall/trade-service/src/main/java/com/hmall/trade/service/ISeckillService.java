@@ -55,6 +55,7 @@ public interface ISeckillService {
     void updateSeckillCouponStock(Long couponId, Integer stock);
 
     List<SeckillCouponVO> listSeckillCoupons();
+    List<SeckillCouponVO> listSeckillCouponsForAdmin();
 
     void preheatCouponStockToRedis(Long couponId);
 

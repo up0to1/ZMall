@@ -13,8 +13,8 @@ public class SeckillStatsDTO {
     private String itemName;
     @ApiModelProperty("总库存")
     private Integer totalStock;
-    @ApiModelProperty("已售数量")
-    private Integer soldCount;
+    @ApiModelProperty("已付款且未关闭的秒杀商品件数")
+    private Long soldCount;
     @ApiModelProperty("售罄率（%）")
     private Double sellOutRate;
 }

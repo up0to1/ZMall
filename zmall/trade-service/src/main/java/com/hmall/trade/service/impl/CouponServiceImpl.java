@@ -145,11 +145,18 @@ public class CouponServiceImpl implements ICouponService {
     public PageDTO<CouponVO> queryCouponPage(int page, int size, Integer status, Integer couponType) {
         // 按商家过滤：只能看到自己创建的优惠券
         Long merchantId = UserContext.getUser();
+        if (merchantId == null) {
+            return PageDTO.empty(0L, 0L);
+        }
         LambdaQueryWrapper<Coupon> wrapper = new LambdaQueryWrapper<Coupon>()
-                .eq(merchantId != null, Coupon::getCreater, merchantId)
-                .eq(status != null, Coupon::getStatus, status)
+                .eq(Coupon::getCreater, merchantId)
                 .eq(couponType != null, Coupon::getCouponType, couponType)
-                .orderByDesc(Coupon::getCreateTime);
+                .orderByDesc(Coupon::getCreateTime, Coupon::getId);
+        if (Integer.valueOf(0).equals(status)) {
+            wrapper.in(Coupon::getStatus, 0, 2);
+        } else if (status != null) {
+            wrapper.eq(Coupon::getStatus, status);
+        }
         Page<Coupon> couponPage = couponMapper.selectPage(new Page<>(page, size), wrapper);
 
         List<CouponVO> list = couponPage.getRecords().stream().map(this::toCouponVO).collect(Collectors.toList());

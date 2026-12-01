@@ -26,6 +26,6 @@ public class RegisterFormDTO {
     @Pattern(regexp = "^$|1[3-9]\\d{9}$", message = "手机号格式不正确")
     private String phone;
 
-    @ApiModelProperty(value = "注册类型：1-普通用户 2-商家", required = true)
+    @ApiModelProperty(value = "兼容字段：仅允许1-普通用户；商家权限不得通过公开注册申请", required = false)
     private Integer role = 1;
 }

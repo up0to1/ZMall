@@ -61,7 +61,7 @@ public class PayOrder implements Serializable {
     private Integer payType;
 
     /**
-     * 支付状态，0：待提交，1:待支付，2：支付超时或取消，3：支付成功
+     * 支付状态，0：待提交，1：待支付，2：关闭，3：成功，4：扣款处理中，5：扣款结果未知
      */
     private Integer status;
 
@@ -120,6 +120,13 @@ public class PayOrder implements Serializable {
      */
     @TableLogic
     private Boolean isDelete;
+
+    /** Stable ledger evidence added by the v2.1 reconciliation migration. */
+    private Long ledgerEntryId;
+    private String balanceEvidence;
+    private LocalDateTime reconcileAfter;
+    private Integer reconcileAttempts;
+    private LocalDateTime orderNotifiedAt;
 
 
 }

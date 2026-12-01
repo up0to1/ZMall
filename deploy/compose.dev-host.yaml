@@ -1,0 +1,85 @@
+{
+  "services": {
+    "mysql": {
+      "ports": [
+        "127.0.0.1:${DEV_MYSQL_PORT:-13306}:3306"
+      ]
+    },
+    "redis": {
+      "ports": [
+        "127.0.0.1:${DEV_REDIS_PORT:-16379}:6379"
+      ]
+    },
+    "rabbitmq": {
+      "ports": [
+        "127.0.0.1:5672:5672",
+        "127.0.0.1:15672:15672"
+      ]
+    },
+    "nacos": {
+      "ports": [
+        "127.0.0.1:8848:8848",
+        "127.0.0.1:9848:9848"
+      ]
+    },
+    "seata": {
+      "ports": [
+        "${DEV_HOST_IP}:8091:8091",
+        "127.0.0.1:7091:7091"
+      ]
+    },
+    "qdrant": {
+      "ports": [
+        "127.0.0.1:6333:6333"
+      ]
+    },
+    "nginx": {
+      "depends_on": {
+        "qdrant-check": {"condition": "service_completed_successfully"}
+      },
+      "restart": "unless-stopped",
+      "networks": [
+        "zmall-net"
+      ],
+      "logging": {
+        "driver": "json-file",
+        "options": {
+          "max-size": "10m",
+          "max-file": "3"
+        }
+      },
+      "image": "zmall-nginx:${APP_TAG}",
+      "build": {
+        "context": "..",
+        "dockerfile": "deploy/docker/nginx.Dockerfile",
+        "args": {
+          "NGINX_IMAGE": "${NGINX_IMAGE}"
+        }
+      },
+      "environment": {
+        "GATEWAY_UPSTREAM": "${GATEWAY_UPSTREAM}"
+      },
+      "volumes": [
+        "../zmall-nginx/html/zmall-portal:/usr/share/nginx/html/zmall-portal:ro",
+        "../zmall-nginx/html/zmall-admin:/usr/share/nginx/html/zmall-admin:ro",
+        "../zmall-nginx/html/zm-refresh-admin:/usr/share/nginx/html/zm-refresh-admin:ro",
+        "${UPLOADS_HOST_DIR}:/srv/uploads:ro"
+      ],
+      "healthcheck": {
+        "test": [
+          "CMD-SHELL",
+          "wget -q -O - http://127.0.0.1:18080/healthz | grep -q ok"
+        ],
+        "interval": "10s",
+        "timeout": "3s",
+        "retries": 10
+      },
+      "ports": [
+        "127.0.0.1:${PORTAL_PORT}:18080",
+        "127.0.0.1:${ADMIN_PORT}:18081",
+        "127.0.0.1:${REFRESH_ADMIN_PORT}:18082"
+      ]
+    }
+  }
+}
+

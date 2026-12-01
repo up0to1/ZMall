@@ -2,47 +2,55 @@
 <html lang="zh-CN">
 <head>
   <meta charset="UTF-8">
-  <title>回收站 - Michael杂货铺</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>回收站 - ZMall</title>
   <link rel="stylesheet" type="text/css" href="./css/webbase.css"/>
   <link rel="stylesheet" type="text/css" href="./css/index.css"/>
   <style>
     .trash-page { max-width: 1100px; margin: 0 auto; padding: 20px; }
     .trash-page h2 { font-size: 22px; margin-bottom: 8px; color: #333; }
-    .trash-page .subtitle { font-size: 13px; color: #999; margin-bottom: 20px; }
+    .trash-page .subtitle { font-size: 13px; color:#666666; margin-bottom: 20px; }
     .order-card { background: #fff; border: 1px solid #eee; border-radius: 8px; margin-bottom: 16px; overflow: hidden; opacity: 0.85; }
-    .order-header { display: flex; justify-content: space-between; align-items: center; padding: 12px 20px; background: #fafafa; border-bottom: 1px solid #eee; font-size: 13px; color: #999; }
+    .order-header { display: flex; justify-content: space-between; align-items: center; padding: 12px 20px; background: #fafafa; border-bottom: 1px solid #eee; font-size: 13px; color:#666666; }
     .order-header .order-no { color: #333; font-weight: bold; }
-    .order-header .status { color: #999; font-weight: bold; font-size: 14px; }
+    .order-header .status { color:#666666; font-weight: bold; font-size: 14px; }
     .order-body { padding: 16px 20px; display: flex; align-items: center; gap: 16px; }
     .order-body .item-info { flex: 1; }
     .order-body .item-info .name { font-size: 14px; color: #333; margin-bottom: 4px; }
-    .order-body .item-info .count { font-size: 12px; color: #999; }
-    .order-body .price { font-size: 18px; color: #999; font-weight: bold; min-width: 100px; text-align: right; }
+    .order-body .item-info .count { font-size: 12px; color:#666666; }
+    .order-body .price { font-size: 18px; color:#666666; font-weight: bold; min-width: 100px; text-align: right; }
     .order-body .price .yen { font-size: 13px; }
     .order-footer { display: flex; justify-content: flex-end; gap: 10px; padding: 12px 20px; border-top: 1px solid #f0f0f0; }
     .order-footer .btn { padding: 6px 18px; border-radius: 4px; font-size: 13px; cursor: pointer; border: 1px solid #ddd; background: #fff; color: #666; }
-    .order-footer .btn:hover { border-color: #e54346; color: #e54346; }
-    .order-footer .btn-primary { background: #e54346; color: #fff; border-color: #e54346; }
-    .order-footer .btn-primary:hover { background: #c73032; }
-    .no-data { text-align: center; color: #999; padding: 60px; font-size: 16px; }
+    .order-footer .btn:hover { border-color: #171717; color: #171717; }
+    .order-footer .btn-primary { background: #171717; color: #fff; border-color: #171717; }
+    .order-footer .btn-primary:hover { background: #000000; }
+    .no-data { text-align: center; color:#666666; padding: 60px; font-size: 16px; }
     .pagination { display: flex; justify-content: center; gap: 6px; margin-top: 20px; }
     .pagination .page-btn { padding: 6px 14px; border: 1px solid #ddd; border-radius: 4px; font-size: 13px; cursor: pointer; background: #fff; color: #666; }
-    .pagination .page-btn.active { background: #e54346; color: #fff; border-color: #e54346; }
+    .pagination .page-btn.active { background: #171717; color: #fff; border-color: #171717; }
     .pagination .page-btn:disabled { opacity: 0.5; cursor: not-allowed; }
-    .back-link { display: inline-block; margin-bottom: 16px; color: #e54346; text-decoration: none; font-size: 14px; }
+    .back-link { display: inline-block; margin-bottom: 16px; color: #171717; text-decoration: none; font-size: 14px; }
     .back-link:hover { text-decoration: underline; }
   </style>
+  <link rel="stylesheet" href="./css/tokens.css"/>
+  <link rel="stylesheet" href="./css/theme.css"/>
+  <link rel="stylesheet" href="./css/flows.css"/>
+  <script src="./js/studio.js" defer></script>
 </head>
-<body>
+<body class="zm-portal zm-page-trash">
 <div id="app">
   <top></top>
-  <div class="trash-page">
+  <main class="trash-page flow-record-page flow-task-content">
     <a href="/order.html" class="back-link">← 返回订单列表</a>
-    <h2>回收站</h2>
-    <div class="subtitle">已删除的订单会在此显示，您可恢复或彻底清除</div>
+    <h1>回收站</h1>
+    <div class="subtitle">已删除的订单会在此显示，可恢复订单或查看关联商品。</div>
 
-    <div v-if="orders.length === 0" class="no-data">回收站为空</div>
-    <div v-for="order in orders" :key="order.id" class="order-card">
+    <div v-if="loading" class="zm-state" role="status">正在加载订单…</div>
+    <div v-else-if="loadError" class="zm-state zm-state-error" role="alert"><h2>订单加载失败</h2><p>暂时无法读取订单内容，请重试。</p><button class="zm-button" @click="loadOrders">重新加载</button></div>
+    <div v-else-if="orders.length === 0" class="no-data">回收站为空</div>
+    <template v-if="!loading && !loadError">
+    <article v-for="order in orders" :key="order.id" class="order-card">
       <div class="order-header">
         <span class="order-no">订单号：{{order.id}} &nbsp;&nbsp; {{order.createTime}}</span>
         <span class="status">{{order.statusText}}</span>
@@ -50,23 +58,24 @@
       <div class="order-body">
         <div class="item-info">
           <div class="name">{{order.itemName || '商品订单'}}</div>
-          <div class="count">共 {{order.itemCount || 1}} 件商品 &nbsp; {{order.orderType === 2 ? '优惠券订单' : order.orderType === 3 ? '秒杀订单' : ''}}</div>
+          <div class="count">共 {{order.itemCount == null ? '待确认' : order.itemCount}} 件商品 &nbsp; {{order.orderType === 2 ? '优惠券订单' : order.orderType === 3 ? '秒杀订单' : ''}}</div>
         </div>
-        <div class="price"><span class="yen">￥</span>{{formatPrice(order.totalFee)}}</div>
+        <div class="price"><span class="yen">￥</span>{{order.totalFee == null ? '金额待确认' : formatPrice(order.totalFee)}}</div>
       </div>
       <div class="order-footer">
-        <button class="btn btn-primary" @click="restoreOrder(order.id)">恢复订单</button>
+        <button class="btn btn-primary" :disabled="restoringOrderIds.indexOf(order.id) !== -1" @click="restoreOrder(order.id)">{{restoringOrderIds.indexOf(order.id) !== -1 ? '恢复中…' : '恢复订单'}}</button>
         <button class="btn" @click="viewItem(order)">查看商品</button>
       </div>
-    </div>
+    </article>
+    </template>
 
-    <div class="pagination" v-if="totalPages > 1">
+    <div class="pagination" v-if="!loading && !loadError && totalPages > 1">
       <span style="font-size:13px;color:#666;margin-right:8px;">共 {{total}} 条</span>
       <button class="page-btn" :disabled="page<=1" @click="page--;loadOrders()">上一页</button>
       <button class="page-btn" :class="{active: p===page}" v-for="p in pageNumbers" :key="p" @click="page=p;loadOrders()">{{p}}</button>
       <button class="page-btn" :disabled="page>=totalPages" @click="page++;loadOrders()">下一页</button>
     </div>
-  </div>
+  </main>
 </div>
 
 <script src="./js/vue.js"></script>
@@ -78,10 +87,13 @@ new Vue({
   el: "#app",
   data: {
     orders: [],
+    loading: false,
+    loadError: false,
     page: 1,
     size: 10,
     total: 0,
-    totalPages: 0
+    totalPages: 0,
+    restoringOrderIds: []
   },
   computed: {
     pageNumbers() {
@@ -98,19 +110,24 @@ new Vue({
   },
   methods: {
     loadOrders() {
-      axios.get('/orders/user/trash', { params: { page: this.page, size: this.size } }).then(res => {
+      this.loading = true; this.loadError = false;
+      return axios.get('/orders/user/trash', { params: { page: this.page, size: this.size } }).then(res => {
         this.orders = res.list || [];
         this.total = res.total || 0;
-        this.totalPages = res.pages || 1;
-      }).catch(() => {});
+        this.totalPages = res.pages || Math.ceil(this.total / this.size);
+      }).catch(() => { this.loadError = true; }).finally(() => { this.loading = false; });
     },
     restoreOrder(id) {
+      if (this.restoringOrderIds.indexOf(id) !== -1) return;
       if (!confirm('确认恢复该订单？恢复后将重新出现在订单列表中。')) return;
-      axios.put('/orders/' + id + '/restore').then(() => {
+      this.restoringOrderIds.push(id);
+      return axios.put('/orders/' + id + '/restore').then(() => {
         alert('恢复成功');
-        this.loadOrders();
+        return this.loadOrders();
       }).catch(err => {
         alert((err.response && err.response.data && err.response.data.msg) || '恢复失败');
+      }).finally(() => {
+        this.restoringOrderIds = this.restoringOrderIds.filter(restoringId => restoringId !== id);
       });
     },
     viewItem(order) {

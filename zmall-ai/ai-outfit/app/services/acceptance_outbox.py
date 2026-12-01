@@ -1,0 +1,161 @@
+"""Persistent delivery of user-approved outfit memories, independent of task expiry."""
+import asyncio
+import json
+import logging
+import time
+from uuid import uuid4
+
+from app.services.generation_recovery import GenerationRecovery, active_run
+from shared.qdrant_client.user_memory import ERASED_USER_KEY_PREFIX
+
+logger = logging.getLogger(__name__)
+
+_DUE = "outfit:memory:due"
+_PREFIX = "outfit:memory:user:"
+_MAX_ATTEMPTS = 4
+_LEASE = 90
+
+# A receipt and its queue entry are created together. A terminal task can be
+# published in the same operation, before any external memory write is tried.
+_ENQUEUE = """
+if redis.call('EXISTS', KEYS[3]) == 1 then return nil end
+if redis.call('HEXISTS', KEYS[1], ARGV[1]) == 1 then return nil end
+if ARGV[7] then
+  if redis.call('GET', KEYS[6]) ~= ARGV[7] then return nil end
+  redis.call('HSET', KEYS[5], 'decision', 'SUCCESS')
+  redis.call('DEL', KEYS[6])
+end
+redis.call('HSET', KEYS[1], ARGV[1], ARGV[3])
+redis.call('ZADD', KEYS[2], ARGV[4], ARGV[2])
+if ARGV[5] ~= '' then redis.call('SET', KEYS[4], ARGV[5], 'EX', ARGV[6]) end
+return ARGV[3]
+"""
+
+_CLAIM = """
+local raw = redis.call('HGET', KEYS[1], ARGV[1])
+if not raw or redis.call('EXISTS', KEYS[3]) == 1 then return nil end
+local job = cjson.decode(raw)
+local due = tonumber(redis.call('ZSCORE', KEYS[2], ARGV[2]))
+if job.status ~= 'pending' or not due or due > tonumber(ARGV[3]) then return nil end
+if job.attempts >= tonumber(ARGV[6]) then
+  job.status = 'failed'
+  redis.call('HSET', KEYS[1], ARGV[1], cjson.encode(job))
+  redis.call('ZREM', KEYS[2], ARGV[2])
+  return nil
+end
+job.attempts = job.attempts + 1
+job.token = ARGV[5]
+redis.call('ZADD', KEYS[2], ARGV[4], ARGV[2])
+redis.call('HSET', KEYS[1], ARGV[1], cjson.encode(job))
+return cjson.encode(job)
+"""
+
+_FINISH = """
+local raw = redis.call('HGET', KEYS[1], ARGV[1])
+if not raw or redis.call('EXISTS', KEYS[3]) == 1 then return end
+local job = cjson.decode(raw)
+if job.token ~= ARGV[3] then return end
+job.token = nil
+job.status = ARGV[4]
+if job.status == 'synced' then job.payload = nil end
+redis.call('HSET', KEYS[1], ARGV[1], cjson.encode(job))
+if job.status == 'pending' then
+  redis.call('ZADD', KEYS[2], ARGV[5], ARGV[2])
+else
+  redis.call('ZREM', KEYS[2], ARGV[2])
+end
+"""
+
+_RETRY = """
+local raw = redis.call('HGET', KEYS[1], ARGV[1])
+if not raw or redis.call('EXISTS', KEYS[3]) == 1 then return nil end
+local job = cjson.decode(raw)
+if job.status == 'failed' then
+  job.status = 'pending'
+  job.attempts = 0
+  job.token = nil
+  raw = cjson.encode(job)
+  redis.call('HSET', KEYS[1], ARGV[1], raw)
+  redis.call('ZADD', KEYS[2], ARGV[3], ARGV[2])
+end
+return raw
+"""
+
+_ERASE = """
+for _,task in ipairs(redis.call('HKEYS', KEYS[1])) do
+  redis.call('ZREM', KEYS[2], ARGV[1] .. ':' .. task)
+end
+return redis.call('DEL', KEYS[1])
+"""
+
+
+def _keys(user_id):
+    return (_PREFIX + str(user_id), _DUE, ERASED_USER_KEY_PREFIX + str(user_id))
+
+
+def _receipt(raw):
+    if not raw:
+        return None
+    job = json.loads(raw)
+    return {**job["receipt"], "memorySyncStatus": job["status"]}
+
+
+async def erase_receipts(redis, user_id):
+    await redis.eval(_ERASE, 2, *_keys(user_id)[:2], user_id)
+
+
+class AcceptanceOutbox:
+    def __init__(self, redis, write):
+        self.redis = redis
+        self.write = write
+
+    async def enqueue(self, user_id, task_id, payload, receipt, status_key, status_json, ttl):
+        # Keep payload as a JSON string: Redis Lua cjson turns empty arrays into objects.
+        job = dict(payload=json.dumps(payload, ensure_ascii=False), receipt=receipt,
+                   status="pending", attempts=0)
+        keys = (*_keys(user_id), status_key)
+        args = (task_id, f"{user_id}:{task_id}", json.dumps(job), time.time(), status_json, ttl)
+        if active_run.get():
+            keys += GenerationRecovery.keys(task_id)[:2]
+            args += (active_run.get(),)
+        raw = await self.redis.eval(_ENQUEUE, len(keys), *keys, *args)
+        return _receipt(raw)
+
+    async def receipt(self, user_id, task_id):
+        return _receipt(await self.redis.hget(_PREFIX + str(user_id), task_id))
+
+    async def retry(self, user_id, task_id):
+        return _receipt(await self.redis.eval(_RETRY, 3, *_keys(user_id), task_id,
+                                              f"{user_id}:{task_id}", time.time()))
+
+    async def drain(self):
+        for member in await self.redis.zrangebyscore(_DUE, "-inf", time.time(), start=0, num=32):
+            user, task = member.split(":", 1)
+            keys = _keys(user)
+            now = time.time()
+            token = uuid4().hex
+            raw = await self.redis.eval(_CLAIM, 3, *keys, task, member, now, now + _LEASE,
+                                        token, _MAX_ATTEMPTS)
+            if not raw:
+                continue
+            job = json.loads(raw)
+            try:
+                success = await self.write(int(user), task, json.loads(job["payload"]))
+            except Exception:
+                logger.exception("Accepted outfit memory write failed for task %s", task)
+                success = False
+            attempts = job["attempts"]
+            status = "synced" if success else "failed" if attempts >= _MAX_ATTEMPTS else "pending"
+            await self.redis.eval(_FINISH, 3, *keys, task, member, token, status,
+                                  time.time() + 2 ** attempts)
+
+async def run_acceptance_worker():
+    from app.services.agent_service import get_agent_service
+
+    while True:
+        try:
+            service = await get_agent_service()
+            await service.acceptance_outbox.drain()
+        except Exception:
+            logger.exception("Could not process outfit memory queue")
+        await asyncio.sleep(2)

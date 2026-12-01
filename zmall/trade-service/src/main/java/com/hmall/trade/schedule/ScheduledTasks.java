@@ -14,12 +14,14 @@ import com.hmall.trade.service.IOrderService;
 import com.hmall.trade.service.ISeckillService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 import java.time.Duration;
 import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 import java.util.List;
 
 /**
@@ -29,6 +31,7 @@ import java.util.List;
  */
 @Slf4j
 @Component
+@ConditionalOnProperty(name = "zmall.background-replay.enabled", havingValue = "true", matchIfMissing = true)
 @RequiredArgsConstructor
 public class ScheduledTasks {
 
@@ -46,25 +49,7 @@ public class ScheduledTasks {
      */
     @Scheduled(fixedDelay = 5 * 60 * 1000)
     public void cancelTimeoutOrders() {
-        LocalDateTime threshold = LocalDateTime.now().minusMinutes(30);
-        List<Order> orders = orderMapper.selectList(
-                new LambdaQueryWrapper<Order>()
-                        .eq(Order::getStatus, 1)
-                        .lt(Order::getCreateTime, threshold)
-                        .last("LIMIT 100")
-        );
-        if (orders.isEmpty()) {
-            return;
-        }
-        log.info("定时兜底：发现{}笔超时未支付订单", orders.size());
-        for (Order order : orders) {
-            try {
-                orderService.cancelOrder(order.getId());
-                log.info("定时兜底：订单{}已自动取消", order.getId());
-            } catch (Exception e) {
-                log.error("定时兜底：订单{}取消失败", order.getId(), e);
-            }
-        }
+        reconcileTimeoutOrders(null, "订单");
     }
 
     /**
@@ -74,26 +59,7 @@ public class ScheduledTasks {
      */
     @Scheduled(fixedDelay = 5 * 60 * 1000)
     public void cancelTimeoutCouponOrders() {
-        LocalDateTime threshold = LocalDateTime.now().minusMinutes(30);
-        List<Order> orders = orderMapper.selectList(
-                new LambdaQueryWrapper<Order>()
-                        .eq(Order::getStatus, 1)
-                        .eq(Order::getOrderType, 2)
-                        .lt(Order::getCreateTime, threshold)
-                        .last("LIMIT 100")
-        );
-        if (orders.isEmpty()) {
-            return;
-        }
-        log.info("定时兜底：发现{}笔超时未支付的优惠券购买订单", orders.size());
-        for (Order order : orders) {
-            try {
-                orderService.cancelOrder(order.getId());
-                log.info("定时兜底：优惠券购买订单{}已自动取消", order.getId());
-            } catch (Exception e) {
-                log.error("定时兜底：优惠券购买订单{}取消失败", order.getId(), e);
-            }
-        }
+        reconcileTimeoutOrders(2, "优惠券购买订单");
     }
 
     /**
@@ -102,25 +68,32 @@ public class ScheduledTasks {
      */
     @Scheduled(fixedDelay = 5 * 60 * 1000)
     public void cancelTimeoutSeckillOrders() {
-        LocalDateTime threshold = LocalDateTime.now().minusMinutes(30);
-        List<Order> orders = orderMapper.selectList(
-                new LambdaQueryWrapper<Order>()
-                        .eq(Order::getStatus, 1)
-                        .eq(Order::getOrderType, 3)
-                        .lt(Order::getCreateTime, threshold)
-                        .last("LIMIT 100")
-        );
-        if (orders.isEmpty()) {
-            return;
-        }
-        log.info("定时兜底：发现{}笔超时未支付的秒杀商品订单", orders.size());
-        for (Order order : orders) {
-            try {
-                orderService.cancelOrder(order.getId());
-                log.info("定时兜底：秒杀商品订单{}已自动取消", order.getId());
-            } catch (Exception e) {
-                log.error("定时兜底：秒杀商品订单{}取消失败", order.getId(), e);
+        reconcileTimeoutOrders(3, "秒杀商品订单");
+    }
+
+    private void reconcileTimeoutOrders(Integer orderType, String description) {
+        // Order.create_time defaults to MySQL UTC time, so the fallback scan must use UTC too.
+        LocalDateTime threshold = LocalDateTime.now(ZoneOffset.UTC).minusMinutes(30);
+        Long lastId = null;
+        while (true) {
+            LambdaQueryWrapper<Order> query = new LambdaQueryWrapper<Order>()
+                    .eq(Order::getStatus, 1)
+                    .lt(Order::getCreateTime, threshold);
+            if (orderType != null) query.eq(Order::getOrderType, orderType);
+            if (lastId != null) query.gt(Order::getId, lastId);
+            List<Order> orders = orderMapper.selectList(query.orderByAsc(Order::getId).last("LIMIT 100"));
+            if (orders.isEmpty()) return;
+            log.info("定时兜底：发现{}笔超时{}，核对支付状态", orders.size(), description);
+            for (Order order : orders) {
+                try {
+                    orderService.reconcileTimeoutOrder(order.getId());
+                } catch (Exception e) {
+                    log.error("定时兜底：{}{}支付状态核对失败", description, order.getId(), e);
+                }
             }
+            if (orders.size() < 100) return;
+            // Deferred payments remain pending; advance past every scanned row, not only closed rows.
+            lastId = orders.get(orders.size() - 1).getId();
         }
     }
 

@@ -43,7 +43,8 @@ public class SeckillCouponOrderListener {
     private final RedissonClient redissonClient;
     private final IOrderService orderService;
 
-    @RabbitListener(queues = MqConstants.SECKILL_COUPON_ORDER_QUEUE_NAME)
+    @RabbitListener(queues = MqConstants.SECKILL_COUPON_ORDER_QUEUE_NAME,
+            autoStartup = "${zmall.seckill-order-events.enabled:${spring.rabbitmq.listener.simple.auto-startup:true}}")
     @Transactional(rollbackFor = Exception.class)
     public void listenSeckillCouponOrder(SeckillCouponMessage message) {
         log.info("收到秒杀优惠券订单消息: couponId={}, userId={}",

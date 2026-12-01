@@ -280,13 +280,13 @@ class JavaClient:
     async def get_wardrobe_items_by_ids(self, wardrobe_ids: list[int]) -> list[dict]:
         """根据衣橱条目 id 批量查询（用于反馈轮按 id 重新拉取）
 
-        对应 Java WardrobeController#queryWardrobeByIds: GET /wardrobe/items?ids=1,2,3
+        对应 Java WardrobeController#queryWardrobeByIds: GET /wardrobe/internal/items?ids=1,2,3
         """
         if not wardrobe_ids:
             return []
         ids_str = ",".join(str(i) for i in wardrobe_ids)
         resp = await self._call(
-            "user-service", "GET", "/wardrobe/items",
+            "user-service", "GET", "/wardrobe/internal/items",
             params={"ids": ids_str},
         )
         if resp and resp.status_code == 200:

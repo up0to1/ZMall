@@ -42,7 +42,7 @@ import java.util.List;
  *   ③ Python ai-models 消费 MQ → 链式 VTON 生成 N 张中间图 + 1 张最终图 → 发结果 MQ
  *   ④ Java 消费结果 MQ → 更新 ai_task 表 + 确认/回滚配额
  *   ⑤ 商家 GET /items/admin/ai-model/tasks 查任务列表 → 选定一张图
- *   ⑥ 商家 POST /items/admin/ai-model/publish { taskId, itemId, imageUrl } → 写回商品主图
+ *   ⑥ 商家 POST /items/admin/ai-model/publish { taskId, itemId, imageUrl } → 添加到商品详情图
  *
  *   系统模特图池：/items/admin/ai-model/system-images（全平台共用，仅创建者可改删）
  * </pre>
@@ -63,7 +63,7 @@ public class AiModelController {
         return aiTaskService.createModelGenerateTask(dto);
     }
 
-    @ApiOperation("发布模特图到商品主图（HIL：商家审阅满意后调用）")
+    @ApiOperation("添加模特图到商品详情图（商家审阅后调用）")
     @PostMapping("/publish")
     public void publish(@RequestBody @Validated AiModelPublishDTO dto) {
         aiTaskService.publishModelImage(dto);
@@ -88,9 +88,10 @@ public class AiModelController {
     public PageDTO<SystemModelImageDTO> listSystemImages(
             @RequestParam(value = "gender", required = false) String gender,
             @RequestParam(value = "skinTone", required = false) String skinTone,
+            @RequestParam(value = "mineOnly", required = false, defaultValue = "false") boolean mineOnly,
             PageQuery pageQuery) {
         Long userId = UserContext.getUser();
-        return aiTaskService.listSystemModelImages(gender, skinTone, userId, pageQuery);
+        return aiTaskService.listSystemModelImages(gender, skinTone, mineOnly, userId, pageQuery);
     }
 
     @ApiOperation("上传并创建系统模特图（multipart 上传，自动入池，作为系统默认模特图全平台共享）")

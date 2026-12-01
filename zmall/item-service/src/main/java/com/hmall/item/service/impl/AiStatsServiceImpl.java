@@ -219,7 +219,7 @@ public class AiStatsServiceImpl implements IAiStatsService {
                 .eq("task_type", TASK_TYPE_MODEL)
                 .eq("status", STATUS_SUCCESS);
         List<Map<String, Object>> rows = aiTaskMapper.selectMaps(qw);
-        if (rows == null || rows.isEmpty()) {
+        if (rows == null || rows.isEmpty() || rows.get(0) == null) {
             return null;
         }
         Object val = rows.get(0).get("avgCostMs");
@@ -236,7 +236,7 @@ public class AiStatsServiceImpl implements IAiStatsService {
                 .eq("shop_id", shopId)
                 .eq("feedback_type", FEEDBACK_TYPE_RATING);
         List<Map<String, Object>> rows = aiModelImageFeedbackMapper.selectMaps(qw);
-        if (rows == null || rows.isEmpty()) {
+        if (rows == null || rows.isEmpty() || rows.get(0) == null) {
             return null;
         }
         Object val = rows.get(0).get("avgRating");

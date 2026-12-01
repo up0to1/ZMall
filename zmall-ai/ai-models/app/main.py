@@ -9,7 +9,7 @@ import logging
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
-from fastapi.responses import Response
+from fastapi.responses import Response, JSONResponse
 from prometheus_client import generate_latest, CONTENT_TYPE_LATEST
 
 from app.core.config import settings
@@ -17,6 +17,7 @@ from app.core.security import AuthMiddleware
 from app.api.v1 import model, ws, search
 from app.models.schemas import HealthResponse
 from shared.nacos_register import NacosRegistrar
+from shared.readiness import readiness_status
 from app.mq.model_consumer import ModelMqConsumer
 
 # 配置日志
@@ -29,6 +30,7 @@ logger = logging.getLogger(__name__)
 # Nacos 注册器
 _registrar = NacosRegistrar(
     server_addr=settings.nacos_server,
+    register_ip=settings.nacos_register_ip,
     service_name="ai-models",
     port=settings.port,
     username=settings.nacos_username,
@@ -46,7 +48,7 @@ async def lifespan(app: FastAPI):
     # ===== 启动 =====
     logger.info("ai-models 启动中...")
 
-    # 注册到 Nacos（失败不阻塞启动，Gateway 轮询重试）
+    # 注册到 Nacos（失败不阻塞启动，注册器后台重试）
     await _registrar.register()
 
     # 启动 AI 模特图 MQ 消费者（独立线程，订阅 ai.model.generate 队列）
@@ -104,7 +106,7 @@ app.include_router(search.router)
 
 @app.get("/health", response_model=HealthResponse, summary="健康检查")
 async def health():
-    """Nacos 心跳 + K8s 探针"""
+    """Process liveness only; use /ready for infrastructure readiness."""
     return HealthResponse(status="UP", service="ai-models")
 
 
@@ -112,3 +114,20 @@ async def health():
 async def metrics():
     """Prometheus 拉取监控指标（后端架构方案 §7.5）"""
     return Response(content=generate_latest(), media_type=CONTENT_TYPE_LATEST)
+
+
+@app.get("/ready", summary="Infrastructure readiness")
+async def ready():
+    from app.api.deps import get_redis, get_qdrant_searcher
+    try:
+        searcher = await get_qdrant_searcher()
+        healthy, checks = await readiness_status(
+            _registrar, {"model": _model_mq_consumer}, get_redis, searcher.client,
+            required_collections=("item_style",),
+        )
+    except Exception:
+        healthy, checks = False, {"dependencies": "DOWN"}
+    return JSONResponse(status_code=200 if healthy else 503, content={
+        "status": "UP" if healthy else "DOWN", "service": "ai-models", "checks": checks,
+        "scope": "nacos, consumers, redis, qdrant; cloud and Java business calls are not probed",
+    })

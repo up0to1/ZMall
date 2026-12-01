@@ -1,13 +1,19 @@
 import unittest
 import asyncio
 from types import SimpleNamespace
+from unittest.mock import AsyncMock, MagicMock, Mock, patch
+from qdrant_client import QdrantClient
+from app.mq.user_behavior_consumer import UserBehaviorMqConsumer
+from app.tools.agent_tools import ToolExecutor
 
 from app.services.agent_service import AgentService
 from app.services.profile_service import ProfileService
-from shared.memory_policy import should_persist_preference
+from shared.memory_policy import durable_style_changes, should_persist_preference
 from shared.qdrant_client.user_behavior import UserBehaviorIndexer
 from shared.qdrant_client.user_episode import UserEpisodeStore
-from shared.qdrant_client.user_preference import UserPreferenceReader, UserPreferenceUpdater
+from shared.qdrant_client.user_preference import (
+    COLLECTION_USER_PREFERENCE, UserPreferenceReader, UserPreferenceUpdater,
+)
 
 
 class _FakeQdrant:
@@ -30,7 +36,9 @@ class _FakeQdrant:
 
     def scroll(self, collection_name, scroll_filter=None, limit=100,
                offset=None, with_payload=True, with_vectors=False):
-        return list(self.points.values())[:limit], None
+        start = offset or 0
+        page = list(self.points.values())[start:start + limit]
+        return page, start + limit if start + limit < len(self.points) else None
 
     def set_payload(self, collection_name, payload, points):
         self.payload_updates.append((collection_name, payload, points))
@@ -51,10 +59,114 @@ class _FakeWrapper:
 
 
 class LongTermMemoryMetadataTests(unittest.TestCase):
+    def test_style_directions_follow_each_clause_even_without_model_tags(self):
+        self.assertEqual(durable_style_changes({}, "以后喜欢简约和清新，今天不要简约，以后不太喜欢通勤"),
+                         (["简约", "清新"], ["通勤"]))
+        self.assertEqual(durable_style_changes({}, "以后别多推荐复古风"), ([], ["复古"]))
+
+    def test_feedback_switches_style_polarity_across_sessions_and_keeps_history(self):
+        client = QdrantClient(":memory:")
+        self.addCleanup(client.close)
+        wrapper = _FakeWrapper(client)
+        updater = UserPreferenceUpdater(wrapper)
+        updater.ensure_collection()
+        reader = UserPreferenceReader(wrapper)
+        with patch("app.services.agent_service.get_user_preference_updater", AsyncMock(return_value=updater)):
+            def feedback(text, parsed):
+                asyncio.run(AgentService(Mock())._apply_feedback_preferences(7, parsed, text, None))
+                return reader.get_preference(7)
+
+            pref = feedback("以后不喜欢通勤风", {"dislike_styles": ["通勤风"]})
+            self.assertEqual(pref["dislike_styles"], ["通勤风"])
+            parsed = {}
+            pref = feedback("这次想穿通勤", parsed)
+            self.assertEqual(parsed["want_style_tags"], ["通勤"])
+            self.assertEqual(pref["dislike_styles"], ["通勤风"])
+            pref = feedback("以前不喜欢通勤，以后记住我喜欢通勤", {"dislike_styles": ["通勤"]})
+            self.assertEqual((pref["like_styles"], pref["dislike_styles"]), (["通勤"], []))
+            pref = feedback("以后不要再推荐通勤风格", {"want_style_tags": ["通勤风格"]})
+            self.assertEqual((pref["like_styles"], pref["dislike_styles"]), ([], ["通勤风格"]))
+            for text in ["不想记住我喜欢通勤", "这次我喜欢通勤"]:
+                self.assertEqual(feedback(text, {})["dislike_styles"], ["通勤风格"])
+        records = client.retrieve(COLLECTION_USER_PREFERENCE, [7])[0].payload["memory_records"]
+        self.assertEqual([r["status"] for r in records], ["superseded", "superseded", "active"])
+        self.assertEqual([r["supersedes"] for r in records[1:]], [r["memory_id"] for r in records[:-1]])
+
+    def test_old_conflicting_style_records_have_one_winner_and_repair_on_write(self):
+        client = _FakeQdrant()
+        wrapper = _FakeWrapper(client)
+        reader = UserPreferenceReader(wrapper)
+        updater = UserPreferenceUpdater(wrapper)
+        client.points["7"] = SimpleNamespace(payload={"like_styles": ["通勤"], "dislike_styles": ["通勤风"]})
+        self.assertEqual(reader.get_preference(7)["like_styles"], [])
+        client.points["7"].payload = {"memory_records": [
+            {"kind": "like_style", "value": "通勤", "timestamp": "2026-02-01"},
+            {"kind": "dislike_style", "value": "通勤风格", "timestamp": "2026-01-01"},
+        ]}
+        pref = reader.get_preference(7)
+        self.assertEqual((pref["like_styles"], pref["dislike_styles"]), (["通勤"], []))
+        self.assertTrue(updater._upsert_inner(7, ["黑色"], None, None, None))
+        self.assertEqual(client.last_upsert.payload["memory_records"][1]["status"], "superseded")
+
     def test_task_scoped_feedback_does_not_become_long_term_preference(self):
         self.assertFalse(should_persist_preference("这次不要红色"))
+        self.assertTrue(should_persist_preference("以后少推荐这件"))
         self.assertTrue(should_persist_preference("以后都不要红色"))
         self.assertTrue(should_persist_preference("任意文本", explicit_user_field=True))
+
+    def test_task_feedback_cannot_trigger_model_proposed_correction(self):
+        self.assertFalse(should_persist_preference("这次不要红色", explicit_user_field=True))
+        result = asyncio.run(ToolExecutor(7)._update_user_preference({
+            "corrections": [{"memory_type": "behavior", "item_id": 11}]
+        }))
+        self.assertFalse(result["persisted"])
+
+    def test_behavior_delivery_decisions(self):
+        for acquired, erased, indexed, ack in [
+            (False, False, True, False), (True, False, False, False),
+            (True, True, False, True), (True, False, True, True),
+        ]:
+            with self.subTest(acquired=acquired, erased=erased, indexed=indexed):
+                consumer = UserBehaviorMqConsumer(None)
+                consumer._indexer = Mock()
+                consumer._indexer.index_behavior.return_value = indexed
+                redis = AsyncMock()
+                redis.exists.return_value = erased
+                lock = MagicMock()
+                lock.__aenter__.return_value = acquired
+                channel = Mock()
+                with patch("app.api.deps.get_redis", AsyncMock(return_value=redis)), patch(
+                    "shared.distributed_lock.DistributedLock", return_value=lock
+                ), patch.object(consumer, "_process_message", side_effect=lambda _: asyncio.run(
+                    consumer._index_behavior_if_account_active(7, {})
+                )), patch("app.mq.user_behavior_consumer.time.sleep"):
+                    consumer._on_message(channel, SimpleNamespace(delivery_tag=1, routing_key="test"),
+                                         None, b'{"userId":7,"itemId":11}')
+                self.assertEqual(channel.basic_ack.called, ack)
+                self.assertEqual(channel.basic_nack.called, not ack)
+                if erased:
+                    consumer._indexer.index_behavior.assert_not_called()
+
+    def test_failed_preference_read_preserves_profile_and_retries(self):
+        client = _FakeQdrant()
+        updater = UserPreferenceUpdater(_FakeWrapper(client))
+        self.assertTrue(updater._upsert_inner(7, ["红色"], None, None, None))
+        original = client.last_upsert
+        with patch.object(client, "retrieve", side_effect=TimeoutError) as read:
+            self.assertFalse(updater._upsert_inner(7, None, None, ["通勤"], None))
+            self.assertEqual(read.call_count, 2)
+            self.assertIs(client.last_upsert, original)
+        with patch.object(client, "retrieve", side_effect=[TimeoutError(), [original]]):
+            self.assertTrue(updater._upsert_inner(7, None, None, ["通勤"], None))
+        self.assertEqual(client.last_upsert.payload["dislike_colors"], ["红色"])
+
+    def test_recent_episode_from_later_page_wins_for_same_task(self):
+        client = _FakeQdrant()
+        for n in range(132):
+            client.points[n] = SimpleNamespace(id=n, payload={
+                "task_id": str(n % 2), "timestamp": f"2026-11-22T00:00:00.{n:06d}"})
+        recent = UserEpisodeStore(_FakeWrapper(client)).get_recent_episodes(7, 2)
+        self.assertEqual([e["memory_id"] for e in recent], ["131", "130"])
 
     def test_event_recall_filters_irrelevant_history(self):
         episodes = [
@@ -84,6 +196,19 @@ class LongTermMemoryMetadataTests(unittest.TestCase):
 
         self.assertEqual([item["task_id"] for item in result], ["relevant-casual"])
 
+    def test_recall_ranks_before_limiting_and_allows_empty(self):
+        client = _FakeQdrant()
+        for day in range(1, 12):
+            client.points[day] = SimpleNamespace(id=day, payload={
+                "task_id": str(day), "scene_desc": "工作面试" if day <= 2 else "周末散步",
+                "timestamp": f"2026-11-{day:02d}", "season": "winter"})
+        store = UserEpisodeStore(_FakeWrapper(client))
+        with patch("app.services.agent_service.get_user_episode_store", AsyncMock(return_value=store)):
+            recall = AgentService(redis=AsyncMock())._load_recent_episodes
+            matches = asyncio.run(recall(7, scene_desc="明天去面试", season="winter"))
+            self.assertEqual([e["task_id"] for e in matches], ["2", "1"])
+            self.assertEqual(asyncio.run(recall(7, scene_desc="婚礼", season="winter")), [])
+
     def test_behavior_memory_has_auditable_metadata(self):
         client = _FakeQdrant()
         indexer = UserBehaviorIndexer(_FakeWrapper(client))
@@ -104,6 +229,7 @@ class LongTermMemoryMetadataTests(unittest.TestCase):
         self.assertEqual(payload["status"], "active")
 
         self.assertTrue(indexer.supersede_memory(7, client.last_upsert.id, "用户否认该行为"))
+        self.assertTrue(indexer.index_behavior(7, 11, "CART_ADD", "2026-09-18T10:00:00"))
         self.assertEqual(client.last_upsert.payload["status"], "superseded")
 
     def test_behavior_memories_can_be_superseded_by_item(self):

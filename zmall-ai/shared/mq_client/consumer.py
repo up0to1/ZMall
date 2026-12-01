@@ -18,6 +18,21 @@ import pika
 logger = logging.getLogger(__name__)
 
 
+def connect_while_running(transport, is_running):
+    """Wait for RabbitMQ in the worker thread, including during cold startup."""
+    while is_running():
+        try:
+            transport.connect()
+        except (pika.exceptions.AMQPConnectionError, OSError) as exc:
+            logger.warning("RabbitMQ 暂未就绪，5 秒后重试: %s", type(exc).__name__)
+            time.sleep(5)
+        else:
+            if is_running():
+                return True
+            transport.close()
+    return False
+
+
 class MqConsumer:
     """RabbitMQ 消费者封装（带自动重连）"""
 

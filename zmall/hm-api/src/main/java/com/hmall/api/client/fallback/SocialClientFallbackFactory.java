@@ -83,6 +83,12 @@ public class SocialClientFallbackFactory implements FallbackFactory<SocialClient
                 // 降级返回 null，调用方（AI 模特图水印）会跳过水印逻辑
                 return null;
             }
+
+            @Override
+            public void eraseUserSocialData(Long userId) {
+                log.error("远程调用SocialClient#eraseUserSocialData方法出现异常，参数：{}", userId, cause);
+                throw new BizIllegalException("社交服务不可用，无法完成用户数据删除", cause);
+            }
         };
     }
 }

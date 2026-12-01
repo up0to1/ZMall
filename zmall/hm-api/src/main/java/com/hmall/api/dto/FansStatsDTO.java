@@ -15,4 +15,9 @@ public class FansStatsDTO {
     private Long weekNew;
     @ApiModelProperty("活跃粉丝")
     private Long activeFans;
+
+    @ApiModelProperty("近 7 天在本店完成付款的当前粉丝数")
+    public Long getRecentPaidFans() {
+        return activeFans;
+    }
 }

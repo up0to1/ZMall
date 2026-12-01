@@ -111,7 +111,6 @@ class QdrantSearcher:
         preferred_colors = set(normalize_color_values(color))
         if strict_color and preferred_colors:
             # 明确勾选的颜色先作为硬约束，避免“黑/白”被语义相似度带偏到卡其、灰色。
-            # 候选不足时由节点2再次以 strict_color=False 检索，保留可解释的放宽路径。
             must_conditions.append(FieldCondition(
                 key="color",
                 match=MatchAny(any=list(preferred_colors)),
@@ -122,7 +121,7 @@ class QdrantSearcher:
         if dislike_colors:
             must_not_conditions.append(FieldCondition(
                 key="color",
-                match=MatchAny(any=list(dislike_colors)),
+                match=MatchAny(any=normalize_color_values(dislike_colors)),
             ))
 
         # 颜色是软偏好而非硬条件。先取更大的语义候选池，再对命中偏好色的商品

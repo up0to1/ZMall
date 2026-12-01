@@ -7,7 +7,7 @@
 Collection 设计：
   - 向量维度：1024（与商品向量集合保持一致）
   - 距离度量：Cosine
-  - point_id：ub_{userId}_{itemId}_{timestamp}（唯一标识一次行为）
+  - point_id：由用户、商品、行为类型和时间戳生成的稳定 UUID
 
 Payload 结构：
   {
@@ -27,8 +27,8 @@ Payload 结构：
   - 商品 target_gender 与用户性别冲突时，不写入向量，仅写入 payload（is_cross_gender=true）
   - 此类记录仅用于 family_buy_profile 判断，不参与主推荐画像的 style_vector 聚合
 """
-import hashlib
 import logging
+import uuid
 from datetime import datetime
 
 from qdrant_client.http.models import (
@@ -123,8 +123,12 @@ class UserBehaviorIndexer:
             # 跨性别且非 unisex：不写入向量（仅提取中性属性）
             actual_vector = vector if not is_cross_gender else None
 
-            # 生成唯一 point_id
-            point_id = f"ub_{user_id}_{item_id}_{behavior_type}_{timestamp.replace(':', '-').replace('.', '-')}"
+            event_key = f"zmall:user-behavior:{user_id}:{item_id}:{behavior_type}:{timestamp}"
+            point_id = str(uuid.uuid5(uuid.NAMESPACE_URL, event_key))
+
+            if self.client.retrieve(collection_name=COLLECTION_USER_BEHAVIOR, ids=[point_id],
+                                    with_payload=False, with_vectors=False):
+                return True
 
             payload = {
                 "user_id": user_id,

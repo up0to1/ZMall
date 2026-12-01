@@ -47,14 +47,27 @@ public class PayController {
     @ApiOperation("查询支付单")
     @GetMapping
     public List<PayOrderVO> queryPayOrders(){
-        return BeanUtils.copyList(payOrderService.list(), PayOrderVO.class);
+        return BeanUtils.copyList(payOrderService.queryPayOrdersForCurrentUser(), PayOrderVO.class);
     }
 
 
     @ApiOperation("根据id查询支付单")
     @GetMapping("/biz/{id}")
     public PayOrderDTO queryPayOrderByBizOrderNo(@PathVariable("id") Long id){
-        PayOrder payOrder = payOrderService.lambdaQuery().eq(PayOrder::getBizOrderNo, id).one();
+        PayOrder payOrder = payOrderService.queryPayOrderForCurrentUser(id);
         return BeanUtils.copyBean(payOrder, PayOrderDTO.class);
+    }
+
+    /** Internal Feign endpoint used by the trade service's unpaid-order timeout listener. */
+    @GetMapping("/internal/biz/{id}")
+    public PayOrderDTO queryPayOrderByBizOrderNoInternal(@PathVariable("id") Long id){
+        PayOrder payOrder = payOrderService.queryByBizOrderNo(id);
+        return BeanUtils.copyBean(payOrder, PayOrderDTO.class);
+    }
+
+    @PostMapping("/internal/biz/{id}/timeout-close")
+    public int closeForOrderTimeout(@PathVariable("id") long id, @RequestParam("userId") long userId,
+                                    @RequestParam("amount") int amount) {
+        return payOrderService.closeForOrderTimeout(id, userId, amount);
     }
 }

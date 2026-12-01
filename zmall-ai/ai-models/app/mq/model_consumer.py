@@ -12,7 +12,7 @@ import logging
 import threading
 import time
 
-from shared.mq_client.consumer import MqConsumer
+from shared.mq_client.consumer import MqConsumer, connect_while_running
 from shared.mq_client.producer import MqProducer
 from shared.metrics import record_model_generate, record_mq_consume
 from app.core.config import settings
@@ -122,7 +122,8 @@ class ModelMqConsumer:
                 password=settings.rabbitmq_password,
                 virtual_host=settings.rabbitmq_vhost,
             )
-            self._producer.connect()
+            if not connect_while_running(self._producer, lambda: self._running):
+                return
 
             # 创建消费者
             self._consumer = MqConsumer(
@@ -132,7 +133,8 @@ class ModelMqConsumer:
                 password=settings.rabbitmq_password,
                 virtual_host=settings.rabbitmq_vhost,
             )
-            self._consumer.connect()
+            if not connect_while_running(self._consumer, lambda: self._running):
+                return
 
             # 声明 Exchange + Queue + Binding
             self._consumer.declare_exchange(AI_MODEL_EXCHANGE, exchange_type="topic")

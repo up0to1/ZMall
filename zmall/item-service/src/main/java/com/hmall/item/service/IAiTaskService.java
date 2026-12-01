@@ -67,10 +67,12 @@ public interface IAiTaskService extends IService<AiTask> {
      *
      * @param gender 性别过滤（可空）
      * @param skinTone 肤色过滤（可空）
+     * @param mineOnly 是否仅返回当前商家上传的模特图
      * @param currentUserId 当前登录用户（用于标记 mine 字段，前端判断能否编辑/删除）
      * @param pageQuery 分页参数
      */
-    PageDTO<SystemModelImageDTO> listSystemModelImages(String gender, String skinTone, Long currentUserId, PageQuery pageQuery);
+    PageDTO<SystemModelImageDTO> listSystemModelImages(String gender, String skinTone, boolean mineOnly,
+                                                       Long currentUserId, PageQuery pageQuery);
 
     /**
      * 上传并创建系统模特图（multipart 上传，自动入池）

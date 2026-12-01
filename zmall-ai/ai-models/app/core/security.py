@@ -18,7 +18,7 @@ from starlette.responses import JSONResponse
 logger = logging.getLogger(__name__)
 
 # 不需要鉴权的路径
-PUBLIC_PATHS = {"/health", "/docs", "/openapi.json", "/redoc", "/metrics"}
+PUBLIC_PATHS = {"/ready", "/health", "/docs", "/openapi.json", "/redoc", "/metrics"}
 
 
 class AuthMiddleware(BaseHTTPMiddleware):

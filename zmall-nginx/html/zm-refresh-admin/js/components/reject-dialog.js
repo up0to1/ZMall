@@ -33,7 +33,7 @@ Vue.component('reject-dialog', {
         <el-alert type="warning" :closable="false" style="margin-top:8px;">
           <template slot="title">
             🎁 详细反馈奖励：拒绝原因 ≥20 字 奖励 1 credit（每日上限 3 次）
-            <span v-if="form.rejectReason.length >= 20" style="color:#67c23a;margin-left:8px;">
+            <span v-if="form.rejectReason.length >= 20" style="color:#333333;margin-left:8px;">
               ✓ 已达奖励门槛
             </span>
           </template>

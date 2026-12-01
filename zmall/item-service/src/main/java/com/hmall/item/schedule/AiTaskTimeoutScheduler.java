@@ -11,6 +11,7 @@ import com.hmall.item.metrics.AiMetrics;
 import com.hmall.item.service.IAiTaskService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
@@ -43,6 +44,7 @@ import java.util.List;
  */
 @Slf4j
 @Component
+@ConditionalOnProperty(name = "zmall.background-replay.enabled", havingValue = "true", matchIfMissing = true)
 @RequiredArgsConstructor
 public class AiTaskTimeoutScheduler {
 

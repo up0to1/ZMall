@@ -2,73 +2,82 @@
 <html lang="zh-CN">
 <head>
   <meta charset="UTF-8">
-  <title>优惠券中心 - Michael杂货铺</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>优惠券中心 - ZMall</title>
   <link rel="stylesheet" type="text/css" href="./css/webbase.css"/>
   <link rel="stylesheet" type="text/css" href="./css/index.css"/>
   <style>
     .coupon-center { max-width: 1210px; margin: 0 auto; padding: 20px; }
     .coupon-center h2 { font-size: 22px; margin-bottom: 20px; color: #333; }
-    .tab-bar { display: flex; gap: 0; margin-bottom: 20px; border-bottom: 2px solid #e54346; }
+    .tab-bar { display: flex; gap: 0; margin-bottom: 20px; border-bottom: 2px solid #171717; }
     .tab-bar a { display: inline-block; padding: 10px 24px; font-size: 15px; color: #666; text-decoration: none; border-bottom: 2px solid transparent; margin-bottom: -2px; }
-    .tab-bar a.active { color: #e54346; border-bottom-color: #e54346; font-weight: bold; }
-    .tab-bar a:hover { color: #e54346; }
+    .tab-bar a.active { color: #171717; border-bottom-color: #171717; font-weight: bold; }
+    .tab-bar a:hover { color: #171717; }
     .coupon-grid { display: flex; flex-wrap: wrap; gap: 16px; }
-    .coupon-card { display: flex; width: 380px; border: 1px solid #f0c0b0; border-radius: 8px; overflow: hidden; transition: box-shadow 0.2s; background: #fff; }
-    .coupon-card:hover { box-shadow: 0 4px 12px rgba(229,67,70,0.15); }
-    .coupon-card.seckill { border-color: #ff9800; }
-    .coupon-card.seckill .coupon-left { background: linear-gradient(135deg, #ff9800, #ff5722); }
-    .coupon-left { width: 110px; background: linear-gradient(135deg, #e54346, #c62828); color: #fff; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 12px; }
+    .coupon-card { display: flex; width: 380px; border: 1px solid #D6D6D6; border-radius: 8px; overflow: hidden; transition: box-shadow 0.2s; background: #fff; }
+    .coupon-card:hover { box-shadow: 0 4px 12px rgba(0,0,0,0.08); }
+    .coupon-card.seckill { border-color: #555555; }
+    .coupon-card.seckill .coupon-left { background: linear-gradient(135deg, #555555, #333333); }
+    .coupon-left { width: 110px; background: linear-gradient(135deg, #171717, #171717); color: #fff; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 12px; }
     .coupon-left .amount { font-size: 30px; font-weight: bold; line-height: 1.2; }
     .coupon-left .unit { font-size: 12px; margin-top: 2px; }
     .coupon-left .tag { font-size: 11px; background: rgba(255,255,255,0.3); padding: 2px 8px; border-radius: 10px; margin-top: 6px; }
     .coupon-right { flex: 1; padding: 12px; display: flex; flex-direction: column; justify-content: space-between; }
     .coupon-right .name { font-size: 14px; color: #333; font-weight: bold; margin-bottom: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .coupon-right .condition { font-size: 12px; color: #999; margin-bottom: 4px; }
-    .coupon-right .time { font-size: 11px; color: #bbb; }
+    .coupon-right .condition { font-size: 12px; color:#666666; margin-bottom: 4px; }
+    .coupon-right .time { font-size: 11px; color:#666666; }
     .coupon-right .bottom { display: flex; justify-content: space-between; align-items: center; margin-top: 8px; }
-    .coupon-right .price-tag { font-size: 13px; color: #e54346; font-weight: bold; }
-    .coupon-right .price-tag.free { color: #4caf50; }
-    .coupon-right .action-btn { padding: 5px 16px; border: 1px solid #e54346; color: #e54346; background: #fff; border-radius: 3px; font-size: 13px; cursor: pointer; }
-    .coupon-right .action-btn:hover { background: #e54346; color: #fff; }
+    .coupon-right .price-tag { font-size: 13px; color: #171717; font-weight: bold; }
+    .coupon-right .price-tag.free { color: #333333; }
+    .coupon-right .action-btn { padding: 5px 16px; border: 1px solid #171717; color: #171717; background: #fff; border-radius: 3px; font-size: 13px; cursor: pointer; }
+    .coupon-right .action-btn:hover { background: #171717; color: #fff; }
     .coupon-right .action-btn.received { border-color: #ccc; color: #ccc; cursor: default; }
-    .coupon-right .action-btn.purchase { border-color: #ff9800; color: #ff9800; }
-    .coupon-right .action-btn.purchase:hover { background: #ff9800; color: #fff; }
-    .coupon-right .action-btn.seckill-btn { border-color: #ff5722; color: #ff5722; }
-    .coupon-right .action-btn.seckill-btn:hover { background: #ff5722; color: #fff; }
+    .coupon-right .action-btn.purchase { border-color: #555555; color: #555555; }
+    .coupon-right .action-btn.purchase:hover { background: #555555; color: #fff; }
+    .coupon-right .action-btn.seckill-btn { border-color: #333333; color: #333333; }
+    .coupon-right .action-btn.seckill-btn:hover { background: #333333; color: #fff; }
     .pagination { text-align: center; margin-top: 24px; }
     .pagination a { display: inline-block; padding: 6px 14px; margin: 0 4px; border: 1px solid #ddd; border-radius: 3px; color: #333; text-decoration: none; font-size: 13px; }
-    .pagination a.active { background: #e54346; color: #fff; border-color: #e54346; }
-    .pagination a:hover { border-color: #e54346; color: #e54346; }
+    .pagination a.active { background: #171717; color: #fff; border-color: #171717; }
+    .pagination a:hover { border-color: #171717; color: #171717; }
     .pagination a.disabled { opacity: 0.4; cursor: not-allowed; pointer-events: none; }
     .pagination span { font-size: 13px; color: #666; margin: 0 4px; }
     .pagination input { width: 40px; text-align: center; border: 1px solid #ddd; border-radius: 3px; padding: 4px; }
-    .no-data { text-align: center; color: #999; padding: 60px; font-size: 16px; }
+    .no-data { text-align: center; color:#666666; padding: 60px; font-size: 16px; }
     /* 弹窗 */
     .modal-mask { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.5); z-index: 9999; display: flex; align-items: center; justify-content: center; }
     .modal-box { background: #fff; border-radius: 10px; width: 420px; padding: 28px; }
-    .modal-box h3 { text-align: center; color: #e54346; font-size: 20px; margin-bottom: 18px; }
+    .modal-box h3 { text-align: center; color: #171717; font-size: 20px; margin-bottom: 18px; }
     .modal-info p { margin: 10px 0; font-size: 14px; color: #555; }
     .modal-info p strong { color: #333; display: inline-block; width: 80px; }
     .modal-actions { display: flex; gap: 12px; justify-content: center; margin-top: 20px; }
     .modal-actions button { padding: 10px 30px; border-radius: 4px; font-size: 14px; cursor: pointer; border: none; }
-    .modal-actions .btn-confirm { background: #e54346; color: #fff; }
-    .modal-actions .btn-confirm:hover { background: #c73032; }
+    .modal-actions .btn-confirm { background: #171717; color: #fff; }
+    .modal-actions .btn-confirm:hover { background: #000000; }
     .modal-actions .btn-cancel { background: #f0f0f0; color: #333; }
   </style>
+  <link rel="stylesheet" href="./css/tokens.css"/>
+  <link rel="stylesheet" href="./css/theme.css"/>
+  <link rel="stylesheet" href="./css/flows.css"/>
+  <script src="./js/studio.js" defer></script>
 </head>
-<body>
+<body class="zm-portal zm-page-coupon-center">
 <div id="app">
   <top></top>
-  <div class="coupon-center">
-    <h2>优惠券中心</h2>
-    <div class="tab-bar">
-      <a href="javascript:void(0)" :class="{active: tab==='all'}" @click="switchTab('all')">全部优惠券</a>
-      <a href="javascript:void(0)" :class="{active: tab==='normal'}" @click="switchTab('normal')">普通券</a>
-      <a href="javascript:void(0)" :class="{active: tab==='seckill'}" @click="switchTab('seckill')">秒杀券</a>
-    </div>
-    <div v-if="coupons.length === 0 && !loading" class="no-data">暂无可用优惠券</div>
-    <div class="coupon-grid">
-      <div class="coupon-card" :class="{seckill: c.couponType===2}" v-for="c in coupons" :key="c.id" @click="openModal(c)">
+  <main class="coupon-center flow-task-content">
+    <h1>优惠券中心</h1>
+    <nav class="tab-bar" aria-label="优惠券类别">
+      <button type="button" :class="{active: tab==='all'}" :aria-pressed="tab==='all' ? 'true' : 'false'" @click="switchTab('all')">全部优惠券</button>
+      <button type="button" :class="{active: tab==='normal'}" :aria-pressed="tab==='normal' ? 'true' : 'false'" @click="switchTab('normal')">普通券</button>
+      <button type="button" :class="{active: tab==='seckill'}" :aria-pressed="tab==='seckill' ? 'true' : 'false'" @click="switchTab('seckill')">秒杀券</button>
+    </nav>
+    <div v-if="loading" class="zm-state" role="status">正在加载优惠券…</div>
+    <div v-else-if="loadError" class="zm-state zm-state-error" role="alert"><h2>优惠券加载失败</h2><p>暂时无法读取可用优惠券，请稍后重试。</p><button class="zm-button" @click="loadCoupons(page)">重新加载</button></div>
+    <div v-else-if="coupons.length === 0" class="no-data">暂无可用优惠券</div>
+    <p v-if="receivedState==='loading'" class="flow-muted" role="status">正在确认已领取数量…</p>
+    <p v-if="receivedState==='error'" class="flow-muted" role="alert">已领取数量暂无法确认。<button type="button" class="btn-link" @click="loadReceivedCount">重新查询</button></p>
+    <div class="coupon-grid" v-if="!loading && !loadError">
+      <div class="coupon-card" :class="{seckill: c.couponType===2}" v-for="c in coupons" :key="c.id">
         <div class="coupon-left">
           <div class="amount" v-if="c.type===1">¥{{formatPrice(c.discountValue)}}</div>
           <div class="amount" v-if="c.type===2">{{(c.discountValue/10).toFixed(1)}}折</div>
@@ -76,55 +85,61 @@
           <div class="tag" v-if="c.couponType===2">秒杀</div>
         </div>
         <div class="coupon-right">
-          <div class="name">{{c.name}}</div>
+          <button type="button" class="flow-coupon-details" @click.stop="openModal(c)" :aria-label="'查看优惠详情：' + c.name">{{c.name}}</button>
           <div class="condition">{{c.thresholdAmount > 0 ? '满' + formatPrice(c.thresholdAmount) + '可用' : '无门槛'}}</div>
           <div class="time" v-if="c.beginTime && c.endTime">{{c.beginTime.substring(0,10)}} ~ {{c.endTime.substring(0,10)}}</div>
           <div class="time" v-else-if="c.validDaysText">{{c.validDaysText}}</div>
-          <div class="time" v-else>领取后{{c.validDays}}天内有效</div>
+          <div class="time" v-else>{{c.validDays == null ? '有效期待确认' : '领取后' + c.validDays + '天内有效'}}</div>
+          <div class="flow-coupon-limit">每人限领 {{c.perUserLimit == null ? '待确认' : c.perUserLimit}} 张<span v-if="c._receivedCount != null"> · 已领 {{c._receivedCount}} 张</span></div>
+          <p v-if="freeCouponClaimReason(c)" class="flow-muted" role="status">{{freeCouponClaimReason(c)}}</p>
           <div class="bottom">
             <span class="price-tag" :class="{free: !c.purchasePrice || c.purchasePrice===0}">
               {{c.purchasePrice && c.purchasePrice > 0 ? '￥' + formatPrice(c.purchasePrice) : '免费'}}
             </span>
             <button v-if="c.couponType===2" class="action-btn seckill-btn" @click.stop="goSeckill">秒杀抢券</button>
+            <button v-else-if="c.purchasePrice > 0 && c._purchasePending" class="action-btn purchase" disabled>创建订单中…</button>
+            <button v-else-if="c.purchasePrice > 0 && c._purchaseOutcomeUnknown" class="action-btn purchase" @click.stop="openModal(c)">待核对订单</button>
             <button v-else-if="c.purchasePrice > 0" class="action-btn purchase" @click.stop="openModal(c)">购买</button>
-            <button v-else-if="c._receivedCount >= c.perUserLimit" class="action-btn received">已领取</button>
-            <button v-else class="action-btn" @click.stop="receiveCoupon(c)">{{c._receivedCount > 0 ? '继续领取(' + c._receivedCount + '/' + c.perUserLimit + ')' : '领取'}}</button>
+            <button v-else-if="c._receivedCount != null && c.perUserLimit != null && c._receivedCount >= c.perUserLimit" class="action-btn received" disabled>已领取</button>
+          <button v-else class="action-btn" :disabled="!!freeCouponClaimReason(c) || c._receivePending" @click.stop="receiveCoupon(c)">{{c._receivePending ? '领取中…' : (c._receivedCount > 0 ? '继续领取(' + c._receivedCount + '/' + c.perUserLimit + ')' : '领取')}}</button>
           </div>
         </div>
       </div>
     </div>
-    <div class="pagination" v-if="total > size">
+    <div class="pagination" v-if="!loading && !loadError && total > size">
       <span>共 {{total}} 条 / 共 {{pages}} 页</span>
       <a :class="{disabled: page<=1}" href="javascript:void(0)" @click="page>1 && loadCoupons(page-1)">上一页</a>
       <a v-for="p in pageNumberList" :key="p" :class="{active: p === page}" href="javascript:void(0)" @click="loadCoupons(p)">{{p}}</a>
       <a :class="{disabled: page>=pages}" href="javascript:void(0)" @click="page<pages && loadCoupons(page+1)">下一页</a>
       <span>跳至</span>
-      <input type="number" v-model.number="jumpPage" min="1" :max="pages" @keyup.enter="goToPage">
+      <input aria-label="跳转页码" type="number" v-model.number="jumpPage" min="1" :max="pages" @keyup.enter="goToPage">
       <span>页</span>
       <a href="javascript:void(0)" @click="goToPage">确定</a>
     </div>
-  </div>
+  </main>
 
   <!-- 优惠券详情弹窗 -->
   <div class="modal-mask" v-if="showModal" @click.self="showModal=false">
-    <div class="modal-box">
-      <h3>{{currentCoupon.name}}</h3>
+    <div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="coupon-title">
+      <h3 id="coupon-title">{{currentCoupon.name}}</h3>
       <div class="modal-info">
         <p><strong>优惠方式：</strong>{{currentCoupon.typeText}}</p>
         <p v-if="currentCoupon.type===1"><strong>优惠金额：</strong>￥{{formatPrice(currentCoupon.discountValue)}}</p>
         <p v-if="currentCoupon.type===2"><strong>折扣力度：</strong>{{(currentCoupon.discountValue/10).toFixed(1)}}折</p>
         <p><strong>使用门槛：</strong>{{currentCoupon.thresholdAmount > 0 ? '满￥' + formatPrice(currentCoupon.thresholdAmount) : '无门槛'}}</p>
         <p><strong>适用范围：</strong>{{currentCoupon.scopeTypeText}}</p>
-        <p><strong>有效期：</strong>{{currentCoupon.validDaysText || '领取后' + currentCoupon.validDays + '天'}}</p>
+        <p><strong>有效期：</strong>{{currentCoupon.beginTime && currentCoupon.endTime ? currentCoupon.beginTime + ' 至 ' + currentCoupon.endTime : (currentCoupon.validDaysText || (currentCoupon.validDays == null ? '待确认' : '领取后' + currentCoupon.validDays + '天'))}}</p>
         <p v-if="currentCoupon.purchasePrice > 0"><strong>购买价格：</strong>￥{{formatPrice(currentCoupon.purchasePrice)}}</p>
-        <p><strong>每人限领：</strong>{{currentCoupon.perUserLimit}}张</p>
-        <p><strong>剩余数量：</strong>{{currentCoupon.totalCount - currentCoupon.receivedCount}}张</p>
+        <p><strong>每人限领：</strong>{{currentCoupon.perUserLimit == null ? '待确认' : currentCoupon.perUserLimit + '张'}}</p>
+        <p><strong>剩余数量：</strong>{{currentCoupon.totalCount == null || currentCoupon.receivedCount == null ? '待确认' : (currentCoupon.totalCount - currentCoupon.receivedCount) + '张'}}</p>
+        <p v-if="currentCoupon._purchaseOutcomeUnknown" class="flow-muted" role="alert">上次购买结果暂无法确认。请先到<a href="/order.html">我的订单</a>核对，确认前不要重复购买。<button type="button" class="btn-link" @click="clearPurchaseOutcomeUnknown(currentCoupon)">我已核对订单，可以重新购买</button></p>
+        <p v-if="freeCouponClaimReason(currentCoupon)" class="flow-muted" role="status">{{freeCouponClaimReason(currentCoupon)}}<button v-if="receivedState!=='loading'" type="button" class="btn-link" @click="loadReceivedCount">重新查询领取数量</button></p>
       </div>
       <div class="modal-actions">
         <button v-if="currentCoupon.couponType===2" class="btn-confirm" @click="goSeckill">去秒杀</button>
-        <button v-else-if="currentCoupon.purchasePrice > 0" class="btn-confirm" @click="purchaseCoupon(currentCoupon)">确认购买</button>
-        <button v-else-if="currentCoupon._receivedCount >= currentCoupon.perUserLimit" class="btn-cancel" disabled style="color:#ccc;cursor:default;">已领取</button>
-        <button v-else class="btn-confirm" @click="receiveCoupon(currentCoupon)">{{currentCoupon._receivedCount > 0 ? '继续领取(' + currentCoupon._receivedCount + '/' + currentCoupon.perUserLimit + ')' : '确认领取'}}</button>
+        <button v-else-if="currentCoupon.purchasePrice > 0" class="btn-confirm" :disabled="currentCoupon._purchasePending || currentCoupon._purchaseOutcomeUnknown" @click="purchaseCoupon(currentCoupon)">{{currentCoupon._purchasePending ? '正在创建订单…' : (currentCoupon._purchaseOutcomeUnknown ? '请先核对订单' : '确认购买')}}</button>
+        <button v-else-if="currentCoupon._receivedCount != null && currentCoupon.perUserLimit != null && currentCoupon._receivedCount >= currentCoupon.perUserLimit" class="btn-cancel" disabled style="color:#ccc;cursor:default;">已领取</button>
+        <button v-else class="btn-confirm" :disabled="!!freeCouponClaimReason(currentCoupon) || currentCoupon._receivePending" @click="receiveCoupon(currentCoupon)">{{currentCoupon._receivePending ? '领取中…' : (currentCoupon._receivedCount > 0 ? '继续领取(' + currentCoupon._receivedCount + '/' + currentCoupon.perUserLimit + ')' : '确认领取')}}</button>
         <button class="btn-cancel" @click="showModal=false">关闭</button>
       </div>
     </div>
@@ -144,15 +159,19 @@ new Vue({
     page: 1,
     size: 12,
     total: 0,
-    _serverPages: 0,
+    serverPages: 0,
     jumpPage: 1,
     loading: false,
+    loadError: false,
+    couponRequestVersion: 0,
     showModal: false,
+    receivedState: 'idle',
+    receivedCountRequestVersion: 0,
     currentCoupon: {}
   },
   computed: {
     pages() {
-      return this._serverPages || Math.ceil(this.total / this.size);
+      return this.serverPages || Math.ceil(this.total / this.size);
     },
     pageNumberList() {
       const list = [];
@@ -177,55 +196,139 @@ new Vue({
       }
     },
     loadCoupons(page) {
+      const requestVersion = ++this.couponRequestVersion;
       this.page = page;
-      this.loading = true;
+      this.loading = true; this.loadError = false;
       let params = { page: this.page, size: this.size };
       if (this.tab === 'normal') params.couponType = 1;
       if (this.tab === 'seckill') params.couponType = 2;
       axios.get('/coupons/available', { params }).then(res => {
-        this.coupons = (res && res.list ? res.list : []).map(c => { c._receivedCount = 0; return c; });
+        if (requestVersion !== this.couponRequestVersion) return;
+        this.coupons = (res && res.list ? res.list : []).map(c => {
+          c._receivedCount = null;
+          c._receivePending = false;
+          c._purchasePending = false;
+          c._purchaseOutcomeUnknown = this.isPurchaseOutcomeUnknown(c.id);
+          return c;
+        });
         this.total = res && res.total ? res.total : 0;
-        this._serverPages = res && res.pages ? res.pages : 0;
+        this.serverPages = res && res.pages ? res.pages : 0;
         this.loading = false;
         // 查询用户已领取的优惠券数量
         if (util.isLogin()) {
           this.loadReceivedCount();
         }
-      }).catch(() => { this.loading = false; });
+      }).catch(() => {
+        if (requestVersion !== this.couponRequestVersion) return;
+        this.coupons = [];
+        this.total = 0;
+        this.serverPages = 0;
+        this.loading = false;
+        this.loadError = true;
+      });
     },
     loadReceivedCount() {
-      axios.get('/coupons/user/received-count').then(res => {
+      const requestVersion = ++this.receivedCountRequestVersion;
+      this.receivedState = 'loading';
+      return axios.get('/coupons/user/received-count').then(res => {
+        if (requestVersion !== this.receivedCountRequestVersion) return false;
+        this.receivedState = 'ready';
         const countMap = res || {};
         this.coupons.forEach(c => {
           const key = String(c.id);
           c._receivedCount = countMap[key] || 0;
         });
-      }).catch(() => {});
+        return true;
+      }).catch(() => {
+        if (requestVersion !== this.receivedCountRequestVersion) return false;
+        this.receivedState = 'error';
+        return false;
+      });
     },
     formatPrice(val) { return util.formatPrice(val); },
     openModal(c) {
       this.currentCoupon = c;
       this.showModal = true;
     },
+    freeCouponClaimReason(c) {
+      if (c.couponType === 2 || c.purchasePrice > 0 || !util.isLogin()) return '';
+      if (c._receivePending) return '领取正在处理中，请稍候。';
+      if (this.receivedState === 'loading') return '正在确认已领取数量，请稍候。';
+      if (this.receivedState !== 'ready' || c._receivedCount == null) return '领取数量暂无法确认，请重新查询。';
+      if (c.perUserLimit == null) return '每人限领数量暂无法确认，请稍后重试。';
+      return '';
+    },
+    purchaseOutcomeStorageKey(couponId) {
+      const userId = util.getUserId ? util.getUserId() : 'current';
+      return 'zm-coupon-purchase:' + String(userId || 'current') + ':' + String(couponId);
+    },
+    isPurchaseOutcomeUnknown(couponId) {
+      try {
+        const state = sessionStorage.getItem(this.purchaseOutcomeStorageKey(couponId));
+        return state === 'pending' || state === 'unknown';
+      } catch (_) {
+        return true;
+      }
+    },
+    clearPurchaseOutcomeUnknown(c) {
+      if (!c || !c._purchaseOutcomeUnknown || c._purchasePending) return;
+      if (!confirm('请先在“我的订单”核对该优惠券订单。确认已检查后，才可以重新购买。继续吗？')) return;
+      try {
+        sessionStorage.removeItem(this.purchaseOutcomeStorageKey(c.id));
+        c._purchaseOutcomeUnknown = false;
+      } catch (_) {
+        alert('无法清除本次订单核对状态，请检查浏览器存储权限后重试。');
+      }
+    },
     receiveCoupon(c) {
       if (!util.isLogin()) { location.href = '/login.html'; return; }
+      if (!c || c.couponType === 2 || Number(c.purchasePrice) > 0 || c._receivePending) return;
+      if (this.freeCouponClaimReason(c)) return;
+      if (c._receivedCount >= c.perUserLimit) return;
+      c._receivePending = true;
       axios.post('/coupons/' + c.id + '/receive').then(() => {
-        c._receivedCount = (c._receivedCount || 0) + 1;
         alert('领取成功！');
         this.showModal = false;
+        return this.loadReceivedCount();
       }).catch(err => {
-        alert((err.response && err.response.data && err.response.data.msg) || '领取失败');
-      });
+        const status = Number(err && err.response && err.response.status);
+        const ambiguous = !Number.isInteger(status) || status >= 500 || [408, 409, 425, 429].includes(status);
+        alert(ambiguous
+          ? '领取结果暂无法确认，正在重新查询已领取数量。'
+          : ((err.response && err.response.data && err.response.data.msg) || '领取失败'));
+        return this.loadReceivedCount();
+      }).finally(() => { c._receivePending = false; });
     },
     purchaseCoupon(c) {
       if (!util.isLogin()) { location.href = '/login.html'; return; }
+      if (!c || Number(c.purchasePrice) <= 0 || c._purchasePending || c._purchaseOutcomeUnknown) return;
       if (!confirm('确认花费￥' + this.formatPrice(c.purchasePrice) + '购买此优惠券？')) return;
+      const stateKey = this.purchaseOutcomeStorageKey(c.id);
+      try {
+        sessionStorage.setItem(stateKey, 'pending');
+      } catch (_) {
+        alert('浏览器无法保存订单核对状态，本次未提交购买。请检查浏览器存储权限后重试。');
+        return;
+      }
+      c._purchasePending = true;
       axios.post('/coupons/' + c.id + '/purchase').then(orderId => {
+        try { sessionStorage.removeItem(stateKey); } catch (_) { /* The confirmed order ID is still shown to the user. */ }
+        c._purchaseOutcomeUnknown = false;
         alert('购买成功！订单号：' + orderId);
         this.showModal = false;
       }).catch(err => {
+        const status = Number(err && err.response && err.response.status);
+        const ambiguous = !Number.isInteger(status) || status >= 500 || [408, 409, 425, 429].includes(status);
+        if (ambiguous) {
+          c._purchaseOutcomeUnknown = true;
+          try { sessionStorage.setItem(stateKey, 'unknown'); } catch (_) { /* Keep the in-page guard even if persistence fails. */ }
+          alert('购买结果暂无法确认，请先到“我的订单”核对；确认前不要重复购买。');
+          return;
+        }
+        try { sessionStorage.removeItem(stateKey); } catch (_) { /* The server returned a definitive rejection. */ }
+        c._purchaseOutcomeUnknown = false;
         alert((err.response && err.response.data && err.response.data.msg) || '购买失败');
-      });
+      }).finally(() => { c._purchasePending = false; });
     },
     goSeckill() {
       location.href = '/seckill-index.html';

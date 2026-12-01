@@ -95,6 +95,7 @@ public class AiTaskServiceImpl extends ServiceImpl<AiTaskMapper, AiTask> impleme
 
     /** 模特图上传子目录（本地模式：{basePath}/model-images/，OSS 模式：model-images/） */
     private static final String MODEL_IMAGE_DIR = "model-images";
+    private static final int MODEL_IMAGE_DELETED = 2;
     private static final String TASK_TYPE_MODEL = "MODEL";
     private static final String QUOTA_TYPE_MODEL = "MODEL";
 
@@ -624,10 +625,12 @@ public class AiTaskServiceImpl extends ServiceImpl<AiTaskMapper, AiTask> impleme
     // ========== 系统模特图池 CRUD（全平台共用，仅创建者可改删）==========
 
     @Override
-    public PageDTO<SystemModelImageDTO> listSystemModelImages(String gender, String skinTone, Long currentUserId, PageQuery pageQuery) {
+    public PageDTO<SystemModelImageDTO> listSystemModelImages(String gender, String skinTone, boolean mineOnly,
+                                                               Long currentUserId, PageQuery pageQuery) {
         // 创建者可见自己下架（is_active=0）的图 + 所有展示中（is_active=1）的图
         // 其他商家只见 is_active=1 的图，下架的图不可见（包括 AI 随心搭兜底查询）
         LambdaQueryWrapper<SystemModelImage> wrapper = new LambdaQueryWrapper<SystemModelImage>()
+                .and(w -> w.isNull(SystemModelImage::getIsActive).or().ne(SystemModelImage::getIsActive, MODEL_IMAGE_DELETED))
                 .and(w -> w.eq(SystemModelImage::getIsActive, 1)
                         .or().eq(SystemModelImage::getUploaderUserId, currentUserId))
                 .orderByDesc(SystemModelImage::getIsActive)
@@ -638,6 +641,9 @@ public class AiTaskServiceImpl extends ServiceImpl<AiTaskMapper, AiTask> impleme
         }
         if (StrUtil.isNotBlank(skinTone)) {
             wrapper.eq(SystemModelImage::getSkinTone, skinTone);
+        }
+        if (mineOnly) {
+            wrapper.eq(SystemModelImage::getUploaderUserId, currentUserId);
         }
         Page<SystemModelImage> page = new Page<>(pageQuery.getPageNo(), pageQuery.getPageSize());
         Page<SystemModelImage> result = systemModelImageMapper.selectPage(page, wrapper);
@@ -729,19 +735,15 @@ public class AiTaskServiceImpl extends ServiceImpl<AiTaskMapper, AiTask> impleme
         if (!currentUserId.equals(existing.getUploaderUserId())) {
             throw new BizIllegalException("无权操作：仅创建者可删除模特图");
         }
-        // 软删（保留历史任务可追溯）
-        SystemModelImage update = new SystemModelImage();
-        update.setId(id);
-        update.setIsActive(0);
-        update.setUpdatedAt(LocalDateTime.now());
-        systemModelImageMapper.updateById(update);
+        // 保留历史任务引用，同时阻止再次展示已删除的图片。
+        updateModelImageState(id, currentUserId, MODEL_IMAGE_DELETED);
     }
 
     @Override
     public void updateSystemModelImageVisibility(Long id, Integer isActive, Long currentUserId) {
         SystemModelImage existing = systemModelImageMapper.selectById(id);
-        if (existing == null) {
-            throw new BadRequestException("模特图不存在");
+        if (existing == null || Integer.valueOf(MODEL_IMAGE_DELETED).equals(existing.getIsActive())) {
+            throw new BadRequestException("模特图不存在或已删除");
         }
         // 权限校验：仅创建者可切换展示状态
         if (!currentUserId.equals(existing.getUploaderUserId())) {
@@ -754,12 +756,19 @@ public class AiTaskServiceImpl extends ServiceImpl<AiTaskMapper, AiTask> impleme
         if (isActive.equals(existing.getIsActive())) {
             return;
         }
-        SystemModelImage update = new SystemModelImage();
-        update.setId(id);
-        update.setIsActive(isActive);
-        update.setUpdatedAt(LocalDateTime.now());
-        systemModelImageMapper.updateById(update);
+        if (updateModelImageState(id, currentUserId, isActive) == 0) {
+            throw new BadRequestException("模特图不存在或已删除");
+        }
         log.info("模特图展示状态已切换: id={}, isActive={}, operator={}", id, isActive, currentUserId);
+    }
+
+    private int updateModelImageState(Long id, Long uploader, int state) {
+        return systemModelImageMapper.update(null, new LambdaUpdateWrapper<SystemModelImage>()
+                .eq(SystemModelImage::getId, id)
+                .eq(SystemModelImage::getUploaderUserId, uploader)
+                .and(w -> w.isNull(SystemModelImage::getIsActive).or().ne(SystemModelImage::getIsActive, MODEL_IMAGE_DELETED))
+                .set(SystemModelImage::getIsActive, state)
+                .set(SystemModelImage::getUpdatedAt, LocalDateTime.now()));
     }
 
     @Override

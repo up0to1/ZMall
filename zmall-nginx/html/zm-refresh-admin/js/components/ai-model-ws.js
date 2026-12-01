@@ -46,7 +46,7 @@ AiModelWS.prototype.connect = function () {
     console.log('[AiModelWS] 已连接，发送 auth: taskId=' + self.taskId);
     // F8 修复：onopen 后发送 auth 消息，token 不暴露在 URL
     // 管理后台用 zm-admin-token
-    const token = localStorage.getItem('zm-admin-token') || '';
+    const token = (typeof sessionStorage !== 'undefined' && sessionStorage.getItem('zm-admin-token') || localStorage.getItem('zm-admin-token')) || '';
     try {
       self.ws.send(JSON.stringify({ type: 'auth', token: token }));
     } catch (e) {
@@ -226,17 +226,17 @@ AiModelLoading.prototype.show = function () {
       }
       .ai-model-loading-spinner {
         width: 48px; height: 48px; border: 4px solid #f0f0f0;
-        border-top-color: #e54346; border-radius: 50%;
+        border-top-color: #171717; border-radius: 50%;
         margin: 0 auto 16px; animation: ai-model-spin 0.8s linear infinite;
       }
       @keyframes ai-model-spin { to { transform: rotate(360deg); } }
       .ai-model-loading-text { font-size: 16px; color: #333; font-weight: bold; margin-bottom: 4px; }
-      .ai-model-loading-subtext { font-size: 13px; color: #999; margin-bottom: 16px; }
+      .ai-model-loading-subtext { font-size: 13px; color:#666666; margin-bottom: 16px; }
       .ai-model-loading-progress {
         width: 100%; height: 6px; background: #f0f0f0; border-radius: 3px; overflow: hidden;
       }
       .ai-model-loading-progress-bar {
-        height: 100%; background: linear-gradient(90deg, #e54346, #ff6b6b);
+        height: 100%; background: linear-gradient(90deg, #171717, #3D3D3D);
         transition: width 0.3s ease;
       }
     `;

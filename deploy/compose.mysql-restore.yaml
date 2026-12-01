@@ -1,0 +1,30 @@
+# Minimal isolated MySQL restore target. Always pass a unique Compose project
+# name and a private env file; this model publishes no host ports and cannot
+# join the running ZMall network.
+services:
+  mysql-restore:
+    image: mysql:8.4.4
+    pull_policy: never
+    restart: "no"
+    environment:
+      MYSQL_ROOT_PASSWORD: ${RESTORE_MYSQL_ROOT_PASSWORD:?Set a private restore-only password}
+    volumes:
+      - mysql-restore-data:/var/lib/mysql
+    networks:
+      - restore-isolated
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - MYSQL_PWD="$$MYSQL_ROOT_PASSWORD" mysql -uroot -Nse "SELECT 1" >/dev/null
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 60s
+
+networks:
+  restore-isolated:
+    internal: true
+
+volumes:
+  mysql-restore-data: {}
+

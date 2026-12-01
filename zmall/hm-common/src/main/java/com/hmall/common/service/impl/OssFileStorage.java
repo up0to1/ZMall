@@ -8,6 +8,7 @@ import org.springframework.web.multipart.MultipartFile;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.net.URI;
 import java.util.UUID;
 
 /**
@@ -132,8 +133,79 @@ public class OssFileStorage implements FileStorageStrategy {
 
     @Override
     public void delete(String filePath) {
-        // OSS删除逻辑（如需要可扩展）
-        log.info("OSS文件删除(暂未实现): {}", filePath);
+        if (filePath == null || filePath.isBlank()) return;
+        if (!owns(filePath)) throw new IllegalArgumentException("拒绝删除非当前 OSS 存储空间的对象");
+        String objectName;
+        try {
+            if (filePath.contains("://")) {
+                URI uri = URI.create(filePath);
+                String endpointHost = ossProperties.getEndpoint().replaceFirst("^https?://", "");
+                int slash = endpointHost.indexOf('/');
+                if (slash >= 0) endpointHost = endpointHost.substring(0, slash);
+                String expectedHost = ossProperties.getBucketName() + "." + endpointHost;
+                if (uri.getHost() == null || !expectedHost.equalsIgnoreCase(uri.getHost())) {
+                    throw new IllegalArgumentException("拒绝删除其他 OSS 域名下的对象");
+                }
+                objectName = uri.getPath();
+                if (objectName == null || !objectName.startsWith("/")) {
+                    throw new IllegalArgumentException("OSS 对象路径无效");
+                }
+                objectName = objectName.substring(1);
+            } else {
+                objectName = filePath.startsWith("/") ? filePath.substring(1) : filePath;
+            }
+            if (objectName.isBlank() || objectName.indexOf('\\') >= 0 || objectName.contains("..")
+                    || objectName.startsWith("/")) {
+                throw new IllegalArgumentException("OSS 对象路径无效");
+            }
+            Class<?> builderType = Class.forName("com.aliyun.oss.OSSClientBuilder");
+            Object builder = builderType.getDeclaredConstructor().newInstance();
+            Object client = builderType.getMethod("build", String.class, String.class, String.class)
+                    .invoke(builder, ossProperties.getEndpoint(), ossProperties.getAccessKeyId(),
+                            ossProperties.getAccessKeySecret());
+            try {
+                Class<?> ossType = Class.forName("com.aliyun.oss.OSS");
+                ossType.getMethod("deleteObject", String.class, String.class)
+                        .invoke(client, ossProperties.getBucketName(), objectName);
+            } finally {
+                client.getClass().getMethod("shutdown").invoke(client);
+            }
+            log.info("OSS 文件删除成功: bucket={}, object={}", ossProperties.getBucketName(), objectName);
+        } catch (ClassNotFoundException e) {
+            throw new RuntimeException("OSS 删除需要阿里云 OSS SDK", e);
+        } catch (IllegalArgumentException e) {
+            throw e;
+        } catch (Exception e) {
+            log.error("OSS 文件删除失败: object={}", filePath, e);
+            throw new RuntimeException("OSS 文件删除失败", e);
+        }
+    }
+
+    @Override
+    public boolean owns(String filePath) {
+        if (filePath == null || filePath.isBlank()) return false;
+        String objectName = filePath;
+        if (filePath.contains("://")) {
+            try {
+                URI uri = URI.create(filePath);
+                String endpointHost = ossProperties.getEndpoint().replaceFirst("^https?://", "");
+                int slash = endpointHost.indexOf('/');
+                if (slash >= 0) endpointHost = endpointHost.substring(0, slash);
+                String expectedHost = ossProperties.getBucketName() + "." + endpointHost;
+                if (uri.getHost() == null || !expectedHost.equalsIgnoreCase(uri.getHost())) return false;
+                objectName = uri.getPath();
+                if (objectName == null || !objectName.startsWith("/")) return false;
+                objectName = objectName.substring(1);
+            } catch (Exception malformed) {
+                return false;
+            }
+        } else if (objectName.startsWith("/")) {
+            objectName = objectName.substring(1);
+        }
+        if (objectName.isBlank() || objectName.indexOf('\\') >= 0 || objectName.indexOf(':') >= 0
+                || objectName.startsWith("/")
+                || objectName.contains("..")) return false;
+        return true;
     }
 
     @Override

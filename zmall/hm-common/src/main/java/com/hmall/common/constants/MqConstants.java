@@ -5,6 +5,8 @@ public interface MqConstants {
     String DELAY_EXCHANGE_NAME = "trade.delay.direct";
     String DELAY_ORDER_QUEUE_NAME = "trade.delay.order.queue";
     String DELAY_ORDER_KEY = "delay.order.query";
+    String SECKILL_ORDER_TIMEOUT_QUEUE = "trade.seckill.order-timeout.queue";
+    String SECKILL_ORDER_TIMEOUT_KEY = "delay.seckill.order.timeout";
 
     String TRADE_TOPIC_EXCHANGE = "trade.topic";
     String ORDER_CREATE_KEY = "order.create";

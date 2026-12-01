@@ -5,6 +5,8 @@ import com.hmall.api.dto.CommentCreateDTO;
 import com.hmall.api.dto.CommentReplyDTO;
 import com.hmall.api.vo.CommentStatsVO;
 import com.hmall.api.vo.CommentVO;
+import com.hmall.common.enums.UserRole;
+import com.hmall.common.exception.ForbiddenException;
 import com.hmall.common.service.FileStorageStrategy;
 import com.hmall.common.utils.UserContext;
 import com.hmall.social.service.ICommentService;
@@ -13,6 +15,8 @@ import io.swagger.annotations.ApiOperation;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
+
+import javax.servlet.http.HttpServletRequest;
 
 @Api(tags = "商品评价接口")
 @RestController
@@ -44,37 +48,53 @@ public class CommentController {
 
     // ========== 后台管理接口 ==========
 
-    @ApiOperation("商家后台-查询所有评价")
+    @ApiOperation("商家后台-查询本店评价")
     @GetMapping("/admin/page")
     public PageDTO<CommentVO> queryAllComments(
             @RequestParam(value = "page", defaultValue = "1") int page,
             @RequestParam(value = "size", defaultValue = "10") int size,
-            @RequestParam(value = "content", required = false) String content) {
+            @RequestParam(value = "content", required = false) String content,
+            HttpServletRequest request) {
+        requireMerchant(request);
         return commentService.queryAllComments(page, size, content);
     }
 
     @ApiOperation("商家后台-回复评价")
     @PutMapping("/admin/{id}/reply")
-    public void replyComment(@PathVariable("id") Long id, @RequestBody CommentReplyDTO dto) {
+    public void replyComment(@PathVariable("id") Long id, @RequestBody CommentReplyDTO dto,
+                             HttpServletRequest request) {
+        requireMerchant(request);
         commentService.replyComment(id, dto);
     }
 
     @ApiOperation("商家后台-隐藏评价")
     @PutMapping("/admin/{id}/hide")
-    public void hideComment(@PathVariable("id") Long id) {
+    public void hideComment(@PathVariable("id") Long id, HttpServletRequest request) {
+        requireMerchant(request);
         commentService.hideComment(id);
     }
 
     @ApiOperation("商家后台-显示评价")
     @PutMapping("/admin/{id}/show")
-    public void showComment(@PathVariable("id") Long id) {
+    public void showComment(@PathVariable("id") Long id, HttpServletRequest request) {
+        requireMerchant(request);
         commentService.showComment(id);
     }
 
     @ApiOperation("商家后台-评价统计")
     @GetMapping("/admin/stats")
-    public CommentStatsVO getCommentStats() {
+    public CommentStatsVO getCommentStats(HttpServletRequest request) {
+        requireMerchant(request);
         return commentService.getCommentStats();
+    }
+
+    private void requireMerchant(HttpServletRequest request) {
+        Long scope = UserContext.getUser();
+        // The gateway replaces both headers after checking the JWT role or store authorization.
+        if (scope == null || !(String.valueOf(UserRole.MERCHANT_ADMIN).equals(request.getHeader("user-role"))
+                || scope.toString().equals(request.getHeader("source-store-id")))) {
+            throw new ForbiddenException("需要商家权限");
+        }
     }
 
     @ApiOperation("文件上传（评价图片）")

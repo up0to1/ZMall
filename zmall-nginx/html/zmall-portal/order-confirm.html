@@ -1,8 +1,9 @@
 <!DOCTYPE html>
-<html>
+<html lang="zh-CN">
 
 <head>
   <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
   <title>结算页</title>
   <link rel="stylesheet" type="text/css" href="./css/webbase.css" />
   <link rel="stylesheet" type="text/css" href="./css/pages-getOrderInfo.css" />
@@ -10,7 +11,7 @@
   <style>
     .coupon-select { margin: 10px 0; }
     .coupon-select select { padding: 6px 12px; border: 1px solid #ddd; border-radius: 4px; font-size: 14px; width: 300px; }
-    .coupon-info { font-size: 13px; color: #e54346; margin-top: 4px; }
+    .coupon-info { font-size: 13px; color: #171717; margin-top: 4px; }
     /* 新增收货地址弹窗 */
     .addr-modal-mask { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.5); z-index: 9999; display: flex; align-items: center; justify-content: center; }
     .addr-modal { background: #fff; border-radius: 8px; padding: 30px 40px; width: 480px; box-shadow: 0 4px 20px rgba(0,0,0,0.2); }
@@ -26,190 +27,124 @@
     .addr-modal .btn-row button { padding: 8px 24px; border-radius: 4px; font-size: 14px; cursor: pointer; border: none; }
     .addr-modal .btn-cancel { background: #f5f5f5; color: #666; }
     .addr-modal .btn-cancel:hover { background: #e8e8e8; }
-    .addr-modal .btn-submit { background: #e54346; color: #fff; }
-    .addr-modal .btn-submit:hover { background: #c73537; }
-    .addr-modal .err-msg { color: #e54346; font-size: 13px; margin-top: 6px; }
+    .addr-modal .btn-submit { background: #171717; color: #fff; }
+    .addr-modal .btn-submit:hover { background: #171717; }
+    .addr-modal .err-msg { color: #171717; font-size: 13px; margin-top: 6px; }
   </style>
+  <link rel="stylesheet" href="./css/tokens.css"/>
+  <link rel="stylesheet" href="./css/theme.css"/>
+  <link rel="stylesheet" href="./css/commerce.css"/>
+  <script src="./js/studio.js" defer></script>
 </head>
 
-<body>
+<body class="zm-portal zm-page-order-confirm">
 <div id="orderApp" >
   <!--head-->
   <top></top>
-  <div class="cart py-container">
-    <div class="logoArea">
-      <a href="/">
-        <div class="logo">
-        </div>
-      </a>
-      <span>订单确认 </span>
-    </div>
+  <main id="zm-main" tabindex="-1">
+    <nav class="commerce-steps" aria-label="购物步骤"><a href="/cart.html">购物车</a><span>／</span><span aria-current="step">确认订单</span><span>／</span><span>支付</span><span>／</span><span>订单状态</span></nav>
+    <h1>确认订单</h1><p class="commerce-note">核对收货地址、商品与优惠后提交。</p>
+    <div class="commerce-columns">
     <!--主内容-->
-    <div class="checkout py-container">
-      <div class="checkout-tit">
-        <h4 class="tit-txt">填写并核对订单信息</h4>
-      </div>
-      <div class="checkout-steps">
+    <div>
         <!--收件人信息-->
-        <div class="step-tit">
-          <h5>收件人信息<span><a class="newadd" href="javascript:void(0)" @click.prevent="openAddrModal">新增收货地址</a></span></h5>
-        </div>
-        <div class="step-cont">
-          <div class="addressInfo">
-            <ul class="addr-detail">
-              <li class="addr-item">
-                <div v-for="addr in addressList" :key="addr.id" @click="params.addressId = addr.id">
-                  <div :class="{con:true, name:true, selected: addr.id === params.addressId}">
-                    <a href="javascript:;">{{addr.contact}}</a>
-                  </div>
-                  <div class="con address">
-                    {{addr.contact}}{{addr.province}}{{addr.city}}{{addr.town}}{{addr.street}}
-                    <span>{{handleMobile(addr.mobile)}}</span>
-                    <span v-if="addr.isDefault" class="base">默认地址</span>
-                  </div>
-                  <div class="clearfix"></div>
-                </div>
-              </li>
-            </ul>
-          </div>
-          <div class="hr"></div>
-        </div>
+        <section class="commerce-panel" aria-labelledby="address-title">
+          <div class="commerce-row"><h2 id="address-title">收货地址</h2><button type="button" class="commerce-text-button" :disabled="submitPending" @click="openAddrModal">新增地址</button></div>
+          <p v-if="addressLoading" role="status">正在加载地址…</p>
+          <div v-else-if="addressError" class="commerce-error" role="alert">地址加载失败。<button type="button" class="commerce-text-button" @click="getAddress">重新加载</button></div>
+          <p v-else-if="!addressList.length" class="commerce-note">还没有收货地址，请新增地址后结算。</p>
+          <div v-else class="commerce-addresses"><label class="commerce-address-option" v-for="addr in addressList" :key="addr.id" :class="{'is-selected':addr.id === params.addressId}"><input type="radio" name="delivery-address" v-model="params.addressId" :value="addr.id" :disabled="submitPending"/><span><strong>{{addr.contact}}　{{handleMobile(addr.mobile)}}</strong><span v-if="addr.isDefault" class="commerce-note">　默认地址</span><span class="commerce-address-line">{{addr.province}}{{addr.city}}{{addr.town}}{{addr.street}}</span></span></label></div>
+        </section>
 
         <!--支付和送货-->
-        <div class="payshipInfo">
-
-          <div class="step-tit">
-            <h5>送货清单</h5>
-          </div>
-          <div class="step-cont">
-            <ul class="send-detail">
-              <li v-for="item in items" :key="item.id" class="sendGoods">
-                <div >
-                  <ul class="yui3-g">
-                    <li class="yui3-u-1-8">
-                      <span><img :src="item.image" width="100" height="100" /></span>
-                    </li>
-                    <li class="yui3-u-7-12">
-                      <div class="desc">{{item.name}}</div>
-                    </li>
-                    <li class="yui3-u-1-12">
-                      <div>&nbsp;</div>
-                      <div class="price">￥{{util.formatPrice(item.newPrice || item.price)}}</div>
-                    </li>
-                    <li class="yui3-u-1-12">
-                      <div style="width: 60px; text-align: right">
-                        <button class="num-btn" @click="incNum(item)">+</button>
-                        <div class="num">
-                          <span>×</span>&nbsp;&nbsp;&nbsp;<input style="width: 22px" type="text" v-model="item.num">
-                        </div>
-                        <button class="num-btn" @click="decNum(item)">-</button>
-                      </div>
-                    </li>
-                    <li class="yui3-u-1-12">
-                      <div class="exit">有货</div>
-                    </li>
-                  </ul>
-                </div>
-              </li>
-              <li></li>
-              <li></li>
-            </ul>
-          </div>
-        </div>
+        <section class="commerce-panel" aria-labelledby="items-title"><h2 id="items-title">商品清单</h2>
+          <p v-if="itemsLoading" role="status">正在加载商品…</p>
+          <div v-else-if="itemsError" class="commerce-error" role="alert">商品加载失败。<button type="button" class="commerce-text-button" @click="getItem">重新加载</button></div>
+          <div v-else-if="!items.length" class="zm-state"><h3>没有待结算商品</h3><p>请从商品详情立即购买，或返回购物车选择商品。</p><a class="commerce-secondary" href="/cart.html">返回购物车</a></div>
+          <article v-else class="commerce-order-item" v-for="item in items" :key="item.id || item.itemId"><a :href="'/item-detail.html?id='+item.itemId"><img v-if="item.image" :src="item.image" :alt="item.name"/><span v-else class="commerce-note">暂无图片</span></a><div><a :href="'/item-detail.html?id='+item.itemId">{{item.name}}</a><p v-if="item.skuInfoUnavailable" class="commerce-note">规格价格待确认</p><p v-else>￥{{util.formatPrice(unitPrice(item))}}</p><p v-if="item.skuInfoUnavailable" class="commerce-error" role="alert">{{item.skuInfoMessage}}<button type="button" class="commerce-text-button" :disabled="itemsLoading || submitPending" @click="getItem">重试核对</button></p><template v-else><p class="commerce-note">库存 {{item.stock == null ? '待确认' : item.stock}}</p><p v-if="!validItem(item)" class="commerce-error">请核对商品状态、库存与数量</p></template></div><div class="commerce-quantity"><button type="button" :aria-label="'减少 '+item.name+' 数量'" @click="decNum(item)" :disabled="submitPending || item.skuInfoUnavailable || item.num <= 1">−</button><input :aria-label="item.name+' 数量'" type="number" v-model.number="item.num" min="1" step="1" :max="item.stock" @blur="normalizeNum(item)" :disabled="submitPending || item.skuInfoUnavailable || item.stock < 1"/><button type="button" :aria-label="'增加 '+item.name+' 数量'" @click="incNum(item)" :disabled="submitPending || item.skuInfoUnavailable || item.num >= item.stock">＋</button></div></article>
+        </section>
 
         <!--优惠券选择-->
-        <div class="step-tit">
-          <h5>优惠券</h5>
-        </div>
-        <div class="step-cont" style="padding: 10px 0;">
+        <section class="commerce-panel">
+          <h2><label for="checkout-coupon">优惠券</label></h2>
+          <p v-if="couponsLoading || itemsLoading" role="status">正在核对可用优惠…</p>
+          <p v-else-if="couponsError" class="commerce-error" role="alert">优惠券加载失败，可重试或不使用优惠券结算。<button type="button" class="commerce-text-button" @click="loadCoupons">重新加载</button></p>
           <div class="coupon-select">
-            <select v-model="selectedCouponId" @change="onCouponChange">
+            <select id="checkout-coupon" v-model="selectedCouponId" @change="onCouponChange" :disabled="submitPending || couponsLoading || couponsError || itemsLoading || itemsError || !items.length">
               <option :value="null">不使用优惠券</option>
               <option v-for="c in availableCoupons" :key="c.id" :value="c.id">
-                {{c.type===1 ? '满减券 减¥' + (c.discountValue/100).toFixed(0) : '折扣券 ' + (c.discountValue/10).toFixed(1) + '折'}}
-                - {{c.name}}（满¥{{(c.thresholdAmount/100).toFixed(0)}}元{{c.scopeType===2 ? '，部分商品' : ''}}）
+                {{c.type===1 ? '满减券 减¥' + util.formatPrice(c.discountValue) : '折扣券 ' + (c.discountValue/10).toFixed(1) + '折'}}
+                - {{c.name}}（满¥{{util.formatPrice(c.thresholdAmount)}}元{{c.scopeType===2 ? '，部分商品' : ''}}）
               </option>
             </select>
             <div class="coupon-info" v-if="selectedCoupon">
-              <template v-if="totalFeeFen < (selectedCoupon.thresholdAmount || 0)">
-                未达满减门槛，需满{{(selectedCoupon.thresholdAmount / 100).toFixed(0)}}元
+              <template v-if="couponBaseFeeFen < (selectedCoupon.thresholdAmount || 0)">
+                未达到使用门槛，需满{{util.formatPrice(selectedCoupon.thresholdAmount)}}元
               </template>
               <template v-else>
-                {{selectedCoupon.type===1 ? '满减' + (selectedCoupon.discountValue/100).toFixed(0) + '元' : (selectedCoupon.discountValue/10) + '折折扣'}}
+                {{selectedCoupon.type===1 ? '满减' + util.formatPrice(selectedCoupon.discountValue) + '元' : (selectedCoupon.discountValue/10) + '折折扣'}}
                 ，可优惠 <b>￥{{discountAmount}}</b>
               </template>
             </div>
-            <div v-if="availableCoupons.length === 0" style="font-size:13px;color:#999;margin-top:4px;">暂无可用优惠券</div>
+            <div v-if="!couponsLoading && !couponsError && !itemsLoading && !itemsError && availableCoupons.length === 0" class="commerce-note">暂无可用优惠券</div>
           </div>
-          <div class="hr"></div>
-        </div>
+        </section>
+    </div>
+    <aside class="commerce-summary" aria-label="订单摘要"><h2>订单摘要</h2>
+      <p v-if="itemsLoading" role="status">正在核对金额…</p><p v-else-if="itemsError || !items.length" class="commerce-note">选择商品后显示金额。</p><p v-else-if="skuInfoPending" class="commerce-note" role="status">商品规格暂无法确认，金额待确认。</p>
+      <template v-else><div class="commerce-row"><span>{{items.length}} 件商品</span><span>￥{{totalPrice}}</span></div><div class="commerce-row"><span>优惠券</span><span>−￥{{discountAmount}}</span></div><p class="commerce-note">订单金额以提交后的订单为准。</p><div class="commerce-row"><span>应付金额</span><strong class="commerce-money">￥{{payPrice}}</strong></div></template>
+      <div class="commerce-delivery"><h3>寄送至</h3><p>{{address || '请选择收货地址'}}</p></div>
+      <p v-if="submitError" class="commerce-error" role="alert">{{submitError}}</p>
+      <div v-if="checkoutState" class="commerce-note" role="status">
+        <p>{{checkoutState.orderId ? '上一笔订单已确认，可查看或重新购买。' : '上一笔提交结果待确认，请重试原提交，不要重复创建。'}}</p>
+        <button type="button" class="commerce-text-button" :disabled="submitPending" @click="retryCheckout">{{checkoutState.orderId ? '查看上一笔订单' : '重试上一笔提交'}}</button>
+        <button v-if="checkoutState.orderId" type="button" class="commerce-text-button" :disabled="submitPending" @click="beginNewCheckout">重新购买</button>
       </div>
+      <button type="button" class="commerce-primary" :disabled="!canSubmit || submitPending" @click="toPay">{{submitPending ? '正在提交订单…' : '提交订单'}}</button><a class="commerce-back" href="/cart.html">返回购物车</a>
+    </aside>
     </div>
-    <div class="order-summary">
-      <div class="static fr">
-        <div class="list">
-          <span><i class="number">{{items.length}}</i>件商品，总金额:</span>
-          <em class="allprice">¥{{totalPrice}}</em>
-        </div>
-        <div class="list">
-          <span>优惠券：</span>
-          <em class="money">-¥{{discountAmount}}</em>
-        </div>
-        <div class="list">
-          <span>运费：</span>
-          <em class="transport">0.00</em>
-        </div>
-      </div>
-    </div>
-    <div class="clearfix trade">
-      <div class="fc-price">应付金额:　<span class="price">¥{{payPrice}}</span></div>
-      <div class="fc-receiverInfo">寄送至: {{address}}</div>
-    </div>
-    <div class="submit">
-      <a class="sui-btn btn-danger btn-xlarge" href="javascript:void(0)" @click="toPay">提交订单</a>
-    </div>
-  </div>
+  </main>
 
   <!-- 新增收货地址弹窗 -->
   <div class="addr-modal-mask" v-if="showAddrModal" @click.self="showAddrModal=false">
     <div class="addr-modal">
       <h3>新增收货地址</h3>
       <div class="form-group">
-        <label>收货人</label>
-        <input v-model="addrForm.contact" placeholder="请输入收货人姓名">
+        <label for="addr-contact">收货人</label>
+        <input id="addr-contact" v-model="addrForm.contact" autocomplete="name" placeholder="请输入收货人姓名">
       </div>
       <div class="form-group">
-        <label>手机号码</label>
-        <input v-model="addrForm.mobile" placeholder="请输入手机号码">
+        <label for="addr-mobile">手机号码</label>
+        <input id="addr-mobile" v-model="addrForm.mobile" type="tel" autocomplete="tel" placeholder="请输入手机号码">
       </div>
       <div class="form-row">
         <div class="form-group">
-          <label>省</label>
-          <input v-model="addrForm.province" placeholder="如：广东">
+          <label for="addr-province">省</label>
+          <input id="addr-province" v-model="addrForm.province" placeholder="如：广东">
         </div>
         <div class="form-group">
-          <label>市</label>
-          <input v-model="addrForm.city" placeholder="如：佛山">
+          <label for="addr-city">市</label>
+          <input id="addr-city" v-model="addrForm.city" placeholder="如：佛山">
         </div>
         <div class="form-group">
-          <label>区/县</label>
-          <input v-model="addrForm.town" placeholder="如：禅城区">
+          <label for="addr-town">区/县</label>
+          <input id="addr-town" v-model="addrForm.town" placeholder="如：禅城区">
         </div>
       </div>
       <div class="form-group">
-        <label>详细地址</label>
-        <input v-model="addrForm.street" placeholder="街道、门牌号等">
+        <label for="addr-street">详细地址</label>
+        <input id="addr-street" v-model="addrForm.street" autocomplete="street-address" placeholder="街道、门牌号等">
       </div>
       <div class="form-group">
         <div class="checkbox-row">
-          <input type="checkbox" v-model="addrForm.isDefault" :true-value="1" :false-value="0">
-          <label style="margin:0">设为默认地址</label>
+          <input id="addr-default" type="checkbox" v-model="addrForm.isDefault" :true-value="1" :false-value="0">
+          <label for="addr-default" style="margin:0">设为默认地址</label>
         </div>
       </div>
       <div class="err-msg" v-if="addrErrMsg">{{addrErrMsg}}</div>
       <div class="btn-row">
         <button class="btn-cancel" @click="showAddrModal=false">取消</button>
-        <button class="btn-submit" @click="submitAddress">保存</button>
+        <button class="btn-submit" :disabled="addressSaving" @click="submitAddress">{{addressSaving ? '正在保存…' : '保存'}}</button>
       </div>
     </div>
   </div>
@@ -218,6 +153,7 @@
   <script src="./js/axios.min.js"></script>
   <script src="js/common.js"></script>
   <script src="js/top.js"></script>
+  <script src="js/checkout-attempt.js"></script>
   <script>
     let orderApp = new Vue({
       el: "#orderApp",
@@ -227,10 +163,17 @@
           paymentTypes: ["支付宝支付", "微信支付", "扣减余额"],
           addressList: [], // 地址列表
           items: [], // 商品信息
+          itemsLoading: true, itemsError: false,
+          itemRequestVersion: 0,
+          addressLoading: true, addressError: false, addressSaving: false,
+          addressRequestVersion: 0,
+          couponsLoading: false, couponsError: false,
+          submitPending: false, submitError: '',
+          checkoutState: null,
           params: {
             details: [],
             paymentType: 3, // 支付方式
-            addressId: 61, // 收货地址的id
+            addressId: null, // 仅选真实返回的收货地址
             couponId: null, // 优惠券ID
           },
           availableCoupons: [],
@@ -246,17 +189,85 @@
         this.user = util.store.get("user-info")
         if(!this.user){
           location.href = "login.html";
+          return;
         }
+        try {
+          this._checkoutUser = String(util.getUserId());
+          this._checkoutClient = CheckoutAttempt.create({
+            storage: sessionStorage, crypto, userId: this._checkoutUser,
+            post: (body, key) => axios.post('/orders', body, {
+              headers: {'Idempotency-Key': key},
+              transformResponse: [CheckoutAttempt.decodeResponse]
+            })
+          });
+          this.checkoutState = this._checkoutClient.current();
+        } catch (error) { this.submitError = error.message || '无法读取下单记录，请检查浏览器存储权限'; }
         // 查询商品
         this.getItem();
         this.getAddress();
-        this.loadCoupons();
       },
       methods: {
-        getItem() {
-          this.items = util.store.get("selectedCarts");
+        async quoteSku(entry, requestedSkuId) {
+          try {
+            const sku = requestedSkuId != null
+              ? await axios.get('/skus/' + encodeURIComponent(requestedSkuId))
+              : await axios.get('/skus/default-by-spu/' + encodeURIComponent(entry.itemId));
+            if (sku == null) {
+              return { ...entry, skuInfoUnavailable: true, skuInfoMessage: '所选规格不存在，价格与库存暂无法确认。' };
+            }
+            const price = Number(sku.price);
+            const stock = Number(sku.stock);
+            if (!sku.id || String(sku.spuId) !== String(entry.itemId)
+                || (requestedSkuId != null && String(sku.id) !== String(requestedSkuId))
+                || Number(sku.status) !== 1 || sku.price == null || !Number.isSafeInteger(price) || price < 0
+                || sku.stock == null || !Number.isSafeInteger(stock) || stock < 0) {
+              return { ...entry, skuInfoUnavailable: true, skuInfoMessage: Number(sku.status) === 0
+                ? '所选规格已下架，暂不能提交订单。' : '所选规格价格、库存或所属商品暂无法确认。' };
+            }
+            return { ...entry, skuId: sku.id, skuPrice: price, stock, skuInfoUnavailable: false, skuInfoMessage: '' };
+          } catch (_) {
+            return { ...entry, skuInfoUnavailable: true, skuInfoMessage: requestedSkuId == null
+              ? '默认规格查询失败，价格与库存暂无法确认。' : '所选规格查询失败，价格与库存暂无法确认。' };
+          }
+        },
+        async quoteOutfitItem(entry) {
+          try {
+            const item = await axios.get('/items/' + encodeURIComponent(entry.itemId));
+            if (!item || String(item.id) !== String(entry.itemId) || Number(item.status) !== 1) throw new Error('商品不可用');
+            return await this.quoteSku({ ...entry, ...item, itemId: item.id, num: entry.num }, entry.skuId);
+          } catch (_) {
+            return { ...entry, skuInfoUnavailable: true, skuInfoMessage: '搭配中的商品暂不可结算，请重试核对。' };
+          }
+        },
+        async getItem() {
+          const requestVersion = ++this.itemRequestVersion;
+          this.itemsLoading = true; this.itemsError = false; this.submitError = '';
+          this.items = []; this.availableCoupons = []; this.selectedCouponId = null; this.params.couponId = null;
+          try {
+            const id = new URLSearchParams(location.search).get('id');
+            if (id) {
+              const item = await axios.get('/items/' + encodeURIComponent(id));
+              if (requestVersion !== this.itemRequestVersion) return;
+              if (!item || !item.id) throw new Error('商品不可用');
+              const requestedSkuId = new URLSearchParams(location.search).get('skuId');
+              const entry = await this.quoteSku({ ...item, itemId: item.id, num: 1 }, requestedSkuId);
+              if (requestVersion === this.itemRequestVersion) this.items = [entry];
+            } else {
+              const selected = util.store.get('selectedCarts');
+              const fromOutfit = !!util.store.get('pendingOutfitOrder');
+              const entries = Array.isArray(selected) ? selected.map(i => ({ ...i, num: Number(i.num) })) : [];
+              const items = await Promise.all(entries.map(entry =>
+                fromOutfit || entry.fromOutfit ? this.quoteOutfitItem(entry) :
+                  { ...entry, cartRowId: entry.id, cartOriginalNum: entry.num }));
+              if (requestVersion === this.itemRequestVersion) this.items = items;
+            }
+          } catch (_) { if (requestVersion === this.itemRequestVersion) this.itemsError = true; }
+          finally { if (requestVersion === this.itemRequestVersion) this.itemsLoading = false; }
+          if (requestVersion === this.itemRequestVersion && !this.itemsError && this.items.length) this.loadCoupons();
         },
         loadCoupons() {
+          if (this.itemsLoading || this.itemsError || !this.items.length) return;
+          this.couponsLoading = true; this.couponsError = false;
           // 查询当前用户可用的优惠券（状态为未使用的）
           axios.get('/coupons/user/available').then(res => {
             let coupons = (res && res.list) || res || [];
@@ -270,16 +281,20 @@
               return true; // 无范围信息默认显示
             });
           }).catch(() => {
-            this.availableCoupons = [];
-          });
+            this.availableCoupons = []; this.couponsError = true;
+            this.selectedCouponId = null; this.params.couponId = null;
+          }).finally(() => { this.couponsLoading = false; });
         },
         onCouponChange() {
           this.params.couponId = this.selectedCouponId;
         },
         getAddress() {
+          const requestVersion = ++this.addressRequestVersion;
+          this.addressLoading = true; this.addressError = false;
           // 根据用户id查询地址列表
           axios.get("/addresses")
             .then(resp => {
+              if (requestVersion !== this.addressRequestVersion) return;
               if(resp && resp.length > 0){
                 this.addressList = resp
                 // 如果当前选中的地址不在列表中，自动选中默认地址或第一个
@@ -289,23 +304,33 @@
                   this.params.addressId = def ? def.id : resp[0].id;
                 }
               }else{
+                this.addressList = [];
                 this.params.addressId = null;
               }
             })
             .catch(err => {
-              console.log("获取地址失败", err);
+              if (requestVersion === this.addressRequestVersion) this.addressError = true;
             }
-            )
+            ).finally(() => {
+              if (requestVersion === this.addressRequestVersion) this.addressLoading = false;
+            });
         },
-        toPay() {
+        async toPay() {
+          if (this.submitPending) return;
+          if (this.canSubmit === false) { this.submitError = '请核对收货地址、商品数量和库存'; return; }
+          this.submitPending = true; this.submitError = '';
           // 发送ajax请求到微服务执行：下单、扣库存
           let details = [];
-          this.items.forEach(({itemId, num}) => {
-            details.push({itemId, num})
+          this.items.forEach(({itemId, num, skuId, cartRowId, cartOriginalNum}) => {
+            const detail = {itemId, num:Number(num)};
+            if (skuId != null) detail.skuId = skuId;
+            if (cartRowId != null) Object.assign(detail, {cartRowId, cartOriginalNum});
+            details.push(detail);
           })
           this.params.details = details;
           // AI 随心搭联动：携带立即下单的搭配记录上下文，订单创建成功后后端标记"已下单"
           const pendingOutfit = util.store.get("pendingOutfitOrder");
+          delete this.params.outfitRecordId; delete this.params.outfitTaskId; delete this.params.outfitIndex;
           if (pendingOutfit) {
             if (pendingOutfit.recordId) this.params.outfitRecordId = pendingOutfit.recordId;
             if (pendingOutfit.taskId) this.params.outfitTaskId = pendingOutfit.taskId;
@@ -313,37 +338,51 @@
               this.params.outfitIndex = pendingOutfit.outfitIndex;
             }
           }
-          axios.post("/orders", this.params)
-            .then(resp => {
-              // 获取订单id
-              let orderId = resp;
-              // 下单成功 → 清除 AI 搭配待下单上下文（已由后端标记"已下单"）
-              if (pendingOutfit) {
-                localStorage.removeItem("pendingOutfitOrder");
-              }
-              // 如果使用了优惠券，调用use接口标记优惠券已使用
-              if (this.params.couponId && orderId) {
-                axios.post('/coupons/' + this.params.couponId + '/use?orderId=' + orderId).catch(err => {
-                  console.log('优惠券使用标记失败', err);
-                });
-              }
-              // 跳转到支付页面
-              location.href = "/pay.html?id=" + orderId
-            })
-            .catch(err => {
-              alert("下单失败，请重试！")
-              console.log(err)
+          return this.submitCheckout(false);
+        },
+        async retryCheckout() {
+          if (this.submitPending) return;
+          this.submitPending = true; this.submitError = '';
+          return this.submitCheckout(true);
+        },
+        async submitCheckout(retry) {
+          try {
+            if (!this._checkoutClient) throw new Error('无法保存下单记录，请检查浏览器存储权限');
+            if (String(util.getUserId()) !== this._checkoutUser) throw new Error('登录账号已变化，请刷新页面后核对订单');
+            const orderId = await (retry ? this._checkoutClient.retry() : this._checkoutClient.submit(this.params));
+            const submitted = this._checkoutClient.current().payload;
+            const pendingOutfit = util.store.get('pendingOutfitOrder');
+            if (pendingOutfit && ((submitted.outfitRecordId && String(submitted.outfitRecordId) === String(pendingOutfit.recordId))
+                || (submitted.outfitTaskId && submitted.outfitTaskId === pendingOutfit.taskId && submitted.outfitIndex === pendingOutfit.outfitIndex))) {
+              localStorage.removeItem('pendingOutfitOrder');
+            }
+            if (submitted.couponId) axios.post('/coupons/' + submitted.couponId + '/use?orderId=' + orderId).catch(err => {
+              console.log('优惠券使用标记失败', err);
             });
+            location.href = '/pay.html?id=' + orderId;
+          } catch (error) {
+            this.submitError = (error.response && error.response.data && error.response.data.msg) || error.message || '订单结果未确认，请重试原提交';
+          } finally {
+            this.submitPending = false;
+            try { this.checkoutState = this._checkoutClient ? this._checkoutClient.current() : null; } catch (_) { /* Keep the storage error; do not discard an unknown attempt. */ }
+          }
+        },
+        beginNewCheckout() {
+          try { this._checkoutClient.beginNew(); this.checkoutState = null; this.submitError = ''; }
+          catch (error) { this.submitError = error.message; }
         },
         handleMobile(mobile) {
+          mobile = String(mobile || '');
           return mobile.substring(0, 4) + "****" + mobile.substring(8, 11)
         },
         incNum(item) {
+          if (this.submitPending) return;
           if (item.num < item.stock) {
             item.num++
           }
         },
         decNum(item) {
+          if (this.submitPending) return;
           if (item.num > 1) {
             item.num--
           }
@@ -358,24 +397,40 @@
           this.showAddrModal = true;
         },
         submitAddress() {
+          if (this.addressSaving) return;
           this.addrErrMsg = '';
-          const f = this.addrForm;
+          const source = this.addrForm;
+          const f = Object.assign({}, source, {
+            contact: String(source.contact || '').trim(),
+            mobile: String(source.mobile || '').trim(),
+            province: String(source.province || '').trim(),
+            city: String(source.city || '').trim(),
+            town: String(source.town || '').trim(),
+            street: String(source.street || '').trim(),
+          });
+          this.addrForm = f;
           if (!f.contact) { this.addrErrMsg = '请输入收货人姓名'; return; }
-          if (!f.mobile || !/^1\d{10}$/.test(f.mobile)) { this.addrErrMsg = '请输入正确的手机号码'; return; }
+          if (!/^1[3-9]\d{9}$/.test(f.mobile)) { this.addrErrMsg = '请输入正确的手机号码'; return; }
           if (!f.province) { this.addrErrMsg = '请输入省份'; return; }
           if (!f.city) { this.addrErrMsg = '请输入城市'; return; }
           if (!f.town) { this.addrErrMsg = '请输入区/县'; return; }
           if (!f.street) { this.addrErrMsg = '请输入详细地址'; return; }
+          this.addressSaving = true;
           axios.post('/addresses', f).then(() => {
             this.showAddrModal = false;
             this.addrForm = { contact: '', mobile: '', province: '', city: '', town: '', street: '', isDefault: 0 };
             this.getAddress();
           }).catch(err => {
             this.addrErrMsg = (err.response && err.response.data && err.response.data.msg) || '新增地址失败';
-          });
+          }).finally(() => { this.addressSaving = false; });
         },
+        unitPrice(item) { return item.skuInfoUnavailable ? null : item.skuPrice != null ? item.skuPrice : item.newPrice != null ? item.newPrice : item.price; },
+        validItem(item) { return !item.skuInfoUnavailable && !!item.itemId && Number.isInteger(Number(item.num)) && Number(item.num) > 0 && item.stock != null && Number(item.num) <= item.stock && this.unitPrice(item) != null && (item.status == null || item.status === 1); },
+        normalizeNum(item) { if (!Number.isInteger(Number(item.num)) || Number(item.num) < 1) item.num = 1; else if (item.stock > 0 && item.num > item.stock) item.num = item.stock; },
       },
       computed: {
+        skuInfoPending() { return this.items.some(i => i.skuInfoUnavailable); },
+        canSubmit() { return !this.itemsLoading && !this.itemsError && !this.addressLoading && !this.addressError && !this.addressSaving && !this.couponsLoading && this.items.length > 0 && this.items.every(i => this.validItem(i)) && this.addressList.some(a => a.id === this.params.addressId); },
         address() {
           const address = this.addressList.find(addr => addr.id === this.params.addressId);
           if(!address){
@@ -388,14 +443,14 @@
         totalPrice() {
           let total = 0;
           this.items.forEach(i => {
-            total += ((i.newPrice || i.price) * i.num)
+            total += (this.unitPrice(i) * (Number.isInteger(Number(i.num)) && Number(i.num) > 0 ? Number(i.num) : 0))
           })
           return util.formatPrice(total);
         },
         totalFeeFen() {
           let total = 0;
           this.items.forEach(i => {
-            total += ((i.newPrice || i.price) * i.num)
+            total += (this.unitPrice(i) * (Number.isInteger(Number(i.num)) && Number(i.num) > 0 ? Number(i.num) : 0))
           })
           return total;
         },
@@ -404,23 +459,31 @@
           const sid = String(this.selectedCouponId);
           return this.availableCoupons.find(c => String(c.id) === sid);
         },
-        discountAmount() {
-          if (!this.selectedCoupon) return '0.00';
+        couponBaseFeeFen() {
+          if (!this.selectedCoupon || this.selectedCoupon.scopeType !== 2) return this.totalFeeFen;
+          const eligibleItemIds = new Set((this.selectedCoupon.itemIds || []).map(id => String(id)));
+          return this.items.reduce((total, item) => {
+            if (!eligibleItemIds.has(String(item.itemId))) return total;
+            const quantity = Number.isInteger(Number(item.num)) && Number(item.num) > 0 ? Number(item.num) : 0;
+            return total + this.unitPrice(item) * quantity;
+          }, 0);
+        },
+        discountFeeFen() {
+          if (!this.selectedCoupon) return 0;
           const c = this.selectedCoupon;
           if (c.type === 1) {
-            if (this.totalFeeFen < (c.thresholdAmount || 0)) return '0.00';
-            return util.formatPrice(c.discountValue);
+            if (this.couponBaseFeeFen < (c.thresholdAmount || 0)) return 0;
+            return c.discountValue;
           } else if (c.type === 2) {
-            if (this.totalFeeFen < (c.thresholdAmount || 0)) return '0.00';
-            const discount = Math.round(this.totalFeeFen * (100 - c.discountValue) / 100);
-            return util.formatPrice(discount);
+            if (this.couponBaseFeeFen < (c.thresholdAmount || 0)) return 0;
+            const discount = Math.floor(this.couponBaseFeeFen * (100 - c.discountValue) / 100);
+            return discount;
           }
-          return '0.00';
+          return 0;
         },
+        discountAmount() { return util.formatPrice(this.discountFeeFen); },
         payPrice() {
-          const total = parseFloat(this.totalPrice);
-          const discount = parseFloat(this.discountAmount);
-          return Math.max(0, total - discount).toFixed(2);
+          return util.formatPrice(Math.max(0, this.totalFeeFen - this.discountFeeFen));
         }
       }
     });

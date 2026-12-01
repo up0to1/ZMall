@@ -8,6 +8,8 @@ target/
 *.ctxt
 .mtj.tmp/
 hs_err_pid*
+replay_pid*
+*.hprof
 
 # ===== IDE =====
 .idea/
@@ -32,7 +34,15 @@ Thumbs.db
 dependency-reduced-pom.xml
 
 # ===== Database SQL =====
-db/
+/db/*
+!/db/README.md
+!/db/CHANGELOG.md
+!/db/version-manifest.json
+!/db/migrations/
+/db/migrations/*
+!/db/migrations/*.sql
+!/db/migrations/optional/
+!/db/migrations/optional/*.sql
 
 # ===== Logs =====
 zmall/logs/
@@ -40,9 +50,10 @@ logs/
 
 # ===== Nginx =====
 zmall-nginx/logs/
+/zmall-nginx/*.exe
 
 # ===== Nacos =====
-nacos/
+/nacos/
 
 # ===== WorkBuddy（本地 AI 助手记忆，不上传）=====
 .workbuddy/
@@ -50,7 +61,7 @@ nacos/
 # ===== Sentinel =====
 sentinel-dashboard.jar
 
-# ===== Java 资源默认保留在本机，仅公开以下三项 =====
+# ===== Java 资源：默认排除本机服务配置，放行已核对的源码资源 =====
 **/resources/**
 !/zmall/hm-common/src/main/resources/META-INF/
 !/zmall/hm-common/src/main/resources/META-INF/spring.factories
@@ -60,7 +71,12 @@ sentinel-dashboard.jar
 # ===== Python (zmall-ai) =====
 # 环境配置文件（含密码等敏感信息，不上传；.env.example 是示例文件，保留）
 .env
-**/.env
+.env.*
+*.env
+# 仅提交不含真实凭据的配置样例。
+!.env.example
+!.env.sample
+!.env.template
 # Python 编译缓存
 __pycache__/
 *.py[cod]
@@ -79,16 +95,18 @@ htmlcov/
 .mypy_cache/
 .pyre/
 
-# ===== 运行时上传数据（商品图/模特图，含用户数据，不上传）=====
-zmall-nginx/html/uploads/
+# ===== JavaScript dependencies =====
+node_modules/
+# 本地验收截图、浏览器报告和发布校验清单；README 插图存放在 assets/。
+/artifacts/
+/.npm-cache/
+/.playwright-cli/
+/playwright-report/
+/playwright/.auth/
+/.codex-image-audit-stage-*/
+/.tmp-version-tests/
 
-# ===== AI 核心创新代码（不完全开源，收窄范围）=====
-# LLM 提示词（多 Agent 决策 Prompt，最核心创意，不上传）
-zmall-ai/ai-models/app/prompts/
-# 模型封装（VTON 链式换装 / 图生图穿戴 / Embedding / LLM 调用细节，不上传）
-zmall-ai/shared/model_client/
-
-# Public test source and local Playwright outputs
+# ===== 公开性能测试与 Playwright 源码，运行数据留在本机 =====
 /tests/*
 !/tests/performance/
 !/tests/browser/
@@ -100,8 +118,29 @@ zmall-ai/shared/model_client/
 !/tests/live/*.cjs
 !/tests/live/README.md
 *.jtl
-node_modules/
-/artifacts/
-/playwright-report/
-/playwright/.auth/
+
+# ===== Private keys / keystores（不限于 resources 目录）=====
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.pem
+*.key
+
+# ===== 运行时上传数据（商品图/模特图，含用户数据，不上传）=====
+zmall-nginx/html/uploads/
+
+# Deployment credentials, generated resources and data stay local.
+/deploy/runtime/
+/deploy/build-resources/
 /deploy/backups/
+/deploy/restore-*/
+/deploy/vendor/*.ez
+/deploy/.venv/
+/deploy/env/*.env
+# env/ 同名目录默认被虚拟环境规则忽略，单独放行部署配置样例。
+!/deploy/env/
+/deploy/env/*
+!/deploy/env/*.example
+!/deploy/env/*.sample
+!/deploy/env/*.template

@@ -1,0 +1,16 @@
+{
+  "verified_on": "2026-10-14",
+  "platform": "linux/amd64",
+  "images": {
+    "MYSQL_IMAGE": "mysql@sha256:23818b7d7de427096ab1427b2e3d9d5e14a5b933f9a4431a482d6414bc879091",
+    "REDIS_IMAGE": "redis@sha256:02419de7eddf55aa5bcf49efb74e88fa8d931b4d77c07eff8a6b2144472b6952",
+    "RABBITMQ_BASE_IMAGE": "rabbitmq@sha256:e582c0bc7766f3342496d8485efb5a1df782b5ce3886ad017e2eaae442311f69",
+    "NACOS_IMAGE": "nacos/nacos-server@sha256:00774155ca5816f81d8bdc9e3a73d2f41f40542c3bc47bbce7791d1cec9d3fae",
+    "SEATA_IMAGE": "seataio/seata-server@sha256:90c7bae99eba72cdf42847b4812b2b03ade16eebfa33b87badd22a122542d647",
+    "QDRANT_IMAGE": "qdrant/qdrant@sha256:74d60f1d452520c8af3ac41a1e7e671ca7fb3b7569b8728af523136a2019a878",
+    "NGINX_IMAGE": "nginx@sha256:30f1c0d78e0ad60901648be663a710bdadf19e4c10ac6782c235200619158284",
+    "MAVEN_IMAGE": "maven@sha256:8d3b35643e52d707b16a3e9b52698be1b75c2b45beb5d0e37d35e881f0a18ced",
+    "JAVA_IMAGE": "eclipse-temurin@sha256:be8d8e027edb207856d5b49e331e917b0040e87b2721fed74d1142462c92162f",
+    "PYTHON_IMAGE": "python@sha256:081075da77b2b55c23c088251026fb69a7b2bf92471e491ff5fd75c192fd38e5"
+  }
+}

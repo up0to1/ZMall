@@ -9,6 +9,8 @@ import org.springframework.web.multipart.MultipartFile;
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
 import java.util.Arrays;
 import java.util.HashSet;
 import java.util.Set;
@@ -117,20 +119,53 @@ public class LocalFileStorage implements FileStorageStrategy {
         if (filePath == null || filePath.isEmpty()) {
             return;
         }
-        // 从URL路径转换为物理路径
+        if (!owns(filePath)) throw new IllegalArgumentException("拒绝删除上传目录之外的文件");
         String relativePath = filePath;
-        if (filePath.startsWith(uploadProperties.getUrlPrefix())) {
-            relativePath = filePath.substring(uploadProperties.getUrlPrefix().length());
+        String prefix = uploadProperties.getUrlPrefix();
+        if (!prefix.startsWith("/")) prefix = "/" + prefix;
+        if (!prefix.endsWith("/")) prefix += "/";
+        if (relativePath.startsWith(prefix)) relativePath = relativePath.substring(prefix.length());
+        else if (relativePath.startsWith("uploads/")) relativePath = relativePath.substring("uploads/".length());
+        else if (relativePath.startsWith("/uploads/")) relativePath = relativePath.substring("/uploads/".length());
+        else throw new IllegalArgumentException("仅允许删除上传目录中的文件");
+        if (relativePath.indexOf('\\') >= 0 || relativePath.indexOf(':') >= 0) {
+            throw new IllegalArgumentException("无效的文件路径");
         }
 
-        File file = new File(uploadProperties.getBasePath(), relativePath);
-        if (file.exists()) {
-            if (file.delete()) {
-                log.info("文件删除成功: {}", filePath);
-            } else {
-                log.warn("文件删除失败: {}", filePath);
+        Path base = Paths.get(uploadProperties.getBasePath()).toAbsolutePath().normalize();
+        if (!Files.exists(base)) return;
+        Path target = base.resolve(relativePath).normalize();
+        if (!target.startsWith(base)) throw new IllegalArgumentException("文件路径超出上传目录");
+        try {
+            Path realBase = base.toRealPath();
+            Path parent = target.getParent();
+            if (parent != null && Files.exists(parent) && !parent.toRealPath().startsWith(realBase)) {
+                throw new IllegalArgumentException("文件路径不能穿过上传目录符号链接");
             }
+            if (Files.deleteIfExists(target)) log.info("文件删除成功: {}", filePath);
+        } catch (IOException e) {
+            throw new RuntimeException("文件删除失败", e);
         }
+    }
+
+    @Override
+    public boolean owns(String filePath) {
+        if (filePath == null || filePath.isBlank() || filePath.contains("://")) return false;
+        String relativePath = filePath;
+        String prefix = uploadProperties.getUrlPrefix();
+        if (!prefix.startsWith("/")) prefix = "/" + prefix;
+        if (!prefix.endsWith("/")) prefix += "/";
+        if (relativePath.startsWith(prefix)) relativePath = relativePath.substring(prefix.length());
+        else if (relativePath.startsWith("uploads/")) relativePath = relativePath.substring("uploads/".length());
+        else if (relativePath.startsWith("/uploads/")) relativePath = relativePath.substring("/uploads/".length());
+        else return false;
+        if (relativePath.isBlank() || relativePath.indexOf('\\') >= 0 || relativePath.indexOf(':') >= 0
+                || relativePath.startsWith("/")) return false;
+        for (String segment : relativePath.split("/")) {
+            if (segment.isBlank() || ".".equals(segment) || "..".equals(segment)) return false;
+        }
+        Path base = Paths.get(uploadProperties.getBasePath()).toAbsolutePath().normalize();
+        return base.resolve(relativePath).normalize().startsWith(base);
     }
 
     @Override

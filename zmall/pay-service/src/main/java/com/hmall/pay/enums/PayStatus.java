@@ -9,6 +9,8 @@ public enum PayStatus {
     TRADE_CLOSED(2, "已关闭"),
     TRADE_SUCCESS(3, "支付成功"),
     TRADE_FINISHED(3, "支付成功"),
+    PROCESSING(4, "余额扣款处理中"),
+    UNKNOWN(5, "余额扣款结果未知"),
     ;
     private final int value;
     private final String desc;

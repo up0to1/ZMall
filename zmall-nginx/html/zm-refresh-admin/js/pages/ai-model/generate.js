@@ -18,23 +18,24 @@ Vue.component('ai-model-generate-page', {
     <div>
       <div class="page-card">
         <div class="page-header">
-          <h3>AI 模特图生成</h3>
+          <h3>AI 模特图生成 · 调整中</h3>
           <el-button type="text" icon="el-icon-tickets" @click="goTasks">查看任务列表</el-button>
         </div>
+        <zma-request-state :requests="zmaRequests"></zma-request-state>
 
         <!-- v3.2：credits 余额条（与 AI 随心搭共享 user_id 配额池） -->
-        <el-alert :type="creditsBalance < requiredCredits ? 'warning' : 'success'"
+        <el-alert :type="!zmaCreditsKnown ? 'info' : creditsBalance < requiredCredits ? 'warning' : 'success'"
                   :closable="false" style="margin-bottom:16px;">
           <template slot="title">
-            <span>Credits 余额：<strong>{{ creditsBalance }}</strong>（当前模式需扣 <strong>{{ requiredCredits }}</strong> credits）</span>
+            <span>Credits 余额：<strong>{{ zmaCreditsKnown ? creditsBalance : '未知' }}</strong>（当前模式需扣 <strong>{{ requiredCredits }}</strong> credits）</span>
             <el-button type="text" style="margin-left:12px;"
-                       @click="showRechargeDialog = true">💎 充值</el-button>
+                       :disabled="!zmaCreditsKnown" @click="showRechargeDialog = true">充值</el-button>
           </template>
         </el-alert>
 
         <el-alert type="info" :closable="false" style="margin-bottom:16px;">
           <template slot="title">
-            <strong>使用流程：</strong>选模式 → 选商品（最多 {{ maxItems }} 件）→ 选系统模特图 → 提交生成 → 评分 → 发布到商品主图
+            <strong>使用流程：</strong>选模式 → 选商品（最多 {{ maxItems }} 件）→ 选系统模特图 → 提交生成 → 评分 → 发布到商品详情图
           </template>
         </el-alert>
 
@@ -42,14 +43,14 @@ Vue.component('ai-model-generate-page', {
         <el-card shadow="never" style="margin-bottom:16px;">
           <div slot="header">
             <span>生成模式</span>
-            <span style="color:#909399;font-size:12px;margin-left:8px;">v5 多图模式</span>
+            <span style="color:#666666;font-size:12px;margin-left:8px;">v5 多图模式</span>
           </div>
           <el-radio-group v-model="generationMode" @change="handleModeChange" size="small">
             <el-radio-button label="single">单图模式</el-radio-button>
             <el-radio-button label="multi_pose">多姿势模式（同脸同妆造同服装）</el-radio-button>
             <el-radio-button label="multi_outfit">多换装模式（同脸同妆造不同服装）</el-radio-button>
           </el-radio-group>
-          <div style="margin-top:12px;font-size:12px;color:#606266;line-height:1.6;">
+          <div style="margin-top:12px;font-size:12px;color:#666666;line-height:1.6;">
             <span v-if="generationMode === 'single'">
               <strong>单图模式：</strong>1 件下装 + 1 件上装搭配，生成 1 张模特图，扣 5 credits（约 30-90s）
             </span>
@@ -61,10 +62,10 @@ Vue.component('ai-model-generate-page', {
             </span>
           </div>
           <div v-if="generationMode === 'multi_pose'" style="margin-top:12px;display:flex;align-items:center;">
-            <span style="font-size:13px;margin-right:8px;">姿势数量：</span>
-            <el-input-number v-model="poseCount" :min="2" :max="4" :step="1" size="small"
+            <span style="font-size:14px;margin-right:8px;">姿势数量：</span>
+            <el-input-number aria-label="姿势数量" v-model="poseCount" :min="2" :max="4" :step="1" size="small"
                              @change="handlePoseCountChange"></el-input-number>
-            <span style="font-size:12px;color:#909399;margin-left:8px;">推荐 3 个姿势（如：正面站立/坐姿/侧身）</span>
+            <span style="font-size:12px;color:#666666;margin-left:8px;">推荐 3 个姿势（如：正面站立/坐姿/侧身）</span>
           </div>
         </el-card>
 
@@ -75,10 +76,10 @@ Vue.component('ai-model-generate-page', {
             <el-button style="float:right" type="primary" size="mini" icon="el-icon-plus"
                        @click="openItemPicker">添加商品</el-button>
           </div>
-          <div v-if="selectedItems.length === 0" style="color:#999;text-align:center;padding:20px;">
+          <div v-if="selectedItems.length === 0" style="color:#666666;text-align:center;padding:20px;">
             暂未选择商品，点击右上角"添加商品"
           </div>
-          <el-table v-else :data="selectedItems" border size="small">
+          <el-table :empty-text="zmaEmptyText" v-else :data="selectedItems" border size="small">
             <el-table-column label="图片" width="120" align="center">
               <template slot-scope="scope">
                 <el-image v-if="scope.row.image" :src="scope.row.image"
@@ -104,30 +105,34 @@ Vue.component('ai-model-generate-page', {
         <!-- 步骤 2：选模特图 -->
         <el-card shadow="never" style="margin-bottom:16px;">
           <div slot="header">
-            <span>② 选择系统模特图 <span v-if="selectedModel" style="color:#67c23a;font-size:13px;">✓ 已选 ID: {{ selectedModel.id }}</span></span>
+            <span>② 选择系统模特图 <span v-if="selectedModel" style="color:#171717;font-size:14px;">✓ 已选 ID: {{ selectedModel.id }}</span></span>
             <el-button style="float:right" type="text" @click="goSystemImages">管理模特图池 →</el-button>
           </div>
           <div class="search-bar" style="margin-bottom:12px;">
-            <el-select v-model="modelFilter.gender" placeholder="性别" size="small" clearable style="width:120px">
+            <el-select v-model="modelFilter.gender" aria-label="性别" placeholder="性别" size="small" clearable style="width:120px">
               <el-option label="男" value="male"></el-option>
               <el-option label="女" value="female"></el-option>
             </el-select>
-            <el-select v-model="modelFilter.skinTone" placeholder="肤色" size="small" clearable style="width:120px">
+            <el-select v-model="modelFilter.skinTone" aria-label="肤色" placeholder="肤色" size="small" clearable style="width:120px">
               <el-option label="白皙" value="fair"></el-option>
               <el-option label="小麦" value="wheat"></el-option>
               <el-option label="深色" value="dark"></el-option>
             </el-select>
-            <el-button type="primary" size="small" icon="el-icon-search" @click="loadModels">筛选</el-button>
+            <el-button type="primary" size="small" icon="el-icon-search" @click="applyModelFilter">筛选</el-button>
             <el-button size="small" @click="resetModelFilter">重置</el-button>
           </div>
           <div v-loading="modelLoading" style="min-height:120px;">
-            <div v-if="models.length === 0 && !modelLoading" style="color:#999;text-align:center;padding:20px;">
+            <div v-if="modelShapeError && !modelLoading" role="alert" style="color:#171717;text-align:center;padding:20px;">
+              {{ modelShapeError }}
+              <el-button type="text" @click="loadModels">重试</el-button>
+            </div>
+            <div v-else-if="models.length === 0 && !modelLoading && !zmaUnknown" style="color:#666666;text-align:center;padding:20px;">
               暂无模特图，请先到"管理模特图池"上传
             </div>
             <div style="display:grid;grid-template-columns:repeat(5,1fr);gap:12px;">
               <div v-for="m in models" :key="m.id"
                    class="model-pick-card" :class="{active: selectedModel && selectedModel.id === m.id}"
-                   @click="selectModel(m)">
+                   role="button" tabindex="0" :aria-label="'选择模特图 ' + m.id" :aria-pressed="String(!!selectedModel && selectedModel.id === m.id)" @keydown.enter="selectModel(m)" @keydown.space.prevent="selectModel(m)" @click="selectModel(m)">
                 <img :src="m.imageUrl" :alt="'模特图 ' + m.id" v-if="m.imageUrl"/>
                 <div v-else class="no-image">无图</div>
                 <div class="model-meta">
@@ -154,7 +159,7 @@ Vue.component('ai-model-generate-page', {
                        @click="submitGenerate" style="padding:12px 48px;font-size:16px;">
               {{ submitting ? '提交中...' : '生成 AI 模特图' }}
             </el-button>
-            <div style="font-size:12px;color:#909399;margin-top:8px;">
+            <div style="font-size:12px;color:#666666;margin-top:8px;">
               需选 1-4 件商品 + 1 张模特图；提交后任务在后台生成，可继续操作其他事项
             </div>
           </div>
@@ -164,10 +169,10 @@ Vue.component('ai-model-generate-page', {
         <el-card v-if="result || failed" shadow="never" style="margin-top:16px;">
           <div slot="header">
             <span>生成结果</span>
-            <span v-if="result" style="color:#67c23a;margin-left:8px;font-size:13px;">✓ 任务 {{ result.taskId }}</span>
-            <span v-if="failed" style="color:#f56c6c;margin-left:8px;font-size:13px;">✗ 失败</span>
+            <span v-if="result" style="color:#171717;margin-left:8px;font-size:14px;">✓ 任务 {{ result.taskId }}</span>
+            <span v-if="failed" style="color:#171717;margin-left:8px;font-size:14px;">✗ 失败</span>
           </div>
-          <div v-if="failed" style="text-align:center;color:#f56c6c;padding:20px;">
+          <div v-if="failed" style="text-align:center;color:#171717;padding:20px;">
             <div style="font-size:48px;">⚠</div>
             <p>{{ errorMsg }}</p>
             <el-button type="primary" @click="resetResult">重新生成</el-button>
@@ -178,10 +183,10 @@ Vue.component('ai-model-generate-page', {
               <div v-for="(pose, idx) in result.poseResults" :key="'pose-'+idx"
                    style="margin-bottom:20px;padding:12px;background:#fafafa;border-radius:6px;">
                 <div style="display:flex;align-items:center;margin-bottom:8px;">
-                  <strong style="font-size:14px;color:#303133;">姿势 {{ idx + 1 }}</strong>
-                  <span v-if="pose.pose_name" style="margin-left:8px;font-size:13px;color:#606266;">{{ pose.pose_name }}</span>
-                  <span v-if="pose.intent_cn" style="margin-left:8px;font-size:12px;color:#909399;">{{ pose.intent_cn }}</span>
-                  <span v-if="pose.overall_score" style="margin-left:auto;color:#67c23a;font-size:12px;">
+                  <strong style="font-size:14px;color:#333333;">姿势 {{ idx + 1 }}</strong>
+                  <span v-if="pose.pose_name" style="margin-left:8px;font-size:14px;color:#666666;">{{ pose.pose_name }}</span>
+                  <span v-if="pose.intent_cn" style="margin-left:8px;font-size:12px;color:#666666;">{{ pose.intent_cn }}</span>
+                  <span v-if="pose.overall_score" style="margin-left:auto;color:#171717;font-size:12px;">
                     评分: {{ (pose.overall_score * 100).toFixed(1) }}%
                   </span>
                 </div>
@@ -200,15 +205,15 @@ Vue.component('ai-model-generate-page', {
               <div v-for="(scene, idx) in result.sceneResults" :key="'scene-'+idx"
                    style="margin-bottom:20px;padding:12px;background:#fafafa;border-radius:6px;">
                 <div style="display:flex;align-items:center;margin-bottom:8px;flex-wrap:wrap;">
-                  <strong style="font-size:14px;color:#303133;">场景 {{ idx + 1 }}</strong>
-                  <span v-if="scene.decision_reason_cn" style="margin-left:8px;font-size:13px;color:#606266;">
+                  <strong style="font-size:14px;color:#333333;">场景 {{ idx + 1 }}</strong>
+                  <span v-if="scene.decision_reason_cn" style="margin-left:8px;font-size:14px;color:#666666;">
                     {{ scene.decision_reason_cn }}
                   </span>
-                  <span v-if="scene.overall_score" style="margin-left:auto;color:#67c23a;font-size:12px;">
+                  <span v-if="scene.overall_score" style="margin-left:auto;color:#171717;font-size:12px;">
                     评分: {{ (scene.overall_score * 100).toFixed(1) }}%
                   </span>
                 </div>
-                <div v-if="scene.combination && scene.combination.length" style="font-size:12px;color:#909399;margin-bottom:8px;">
+                <div v-if="scene.combination && scene.combination.length" style="font-size:12px;color:#666666;margin-bottom:8px;">
                   商品 ID：{{ scene.combination.join(', ') }}
                 </div>
                 <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:10px;">
@@ -244,7 +249,7 @@ Vue.component('ai-model-generate-page', {
               </el-button>
               <el-button @click="resetResult">重新生成</el-button>
             </div>
-            <div style="margin-top:12px;font-size:12px;color:#909399;text-align:center;">
+            <div style="margin-top:12px;font-size:12px;color:#666666;text-align:center;">
               涉及商品 ID：{{ (result.itemIds || []).join(', ') || '-' }}
             </div>
           </div>
@@ -254,12 +259,16 @@ Vue.component('ai-model-generate-page', {
       <!-- 商品选择模态框 -->
       <el-dialog title="选择商品" :visible.sync="itemPickerVisible" width="800px">
         <div class="search-bar">
-          <el-input v-model="itemSearch.name" placeholder="商品名称" size="small" clearable></el-input>
+          <el-input v-model="itemSearch.name" label="商品名称" placeholder="商品名称" size="small" clearable></el-input>
           <el-button type="primary" size="small" icon="el-icon-search" @click="itemCurrentPage=1;loadItems()">搜索</el-button>
         </div>
-        <el-table :data="itemTableData" border size="small" v-loading="itemLoading"
+        <div v-if="itemLoadError" role="alert" style="margin:8px 0;color:#171717;">
+          商品加载失败，请重试
+          <el-button type="text" size="small" @click="loadItems">重试加载</el-button>
+        </div>
+        <el-table :empty-text="itemLoadError ? '点击“重试加载”重新加载商品' : zmaEmptyText" :data="itemTableData" row-key="id" border size="small" v-loading="itemLoading"
                   @selection-change="onItemSelectionChange" ref="itemTable">
-          <el-table-column type="selection" width="50" :selectable="canSelectItem"></el-table-column>
+          <el-table-column type="selection" width="50" :reserve-selection="true" :selectable="canSelectItem"></el-table-column>
           <el-table-column prop="id" label="ID" width="70" align="center"></el-table-column>
           <el-table-column label="图片" width="120" align="center">
             <template slot-scope="scope">
@@ -331,15 +340,20 @@ Vue.component('ai-model-generate-page', {
       itemPickerVisible: false,
       itemTableData: [],
       itemLoading: false,
+      itemLoadError: false,
       itemTotal: 0,
       itemCurrentPage: 1,
       itemPageSize: 10,
       itemSearch: { name: '' },
       tempSelectedItems: [],       // 模态框内临时选择
+      tempSelectedItemDetails: [], // 跨页选择时保留完整商品数据
+      itemRequestVersion: 0,
 
       // 模特图选择
       models: [],
       modelLoading: false,
+      modelShapeError: '',
+      modelRequestVersion: 0,
       modelTotal: 0,
       modelCurrentPage: 1,
       modelPageSize: 10,
@@ -358,10 +372,11 @@ Vue.component('ai-model-generate-page', {
       showRejectDialog: false,
 
       // v3.2：credits 余额（与 AI 随心搭共享 user_id 配额池，shopId=userId）
-      creditsBalance: 0,
+      creditsBalance: null,
+      creditsRequestVersion: 0,
       // v3.2：充值对话框（后台原生，替代跳转前台）
       showRechargeDialog: false,
-      walletBalance: 0,            // 钱包余额（分）
+      walletBalance: null,         // 未知不转为零
       firstGiftReceived: false,
 
       // v5：多图模式
@@ -399,6 +414,7 @@ Vue.component('ai-model-generate-page', {
       return ' · 单图：1 件下装 + 1 件上装（或 1 件全身套装）';
     },
     canSubmit() {
+      if (!this.zmaCreditsKnown) return false;
       if (this.submitting) return false;
       if (this.selectedItemIds.length === 0 || this.selectedItemIds.length > this.maxItems) return false;
       if (this.creditsBalance < this.requiredCredits) return false;  // v5：按模式所需 credits 校验
@@ -443,11 +459,13 @@ Vue.component('ai-model-generate-page', {
     loadCredits() {
       const userId = this.userId;
       if (!userId) return;
+      const requestVersion = ++this.creditsRequestVersion;
       ZM.http.get('/credits/balance/' + userId).then(res => {
-        this.creditsBalance = (res && res.balance) || 0;
+        if (requestVersion !== this.creditsRequestVersion) return;
+        this.creditsBalance = res && Number.isFinite(res.balance) ? res.balance : null;
         this.firstGiftReceived = !!(res && res.firstGiftReceived);
         // v3.2：walletBalance 是真实 user.balance（分），由后端 queryBalanceInternal 查询填充
-        this.walletBalance = (res && res.walletBalance) || 0;
+        this.walletBalance = res && Number.isFinite(res.walletBalance) ? res.walletBalance : null;
       }).catch(() => {});
     },
     // v3.2：充值成功回调，刷新余额
@@ -458,35 +476,48 @@ Vue.component('ai-model-generate-page', {
     // ===== 商品选择 =====
     openItemPicker() {
       this.itemPickerVisible = true;
+      this.tempSelectedItems = this.selectedItemIds.slice();
+      this.tempSelectedItemDetails = this.selectedItems.map(item => ({ ...item }));
       this.itemCurrentPage = 1;
       this.loadItems();
     },
     loadItems() {
+      const requestVersion = ++this.itemRequestVersion;
       this.itemLoading = true;
+      this.itemLoadError = false;
       // onlyMine=true 强制只查当前商家自己的商品（AI 模特生成只能选本店铺商品）
       const params = { page: this.itemCurrentPage, size: this.itemPageSize, status: 1, onlyMine: true };
       if (this.itemSearch.name) params.name = this.itemSearch.name;
       ZM.http.get('/items/admin/page', { params }).then(res => {
+        if (requestVersion !== this.itemRequestVersion) return;
         this.itemLoading = false;
         // ZM.http 拦截器已 res => res.data，res 即响应体
-        if (res && res.list) {
+        if (res && Array.isArray(res.list)) {
           this.itemTableData = res.list;
           this.itemTotal = res.total || 0;
         } else if (Array.isArray(res)) {
           this.itemTableData = res;
           this.itemTotal = res.length;
+        } else {
+          this.itemTableData = [];
+          this.itemTotal = 0;
+          this.itemLoadError = true;
         }
         // 还原已选中状态
         this.$nextTick(() => {
           if (this.$refs.itemTable) {
             this.itemTableData.forEach(row => {
-              if (this.selectedItemIds.indexOf(row.id) >= 0) {
-                this.$refs.itemTable.toggleRowSelection(row, true);
-              }
+              this.$refs.itemTable.toggleRowSelection(row, this.tempSelectedItems.indexOf(row.id) >= 0);
             });
           }
         });
-      }).catch(() => { this.itemLoading = false; });
+      }).catch(() => {
+        if (requestVersion !== this.itemRequestVersion) return;
+        this.itemLoading = false;
+        this.itemTableData = [];
+        this.itemTotal = 0;
+        this.itemLoadError = true;
+      });
     },
     canSelectItem(row) {
       // 已选 + 当前行的总数不超过当前模式上限（maxItems：single/multi_pose=3，multi_outfit=4）
@@ -494,14 +525,21 @@ Vue.component('ai-model-generate-page', {
       return this.tempSelectedItems.length < this.maxItems;
     },
     onItemSelectionChange(rows) {
-      this.tempSelectedItems = rows.map(r => r.id);
+      const visibleIds = new Set(this.itemTableData.map(row => row.id));
+      const selectedIds = this.tempSelectedItems.filter(id => !visibleIds.has(id));
+      const selectedDetails = this.tempSelectedItemDetails.filter(item => !visibleIds.has(item.id));
+      rows.forEach(row => {
+        selectedIds.push(row.id);
+        selectedDetails.push({ id: row.id, name: row.name, image: row.image, category: row.category, price: row.price });
+      });
+      this.tempSelectedItems = Array.from(new Set(selectedIds));
+      const detailsById = new Map(selectedDetails.map(item => [item.id, item]));
+      this.tempSelectedItemDetails = this.tempSelectedItems.map(id => detailsById.get(id)).filter(Boolean);
     },
     confirmItemPicker() {
-      // 把选中的行数据同步到 selectedItems
-      const selectedRows = this.itemTableData.filter(r => this.tempSelectedItems.indexOf(r.id) >= 0);
-      this.selectedItems = selectedRows.map(r => ({
-        id: r.id, name: r.name, image: r.image, category: r.category, price: r.price,
-      }));
+      // 跨页选择的商品数据由 tempSelectedItemDetails 保留，不局限在当前分页。
+      const detailsById = new Map(this.tempSelectedItemDetails.map(item => [item.id, item]));
+      this.selectedItems = this.tempSelectedItems.map(id => detailsById.get(id)).filter(Boolean);
       this.selectedItemIds = this.selectedItems.map(r => r.id);
       this.itemPickerVisible = false;
     },
@@ -512,23 +550,39 @@ Vue.component('ai-model-generate-page', {
 
     // ===== 模特图选择 =====
     loadModels() {
+      const requestVersion = ++this.modelRequestVersion;
       this.modelLoading = true;
+      this.modelShapeError = '';
       const params = { pageNo: this.modelCurrentPage, pageSize: this.modelPageSize };
       if (this.modelFilter.gender) params.gender = this.modelFilter.gender;
       if (this.modelFilter.skinTone) params.skinTone = this.modelFilter.skinTone;
       ZM.http.get('/items/admin/ai-model/system-images', { params }).then(res => {
+        if (requestVersion !== this.modelRequestVersion) return;
         this.modelLoading = false;
-        if (res && res.list) {
+        if (res && Array.isArray(res.list)) {
           this.models = res.list;
           this.modelTotal = res.total || 0;
         } else if (Array.isArray(res)) {
           this.models = res;
           this.modelTotal = res.length;
+        } else {
+          this.models = [];
+          this.modelTotal = 0;
+          this.modelShapeError = '模特图数据异常，请重试';
         }
-      }).catch(() => { this.modelLoading = false; });
+      }).catch(() => {
+        if (requestVersion !== this.modelRequestVersion) return;
+        this.modelLoading = false;
+        this.models = [];
+        this.modelTotal = 0;
+      });
     },
     resetModelFilter() {
       this.modelFilter = { gender: '', skinTone: '' };
+      this.modelCurrentPage = 1;
+      this.loadModels();
+    },
+    applyModelFilter() {
       this.modelCurrentPage = 1;
       this.loadModels();
     },
@@ -632,6 +686,7 @@ Vue.component('ai-model-generate-page', {
     // 提交成功后留在生成页时，重置选商品和模特图，方便继续提交下一个任务
     resetSelections() {
       this.selectedItems = [];
+      this.selectedItemIds = [];
       this.selectedModel = null;
     },
     resetResult() {
@@ -657,7 +712,7 @@ Vue.component('ai-model-generate-page', {
       this.showPublishDialog = false;
       this.$notify({
         title: '发布成功',
-        message: `模特图已替换商品 ${res.itemId} 的主图`,
+        message: `模特图已添加到商品 ${res.itemId} 的详情图`,
         type: 'success', duration: 3000,
       });
     },

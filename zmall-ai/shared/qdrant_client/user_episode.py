@@ -8,7 +8,7 @@
 
 设计：
 - Collection 名：zmall_user_episode（一个用户多条记录，按时间序列）
-- point_id：uuid（每次 accept 一个新 point，不覆盖）
+- point_id：由用户和任务确定，同一次采纳可安全重试
 - 向量：用 style_tags 文本编码向量（支持"相似风格"检索，P2 可扩展）
 - payload：user_id + accepted_items + style_tags + scene_desc + season + task_id + timestamp
 - 查询：按 user_id scroll + 按 timestamp 降序，取最近 5 条
@@ -96,6 +96,7 @@ class UserEpisodeStore:
         style_tags: list[str] | None = None,
         scene_desc: str | None = None,
         season: str | None = None,
+        accepted_at: str | None = None,
     ) -> bool:
         """记录一次用户采纳搭配的事件
 
@@ -122,8 +123,11 @@ class UserEpisodeStore:
                     "price": it.get("price"),
                 })
 
-            point_id = str(uuid.uuid4())
-            now = datetime.now().isoformat()
+            point_id = str(uuid.uuid5(uuid.NAMESPACE_URL, f"zmall:accepted:{user_id}:{task_id}"))
+            if self.client.retrieve(collection_name=COLLECTION_USER_EPISODE, ids=[point_id],
+                                    with_payload=False, with_vectors=False):
+                return True
+            now = accepted_at or datetime.now().isoformat()
             payload = {
                 "user_id": user_id,
                 "task_id": task_id,
@@ -219,63 +223,55 @@ class UserEpisodeStore:
             )
             return False
 
-    def get_recent_episodes(self, user_id: int, limit: int = MAX_EPISODES_TO_READ) -> list[dict]:
+    def get_recent_episodes(self, user_id: int, limit: int | None = MAX_EPISODES_TO_READ) -> list[dict]:
         """读取用户最近的搭配事件（按时间降序）
 
         用于下次进入"AI 随心搭"时，作为"上次推荐"上下文输入 LLM。
 
         Args:
             user_id: 用户 ID
-            limit: 最多读取条数（默认 5）
+            limit: 最多读取条数（默认 5）；传 None 时交由调用方先按相关性排序
 
         Returns:
             [{accepted_items, style_tags, scene_desc, season, timestamp}, ...]
             按时间降序（最新在前），失败返回空列表
         """
         try:
-            # scroll 按 user_id 过滤，拿最近 limit*3 条（可能含多次反馈，取最新 limit 条不同 task）
-            results, _ = self.client.scroll(
-                collection_name=COLLECTION_USER_EPISODE,
-                scroll_filter=Filter(
-                    must=[FieldCondition(key="user_id", match=MatchValue(value=user_id))]
-                ),
-                limit=limit * 3,  # 多拉一些，前端按 task_id 去重
-                with_payload=True,
-                with_vectors=False,
-            )
-            if not results:
+            if limit is not None and limit <= 0:
                 return []
-
-            episodes = []
-            seen_tasks: set[str] = set()
-            for point in results:
-                payload = point.payload or {}
-                if payload.get("status", "active") != "active":
-                    continue
-                try:
-                    if float(payload.get("confidence", 1.0)) <= 0:
+            latest = {}
+            offset = None
+            while True:
+                results, offset = self.client.scroll(
+                    collection_name=COLLECTION_USER_EPISODE,
+                    scroll_filter=Filter(must=[FieldCondition(key="user_id", match=MatchValue(value=user_id))]),
+                    offset=offset, limit=128, with_payload=True, with_vectors=False,
+                )
+                for point in results:
+                    payload = point.payload or {}
+                    if payload.get("status", "active") != "active":
                         continue
-                except (TypeError, ValueError):
-                    continue
-                task_id = payload.get("task_id")
-                # 同一 task 只保留最新一条（避免一次会话多次 accept 污染）
-                if task_id and task_id in seen_tasks:
-                    continue
-                seen_tasks.add(task_id)
-                episodes.append({
-                    "memory_id": payload.get("memory_id") or str(point.id),
-                    "task_id": task_id,
-                    "accepted_items": payload.get("accepted_items", []),
-                    "style_tags": payload.get("style_tags", []),
-                    "scene_desc": payload.get("scene_desc"),
-                    "season": payload.get("season"),
-                    "timestamp": payload.get("timestamp"),
-                })
-                if len(episodes) >= limit:
+                    try:
+                        if float(payload.get("confidence", 1.0)) <= 0:
+                            continue
+                    except (TypeError, ValueError):
+                        continue
+                    task_id = payload.get("task_id")
+                    entry = {
+                        "memory_id": payload.get("memory_id") or str(point.id),
+                        "task_id": task_id,
+                        "accepted_items": payload.get("accepted_items", []),
+                        "style_tags": payload.get("style_tags", []),
+                        "scene_desc": payload.get("scene_desc"),
+                        "season": payload.get("season"),
+                        "timestamp": payload.get("timestamp"),
+                    }
+                    key = task_id or str(point.id)
+                    if key not in latest or (entry["timestamp"] or "") > (latest[key]["timestamp"] or ""):
+                        latest[key] = entry
+                if offset is None:
                     break
-
-            # 按时间降序（最新在前）
-            episodes.sort(key=lambda x: x.get("timestamp") or "", reverse=True)
+            episodes = sorted(latest.values(), key=lambda e: e["timestamp"] or "", reverse=True)[:limit]
             logger.info("[EpisodicMemory] 读取搭配事件: userId=%s, count=%d", user_id, len(episodes))
             return episodes
         except Exception as e:

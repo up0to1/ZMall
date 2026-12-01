@@ -53,7 +53,7 @@ public class User implements Serializable {
     private LocalDateTime updateTime;
 
     /**
-     * 使用状态（1正常 2冻结）
+     * 使用状态（1正常 0冻结）
      */
     private UserStatus status;
 
@@ -63,8 +63,11 @@ public class User implements Serializable {
     private Integer balance;
 
     /**
-     * 用户角色：1-普通用户 2-商家管理员
+     * 用户角色：1-普通用户 2-商家管理员 3-平台管理员（仅受控运维流程授予）
      */
     private Integer role;
+
+    /** Monotonic version used by current-source-authorization audit decisions. */
+    private Long authorityVersion;
 
 }

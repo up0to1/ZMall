@@ -33,3 +33,17 @@ deploy/.venv/Scripts/python.exe deploy/scripts/manage.py --mode container down
 ```
 
 停止命令保留演示数据卷，可在下次启动时继续使用。
+
+### 中断与对账
+
+- **赠送额度**以 Redis 中尚未到期的赠送批次为准。用户服务在余额操作和后台巡检时校正 MySQL 的 `free_credits`，保留历史累计赠送数。恢复备份时，Redis 和 MySQL 应来自同一恢复点。
+- **随心搭生成**在扣额度前登记本轮任务。服务重启后，后台核对未结算任务；中断的生成会显示失败并退回已冻结额度。已成功的生成可重试确认结算。新提交的任务使用此流程。
+- **余额支付**在扣款结果不明时主动查询钱包和订单。需人工复核的支付单可用下面的只读查询定位，随后按原支付单核对扣款、退款和订单明细。
+
+```sql
+SELECT id, biz_order_no, result_code, result_msg, reconcile_attempts, update_time
+FROM `hm-pay`.pay_order
+WHERE is_delete = 0 AND status = 5
+  AND result_code IN ('BALANCE_MANUAL', 'BALANCE_CONFLICT')
+ORDER BY update_time, id;
+```

@@ -248,6 +248,7 @@ async def feedback_product(req: ProductFeedbackRequest, request: Request):
         status_map = {
             "NOT_FOUND": 404,
             "FINISHED": 409,
+            "CART_PENDING": 503,
             "CONCURRENT": 429,
             "ROUND_LIMIT": 403,
         }

@@ -60,14 +60,7 @@
                        v-model="form.phone" @blur="validatePhone" @input="clearError('phone')" autocomplete="tel">
               </div>
               <div id="register-phone-error" class="field-error" aria-live="polite" v-text="errors.phone"></div>
-              <fieldset class="flow-auth-role"><legend>账户类型</legend>
-                <label>
-                  <input type="radio" name="role" v-model="form.role" :value="1" checked> 普通用户
-                </label>
-                <label>
-                  <input type="radio" name="role" v-model="form.role" :value="2"> 商家
-                </label>
-              </fieldset>
+              <p class="zm-auth-unavailable">想开店？注册后可在个人中心申请商家入驻，平台审核通过后即可管理自己的店铺。</p>
               <div class="flow-auth-error" id="auth-message" role="alert" v-text="msg"></div>
               <div class="logined">
                 <button type="submit" class="sui-btn btn-block btn-xlarge btn-danger flow-auth-submit" :disabled="loading">{{loading ? '注册中…' : '注册并登录'}}</button>

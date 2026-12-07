@@ -169,12 +169,16 @@
 .zm-portal .flow-task-content .loginform .input-prepend input { margin:0; height:48px; font:16px/1.6 var(--zm-font); }
 .zm-portal .flow-task-content .loginform input.field-invalid { border-color:var(--zm-error); }
 .zm-portal .flow-task-content .loginform .field-error { min-height:20px; margin:4px 0 12px; font-size:14px; line-height:1.6; color:var(--zm-error); }
+.zm-portal .flow-task-content .loginform .field-error:empty { min-height:0; margin:0 0 18px; }
+.zm-portal .flow-task-content .loginform .auth-remember { display:inline-flex; align-items:center; gap:8px; min-height:32px; font-size:14px; cursor:pointer; }
+.zm-portal .flow-task-content .loginform .auth-remember input { margin:0; accent-color:var(--zm-primary); }
 .zm-portal .flow-task-content .flow-auth-error { color:var(--zm-error); font-size:14px; margin:0 0 12px; overflow-wrap:anywhere; }
 .zm-portal .flow-task-content .flow-auth-error:empty { margin:0; }
 .zm-portal .flow-task-content .flow-auth-submit { width:100%; min-height:48px; padding:12px 16px; border:1px solid var(--zm-primary); background:var(--zm-primary); color:var(--zm-surface); font-size:16px; border-radius:var(--zm-control-radius); box-shadow:none; }
 .zm-portal .flow-task-content .flow-auth-submit:hover:not(:disabled) { background:var(--zm-hover); }
-.zm-portal .flow-task-content .zm-auth-unavailable { font-size:14px; margin:12px 0 24px; padding:0; border:0; }
-.zm-portal .flow-task-content .otherlogin { margin-top:16px; }
+.zm-portal .flow-task-content .zm-auth-unavailable { font-size:13px; line-height:1.6; margin:4px 0 16px; padding:0; border:0; }
+.zm-portal .flow-task-content .otherlogin { display:flex; justify-content:center; margin-top:12px; padding-top:6px; border-top:1px solid var(--zm-border); }
+.zm-portal .flow-task-content .otherlogin .register { position:static; display:inline-flex; align-items:center; gap:4px; color:var(--zm-muted); font-size:14px; }
 .zm-portal .flow-task-content .otherlogin a { display:inline-flex; align-items:center; min-height:44px; text-decoration:underline; text-underline-offset:4px; }
 .zm-portal .flow-task-content .flow-auth-role { display:flex; flex-wrap:wrap; gap:8px 24px; padding:0; margin:0 0 16px; border:0; }
 .zm-portal .flow-task-content .flow-auth-role legend { font-size:14px; font-weight:600; margin-bottom:8px; }

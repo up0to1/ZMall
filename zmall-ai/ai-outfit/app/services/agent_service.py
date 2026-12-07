@@ -36,7 +36,7 @@ from app.api.deps import (
     get_qdrant_searcher, get_embed_client,
 )
 from app.services.generation_recovery import GenerationRecovery, active_run
-from app.services.acceptance_outbox import AcceptanceOutbox
+from app.services.acceptance_outbox import AcceptanceOutbox, PreferenceOutbox
 from app.services.photo_session import PHOTO_SESSION_URL_PREFIX
 from app.services.task_checkpoint import (
     build_task_checkpoint,
@@ -132,6 +132,19 @@ return 1
 # 业务价值：避免用户下次回来又看到上次推荐过的商品；30 天后自动衰减，商品可重推
 # 存储：Redis ZSet，member=item_id，score=最近展示时间戳；按商品粒度衰减
 SEEN_ITEMS_PREFIX = "ai:outfit:seen:"
+_SEEN_WRITE = """
+if redis.call('exists', KEYS[2]) == 1 then return 0 end
+if ARGV[4] ~= '' then
+  if redis.call('get', KEYS[1]) ~= ARGV[4] then return 0 end
+  redis.call('del', KEYS[1])
+end
+redis.call('zremrangebyscore', KEYS[1], '-inf', ARGV[1])
+for i = 5, #ARGV, 2 do
+  redis.call('zadd', KEYS[1], ARGV[i], ARGV[i+1])
+end
+if #ARGV >= 5 then redis.call('expire', KEYS[1], ARGV[3]) end
+return 1
+"""
 SEEN_ITEMS_TTL = 30 * 24 * 3600  # 30 天
 
 # MQ 常量（与 Java 侧 MqConstants 对应，共用 ai.outfit.exchange）
@@ -194,6 +207,7 @@ class AgentService:
     def __init__(self, redis: aioredis.Redis):
         self.redis = redis
         self.acceptance_outbox = AcceptanceOutbox(redis, self._write_accepted_memory)
+        self.preference_outbox = PreferenceOutbox(redis, self._write_preference_memory)
         # 待执行的异步任务集合，防止被 GC 回收（Python 文档要求）
         self.recovery = GenerationRecovery(redis)
         self._pending_tasks: set[asyncio.Task] = set()
@@ -3282,6 +3296,15 @@ class AgentService:
         反馈轮开始前重新读取画像，既保持个性化，又避免使用过期的画像副本。
         画像服务不可用时按空画像继续，节点会自动走无画像降级路径。
         """
+        if "user_dislike_styles" not in state:
+            reader = await get_user_preference_reader()
+            preference = await asyncio.to_thread(reader.get_preference, user_id) or {}
+            parsed = state.get("feedback_parsed") or {}
+            requested = (state.get("want_style_tags") or []) + (parsed.get("want_style_tags") or [])
+            blocked = (preference.get("dislike_styles") or []) + (parsed.get("dislike_styles") or [])
+            state["user_dislike_styles"] = [
+                tag for tag in dict.fromkeys(blocked) if not excludes_style([tag], requested)
+            ]
         if state.get("user_profile"):
             return state
         try:
@@ -3554,6 +3577,12 @@ class AgentService:
 
         return result_ids
 
+    async def _write_preference_memory(self, user_id, operation_id, payload):
+        updater = await get_user_preference_updater()
+        return await updater.apply_preference_event(
+            user_id, operation_id, payload["createdAt"], payload["changes"],
+        )
+
     async def _persist_user_preference(
         self,
         user_id: int,
@@ -3561,26 +3590,20 @@ class AgentService:
         like_styles: list[str] | None = None,
         preferred_price_range: list | dict | None = None,
         dislike_styles: list[str] | None = None,
-    ) -> None:
-        """异步持久化用户偏好到 Qdrant（跨会话累积）
-
-        - fire-and-forget：调用方用 asyncio.create_task 启动，不阻塞主流程
-        - 失败仅记日志：偏好丢失不影响当次推荐
-        - 合并 upsert：与已有记录合并去重
-        - 补齐 dislike_styles 和 preferred_price_range 字段采集
-        """
-        try:
-            updater = await get_user_preference_updater()
-            # upsert_preference 为 async（内部用分布式锁保证原子性）
-            await updater.upsert_preference(
-                user_id,
-                dislike_colors,
-                dislike_styles,
-                like_styles,
-                preferred_price_range,
-            )
-        except Exception as e:
-            logger.warning("持久化用户偏好失败（不影响主流程）: userId=%s, error=%s", user_id, e)
+    ) -> dict:
+        """Register an explicit choice durably before applying its long-term effect."""
+        changes = {key: value for key, value in {
+            "dislike_colors": dislike_colors, "like_styles": like_styles,
+            "preferred_price_range": preferred_price_range, "dislike_styles": dislike_styles,
+        }.items() if value is not None}
+        operation_id = str(uuid.uuid4())
+        receipt = await self.preference_outbox.enqueue_change(
+            user_id, operation_id, changes, datetime.now().isoformat(),
+        )
+        if not receipt:
+            raise RuntimeError("偏好保存请求登记失败，请重试")
+        await self.preference_outbox.drain(member=f"{user_id}:{operation_id}")
+        return await self.preference_outbox.receipt(user_id, operation_id)
 
     async def _accept_feedback(self, task_id, user_id, state, parsed, new_round, task_type, feedback, note):
         outfits = state.get("final_outfits") or state.get("outfit_candidates") or []
@@ -3726,7 +3749,8 @@ class AgentService:
             return []
         try:
             episode_store = await get_user_episode_store()
-            episodes = await asyncio.to_thread(episode_store.get_recent_episodes, user_id, limit=None)
+            episodes = await asyncio.to_thread(episode_store.get_recent_episodes, user_id,
+                                               limit=128, scene_desc=scene_desc)
             episodes = self._filter_relevant_episodes(
                 episodes,
                 style_tags=style_tags,
@@ -3763,19 +3787,8 @@ class AgentService:
             return set()
 
         def scene_terms(value):
-            text = (value or "").strip().casefold()
-            tokens = set(re.findall(r"[a-z0-9]+|[\u4e00-\u9fff]+", text))
-            for occasion, words in (
-                ("面试", ("面试", "interview")), ("通勤", ("通勤", "上班")),
-                ("约会", ("约会",)), ("婚礼", ("婚礼", "婚宴", "wedding")),
-                ("旅行", ("旅行", "旅游", "度假")), ("海边", ("海边", "沙滩")),
-                ("聚会", ("聚会", "聚餐")), ("上课", ("上课",)),
-                ("运动", ("健身", "运动")), ("露营", ("露营",)), ("登山", ("登山", "爬山")),
-            ):
-                if any(word in text for word in words):
-                    tokens.add(occasion)
-            return tokens.difference(("the", "a", "an", "for", "to", "at", "on", "my", "with",
-                                      "今天", "明天", "想穿", "下周"))
+            from shared.memory_policy import positive_scene_tags
+            return set(positive_scene_tags(value))
 
         current_styles = terms(style_tags)
         current_scene = scene_terms(scene_desc)
@@ -3785,7 +3798,7 @@ class AgentService:
             if not isinstance(episode, dict):
                 continue
             episode_styles = terms(episode.get("style_tags"))
-            episode_scene = scene_terms(episode.get("scene_desc"))
+            episode_scene = set(episode.get("scene_tags") or scene_terms(episode.get("scene_desc")))
             episode_categories = terms([
                 item.get("category") for item in episode.get("accepted_items", [])
                 if isinstance(item, dict)
@@ -3839,6 +3852,8 @@ class AgentService:
         key = f"{SEEN_ITEMS_PREFIX}{user_id}"
         cutoff = datetime.now().timestamp() - SEEN_ITEMS_TTL
         try:
+            if await self.redis.exists(f"account:erased:{user_id}"):
+                return set()
             # 升级兼容：旧版本 key 是 string(JSON)，不能先执行 ZSet 命令，否则会触发 WRONGTYPE。
             key_type = None
             try:
@@ -3860,10 +3875,10 @@ class AgentService:
                     except (ValueError, TypeError):
                         continue
                 if migrated:
-                    await self.redis.delete(key)
-                    await self.redis.zadd(key, migrated)
-                    await self.redis.expire(key, SEEN_ITEMS_TTL)
-                return fresh_ids
+                    members = [value for item, score in migrated.items() for value in (score, item)]
+                    await self.redis.eval(_SEEN_WRITE, 2, key, f"account:erased:{user_id}",
+                                          cutoff, 0, SEEN_ITEMS_TTL, legacy_raw, *members)
+                return set() if await self.redis.exists(f"account:erased:{user_id}") else fresh_ids
 
             await self.redis.zremrangebyscore(key, "-inf", cutoff)
             raw_ids = await self.redis.zrangebyscore(key, cutoff, "+inf")
@@ -3876,7 +3891,7 @@ class AgentService:
                         continue
                 logger.info("[O4] 加载跨会话 seen_item_ids(ZSet): userId=%s, fresh=%d",
                             user_id, len(fresh_ids))
-                return fresh_ids
+                return set() if await self.redis.exists(f"account:erased:{user_id}") else fresh_ids
 
             return set()
         except Exception as e:
@@ -3894,12 +3909,11 @@ class AgentService:
         try:
             now = datetime.now().timestamp()
             cutoff = now - SEEN_ITEMS_TTL
-            await self.redis.zremrangebyscore(key, "-inf", cutoff)
             refresh_ids = set(refresh_item_ids if refresh_item_ids is not None else seen_item_ids)
             refresh_ids = {int(item_id) for item_id in refresh_ids if item_id is not None}
-            if refresh_ids:
-                await self.redis.zadd(key, {str(item_id): now for item_id in refresh_ids})
-                await self.redis.expire(key, SEEN_ITEMS_TTL)
+            members = [value for item_id in refresh_ids for value in (now, str(item_id))]
+            await self.redis.eval(_SEEN_WRITE, 2, key, f"account:erased:{user_id}",
+                                  cutoff, now, SEEN_ITEMS_TTL, "", *members)
             logger.info("[O4] 保存跨会话 seen_item_ids(ZSet): userId=%s, refreshed=%d",
                         user_id, len(refresh_ids))
         except Exception as e:

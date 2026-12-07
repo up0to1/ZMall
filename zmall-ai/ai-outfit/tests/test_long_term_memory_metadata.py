@@ -73,7 +73,13 @@ class LongTermMemoryMetadataTests(unittest.TestCase):
         reader = UserPreferenceReader(wrapper)
         with patch("app.services.agent_service.get_user_preference_updater", AsyncMock(return_value=updater)):
             def feedback(text, parsed):
-                asyncio.run(AgentService(Mock())._apply_feedback_preferences(7, parsed, text, None))
+                service = AgentService(Mock())
+                service.preference_outbox = AsyncMock()
+                async def apply_queued_change(user_id, operation_id, changes, created_at):
+                    await updater.apply_preference_event(user_id, operation_id, created_at, changes)
+                    return {"operationId": operation_id}
+                service.preference_outbox.enqueue_change.side_effect = apply_queued_change
+                asyncio.run(service._apply_feedback_preferences(7, parsed, text, None))
                 return reader.get_preference(7)
 
             pref = feedback("以后不喜欢通勤风", {"dislike_styles": ["通勤风"]})

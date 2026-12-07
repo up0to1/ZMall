@@ -17,9 +17,11 @@ class Pipeline:
 
 
 class Redis:
-    def __init__(self): self.cache, self.calls, self.remaining = {}, [], 3
+    def __init__(self): self.cache, self.calls = {}, []
     def pipeline(self, **kw): return Pipeline(self)
     async def eval(self, script, count, *args):
+        if args[1] in self.cache:
+            return None if "return redis.call('get'" in script else 0
         if "return redis.call('get'" in script:
             return self.cache.get(args[0])
         if "rpush" in script:
@@ -28,9 +30,8 @@ class Redis:
         if "redis.call('set'" in script:
             self.cache[args[0]] = args[2]
             return 1
-        allowed = self.remaining > 0
-        if allowed: self.remaining -= 1
-        return int(allowed)
+        raise AssertionError("Unexpected Redis script")
+    async def exists(self, key): return int(key in self.cache)
     async def get(self, key): return self.cache.get(key)
     async def set(self, key, value, **kw): self.cache[key] = value
 
@@ -39,10 +40,27 @@ class GovernanceTest(unittest.IsolatedAsyncioTestCase):
     def tools(self, redis=None, user=1, task="task"):
         return GovernedTools(redis or Redis(), AsyncMock(), user, task, "select")
 
-    async def test_budget_denies_before_external_tool(self):
-        r=Redis(); r.remaining=0; tools=self.tools(r)
+    async def test_erased_account_denies_before_external_tool(self):
+        r=Redis(); r.cache["account:erased:1"]="1"; tools=self.tools(r)
         self.assertIn("error", await tools.execute("get_item_details", {}))
         tools.executor.execute.assert_not_called()
+
+    async def test_calls_above_old_daily_limit_ignore_legacy_counters(self):
+        r=Redis(); r.cache["ai:tools:budget:1:20261207"]="100000"
+        tools=self.tools(r); tools.executor.execute.return_value={"price":10}
+        for _ in range(301):
+            self.assertTrue(await tools.before_round())
+            self.assertEqual(await tools.execute("call_price_balance", {}), {"price":10})
+        self.assertEqual(tools.executor.execute.await_count,301)
+        self.assertEqual(r.cache,{"ai:tools:budget:1:20261207":"100000"})
+
+    async def test_erasure_blocks_previously_cached_tool_result(self):
+        tools=self.tools(); tools.executor.execute.return_value={"hint":"casual"}
+        await tools.execute("call_trending_styles", {})
+        tools.redis.cache["account:erased:1"]="1"
+        self.assertFalse(await tools.before_round())
+        self.assertIn("error",await tools.execute("call_trending_styles", {}))
+        self.assertEqual(tools.executor.execute.await_count,1)
 
     async def test_task_memory_reuses_trend_only(self):
         tools=self.tools(); tools.executor.execute.return_value={"hint":"casual"}
@@ -115,7 +133,7 @@ class LoopResultTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_unavailable_reflection_does_not_trigger_quality_repairs(self):
         client=self.client()
-        # Exhausted allowance returns the exact provided technical fallback.
+        # Unavailable model returns the exact provided technical fallback.
         async def unavailable(**kwargs): return kwargs["fallback_result"]
         with patch.object(client,"_react_loop_with_tools",side_effect=unavailable):
             self.assertEqual(await client.react_reflect_outfits([{}],{},None,None),[])

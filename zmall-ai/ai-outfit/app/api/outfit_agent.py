@@ -17,7 +17,7 @@ AI 随心搭·风格驱动模式 API
 import logging
 from typing import Optional
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Request, Query
 from pydantic import BaseModel, Field
 
 from app.api.deps import get_java_client
@@ -283,6 +283,28 @@ async def get_result(task_id: str, request: Request):
     if data:
         return data
     return {"taskId": task_id, "status": "FAILED", "errorMsg": "任务不存在或已过期"}
+
+
+@router.get("/preference-memory", summary="查询显式偏好同步状态")
+async def get_preference_memory(request: Request, offset: int = Query(default=0, ge=0)):
+    user_id = getattr(request.state, "user_id", None)
+    if user_id is None:
+        raise HTTPException(status_code=401, detail="请先登录")
+    service = await get_agent_service()
+    return await service.preference_outbox.receipts(user_id, offset)
+
+
+@router.post("/preference-memory/{operation_id}/retry", summary="重试保存显式偏好")
+async def retry_preference_memory(operation_id: str, request: Request):
+    user_id = getattr(request.state, "user_id", None)
+    if user_id is None:
+        raise HTTPException(status_code=401, detail="请先登录")
+    validate_task_id(operation_id)
+    service = await get_agent_service()
+    receipt = await service.preference_outbox.retry(user_id, operation_id)
+    if receipt is None:
+        raise HTTPException(status_code=404, detail="未找到偏好同步记录")
+    return receipt
 
 
 @router.get("/memory/{task_id}", summary="查询采纳记忆同步状态")

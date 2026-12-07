@@ -298,6 +298,62 @@ class UserPreferenceUpdater:
             await self._invalidate_profile_cache(user_id)
         return success
 
+    async def apply_preference_event(self, user_id, operation_id, created_at, changes):
+        """Replay a preference change using its original time, under the user write lock."""
+        from shared.distributed_lock import DistributedLock
+
+        if self._redis is None:
+            saved = await asyncio.to_thread(self._apply_preference_event_inner,
+                                            user_id, operation_id, created_at, changes)
+        else:
+            async with DistributedLock(self._redis, f"{_PREF_LOCK_PREFIX}{user_id}",
+                                       wait_timeout=3, lease_timeout=-1) as acquired:
+                if not acquired:
+                    return False
+                saved = await self._write_if_account_active(
+                    user_id, self._apply_preference_event_inner,
+                    user_id, operation_id, created_at, changes)
+        if saved:
+            await self._invalidate_profile_cache(user_id)
+        return saved
+
+    def _apply_preference_event_inner(self, user_id, operation_id, created_at, changes):
+        records = _memory_records(self._read_existing(user_id))
+        updates = []
+        for field, kind in (("dislike_colors", "dislike_color"),
+                            ("dislike_styles", "dislike_style"), ("like_styles", "like_style")):
+            updates.extend((kind, value) for value in changes.get(field) or [])
+        budget = changes.get("preferred_price_range")
+        if budget is not None:
+            updates.append(("purchase_budget" if isinstance(budget, dict) else "preferred_price_range", budget))
+        changed = False
+        for kind, value in updates:
+            if kind in _STYLE_KINDS:
+                related = [record for record in records if record.get("kind") in _STYLE_KINDS
+                           and style_key(record.get("value")) == style_key(value)]
+            elif kind in ("purchase_budget", "preferred_price_range"):
+                related = [record for record in records if record.get("kind") in
+                           ("purchase_budget", "preferred_price_range")]
+            else:
+                related = [record for record in records if record.get("kind") == kind
+                           and record.get("value") == value]
+            if any(max(record.get(key) or "" for key in
+                       ("timestamp", "confirmed_at", "superseded_at")) >= created_at for record in related):
+                continue
+            supersedes = next((record.get("memory_id") for record in reversed(related)
+                               if record.get("status", MEMORY_STATUS_ACTIVE) == MEMORY_STATUS_ACTIVE), None)
+            for record in related:
+                if record.get("status", MEMORY_STATUS_ACTIVE) == MEMORY_STATUS_ACTIVE:
+                    self._supersede_record(record, "explicit preference updated")
+                    record["superseded_at"] = created_at
+            record = _new_memory(kind, value, "explicit_feedback", supersedes=supersedes)
+            record.update(timestamp=created_at, created_at=created_at, operation_id=operation_id)
+            records.append(record)
+            changed = True
+        if changed:
+            self._write_records(user_id, records)
+        return True
+
     async def remember_accepted_styles(self, user_id, styles, accepted_at, disliked=()):
         """Replay an explicit acceptance preference at its original event time."""
         from shared.distributed_lock import DistributedLock

@@ -166,7 +166,6 @@ class Settings(BaseSettings):
     # 意图理解子 Agent：用 ReAct 模式让 LLM 自主决定调用 parse_note/HyDE/weather/photo/encode
     # 已固定启用（原 intent_agent_enabled 开关已移除，始终走 ReAct 子 Agent）
     # 反馈轮仍走原节点1 硬编码顺序（feedback_parsed 非空时跳过子 Agent）
-    agent_daily_call_limit: int = Field(default=300, ge=1, le=100000)  # Per-user UTC-day model rounds and tool invocations
     intent_agent_max_rounds: int = 5       # ReAct 最大循环轮次
 
     # 价格平衡配置（阶段1）

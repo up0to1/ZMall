@@ -70,6 +70,7 @@ _CHECKPOINT_FIELDS = (
     "keep_categories",
     "finished",
     "user_dislike_colors",
+    "user_dislike_styles",
     "dislike_item_ids",
     "retry_vton_item_ids",
     "want_style_tags",

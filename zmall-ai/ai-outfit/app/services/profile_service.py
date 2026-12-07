@@ -43,6 +43,7 @@ from shared.distributed_lock import DistributedLock
 from shared.qdrant_client.client import QdrantClientWrapper
 from shared.qdrant_client.color_mapping import normalize_color_values
 from shared.qdrant_client.user_preference import UserPreferenceReader
+from shared.qdrant_client.user_memory import ERASED_USER_KEY_PREFIX
 
 logger = logging.getLogger(__name__)
 
@@ -52,6 +53,17 @@ COLLECTION_USER_BEHAVIOR = "zmall_user_behavior"
 # 画像缓存 Redis Key 前缀和 TTL
 PROFILE_KEY_PREFIX = "ai:profile:user:"
 PROFILE_TTL = 86400  # 24h
+
+_ERASED_CACHE = "__account_erased__"
+_READ_PROFILE = """
+if redis.call('exists', KEYS[2]) == 1 then return ARGV[1] end
+return redis.call('get', KEYS[1])
+"""
+_WRITE_PROFILE = """
+if redis.call('exists', KEYS[2]) == 1 then return 0 end
+redis.call('set', KEYS[1], ARGV[1], 'EX', ARGV[2])
+return 1
+"""
 
 # 信号权重表（§3.25.1）
 SIGNAL_WEIGHTS = {
@@ -133,7 +145,11 @@ class ProfileService:
 
     async def _read_cached_profile(self, cache_key: str, user_id: int) -> dict | None:
         try:
-            cached = await self._redis.get(cache_key)
+            cached = await self._redis.eval(
+                _READ_PROFILE, 2, cache_key, f"{ERASED_USER_KEY_PREFIX}{user_id}", _ERASED_CACHE,
+            )
+            if cached in (_ERASED_CACHE, _ERASED_CACHE.encode()):
+                return self._empty_profile()
             if cached:
                 return json.loads(cached)
         except Exception as e:
@@ -142,6 +158,13 @@ class ProfileService:
 
     async def _aggregate_and_cache(self, cache_key: str, user_id: int) -> dict:
         """在线程池聚合并写缓存；失败返回空画像，保证推荐主链路可用。"""
+        tombstone = f"{ERASED_USER_KEY_PREFIX}{user_id}"
+        try:
+            if await self._redis.exists(tombstone):
+                return self._empty_profile()
+        except Exception:
+            # Identity status cannot be confirmed while Redis is unavailable.
+            return self._empty_profile()
         try:
             profile = await asyncio.to_thread(self._aggregate_profile, user_id)
         except Exception as e:
@@ -149,9 +172,15 @@ class ProfileService:
             profile = self._empty_profile()
 
         try:
-            await self._redis.setex(cache_key, PROFILE_TTL, json.dumps(profile, ensure_ascii=False))
+            saved = await self._redis.eval(
+                _WRITE_PROFILE, 2, cache_key, tombstone,
+                json.dumps(profile, ensure_ascii=False), PROFILE_TTL,
+            )
+            if not saved:
+                return self._empty_profile()
         except Exception as e:
             logger.warning("写入画像缓存失败（不影响主流程）: userId=%s, error=%s", user_id, e)
+            return self._empty_profile()
         return profile
 
     async def invalidate_profile(self, user_id: int):

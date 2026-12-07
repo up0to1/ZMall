@@ -1,7 +1,7 @@
 import unittest
 import json
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, Mock, patch
 
 from app.services.task_checkpoint import (
     CHECKPOINT_SCHEMA_VERSION,
@@ -18,6 +18,7 @@ class TaskCheckpointTests(unittest.TestCase):
             "user_id": 7,
             "round": 2,
             "style_tags": ["休闲"],
+            "user_dislike_styles": ["通勤"],
             "color_is_explicit": True,
             "scene_desc": "日常出门",
             "category_constraints": ["上衣", "下装", "鞋"],
@@ -53,6 +54,7 @@ class TaskCheckpointTests(unittest.TestCase):
         self.assertIsNone(checkpoint["final_outfits"][1]["resultUrl"])
         self.assertEqual(checkpoint["query_vector"], [0.1, 0.2])
         self.assertTrue(checkpoint["color_is_explicit"])
+        self.assertEqual(hydrate_task_checkpoint(checkpoint)["user_dislike_styles"], ["通勤"])
         self.assertNotIn("user_profile", checkpoint)
         self.assertNotIn("recent_episodes", checkpoint)
         self.assertNotIn("weather_info", checkpoint)
@@ -99,12 +101,15 @@ class AgentServiceCheckpointTests(unittest.IsolatedAsyncioTestCase):
         with patch(
             "app.services.profile_service.get_profile_service",
             new=AsyncMock(return_value=profile_service),
-        ):
+        ), patch("app.services.agent_service.get_user_preference_reader", new=AsyncMock(
+            return_value=SimpleNamespace(get_preference=Mock(return_value={"dislike_styles": ["通勤"]})),
+        )):
             state = await service._restore_feedback_runtime(
                 {"task_id": "task-1", "user_id": 7}, user_id=7
             )
 
         self.assertEqual(state["user_profile"], {"profile_confidence": 0.8})
+        self.assertEqual(state["user_dislike_styles"], ["通勤"])
         profile_service.get_or_load_profile.assert_awaited_once_with(7)
 
     async def test_save_state_writes_compact_versioned_checkpoint(self):

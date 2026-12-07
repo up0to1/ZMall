@@ -16,6 +16,11 @@ class PurchaseBudgetTest(unittest.IsolatedAsyncioTestCase):
         updater = UserPreferenceUpdater(store)
         reader = UserPreferenceReader(store)
         service = AgentService(Mock())
+        service.preference_outbox = AsyncMock()
+        async def apply_queued_change(user_id, operation_id, changes, created_at):
+            await updater.apply_preference_event(user_id, operation_id, created_at, changes)
+            return {"operationId": operation_id}
+        service.preference_outbox.enqueue_change.side_effect = apply_queued_change
         with patch("app.services.agent_service.get_user_preference_updater", AsyncMock(return_value=updater)):
             async def start(text):
                 return await service._initial_budget(7, reader.get_preference(7) or {}, text)
@@ -28,13 +33,18 @@ class PurchaseBudgetTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(await start(None), ceiling)
             self.assertEqual(await start("忘掉原预算"), PurchaseBudget())
             self.assertEqual(await start(None), PurchaseBudget())
-            self.assertFalse(reader.get_preference(7)["memory_records"])
+            self.assertEqual(reader.get_preference(7)["preferred_price_range"], [])
 
     async def test_durable_floor_range_target_survive_reload_and_checkpoint(self):
         store = _FakeWrapper(_FakeQdrant())
         updater = UserPreferenceUpdater(store)
         reader = UserPreferenceReader(store)
         service = AgentService(Mock())
+        service.preference_outbox = AsyncMock()
+        async def apply_queued_change(user_id, operation_id, changes, created_at):
+            await updater.apply_preference_event(user_id, operation_id, created_at, changes)
+            return {"operationId": operation_id}
+        service.preference_outbox.enqueue_change.side_effect = apply_queued_change
         with patch("app.services.agent_service.get_user_preference_updater", AsyncMock(return_value=updater)):
             for text, expected in [
                 ("以后预算300元以上", PurchaseBudget(minimum=30000)),

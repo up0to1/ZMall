@@ -30,7 +30,7 @@ async def erase_user_memory(user_id: int, request: Request):
         await redis.set(f"{ERASED_USER_KEY_PREFIX}{user_id}", "1")
         await erase_receipts(redis, user_id)
         await erase_tool_memory(redis, user_id)
-        await redis.delete(f"ai:profile:user:{user_id}")
+        await redis.delete(f"ai:profile:user:{user_id}", f"ai:outfit:seen:{user_id}")
         searcher = await get_qdrant_searcher()
         async with DistributedLock(
             redis, f"lock:user_preference:{user_id}", wait_timeout=10, lease_timeout=30,

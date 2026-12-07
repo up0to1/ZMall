@@ -89,8 +89,8 @@ return redis.call('DEL', KEYS[1])
 """
 
 
-def _keys(user_id):
-    return (_PREFIX + str(user_id), _DUE, ERASED_USER_KEY_PREFIX + str(user_id))
+def _keys(user_id, namespace="outfit:memory"):
+    return (namespace + ":user:" + str(user_id), namespace + ":due", ERASED_USER_KEY_PREFIX + str(user_id))
 
 
 def _receipt(raw):
@@ -106,7 +106,9 @@ def _receipt(raw):
 
 
 async def erase_receipts(redis, user_id):
-    await redis.eval(_ERASE, 2, *_keys(user_id)[:2], user_id)
+    for namespace in ("outfit:memory", "preference:memory"):
+        await redis.eval(_ERASE, 2, *_keys(user_id, namespace)[:2], user_id)
+    await redis.delete(f"preference:memory:index:{user_id}")
 
 
 _CART_STATUS = """
@@ -122,39 +124,45 @@ return 1
 
 
 class AcceptanceOutbox:
-    def __init__(self, redis, write):
+    def __init__(self, redis, write, namespace="outfit:memory"):
         self.redis = redis
         self.write = write
+        self.namespace = namespace
+
+    def keys(self, user_id):
+        return _keys(user_id, self.namespace)
 
     async def enqueue(self, user_id, task_id, payload, receipt, status_key, status_json, ttl):
         # Keep payload as a JSON string: Redis Lua cjson turns empty arrays into objects.
         job = dict(payload=json.dumps(payload, ensure_ascii=False), receipt=receipt,
                    status="pending", attempts=0)
-        keys = (*_keys(user_id), status_key)
+        keys = (*self.keys(user_id), status_key)
         args = (task_id, f"{user_id}:{task_id}", json.dumps(job), time.time(), status_json, ttl)
-        if active_run.get():
+        if self.namespace == "outfit:memory" and active_run.get():
             keys += GenerationRecovery.keys(task_id)[:2]
             args += (active_run.get(),)
         raw = await self.redis.eval(_ENQUEUE, len(keys), *keys, *args)
         return _receipt(raw)
 
     async def receipt(self, user_id, task_id):
-        return _receipt(await self.redis.hget(_PREFIX + str(user_id), task_id))
+        return _receipt(await self.redis.hget(self.keys(user_id)[0], task_id))
 
     async def set_cart_sync_status(self, user_id, task_id, status):
         if status not in ("pending", "synced"):
             raise ValueError("Invalid cart synchronization status")
-        keys = _keys(user_id)
+        keys = self.keys(user_id)
         return bool(await self.redis.eval(_CART_STATUS, 2, keys[0], keys[2], task_id, status))
 
     async def retry(self, user_id, task_id):
-        return _receipt(await self.redis.eval(_RETRY, 3, *_keys(user_id), task_id,
+        return _receipt(await self.redis.eval(_RETRY, 3, *self.keys(user_id), task_id,
                                               f"{user_id}:{task_id}", time.time()))
 
-    async def drain(self):
-        for member in await self.redis.zrangebyscore(_DUE, "-inf", time.time(), start=0, num=32):
+    async def drain(self, member=None):
+        members = [member] if member is not None else await self.redis.zrangebyscore(
+            self.namespace + ":due", "-inf", time.time(), start=0, num=32)
+        for member in members:
             user, task = member.split(":", 1)
-            keys = _keys(user)
+            keys = self.keys(user)
             now = time.time()
             token = uuid4().hex
             raw = await self.redis.eval(_CLAIM, 3, *keys, task, member, now, now + _LEASE,
@@ -179,6 +187,44 @@ async def run_acceptance_worker():
         try:
             service = await get_agent_service()
             await service.acceptance_outbox.drain()
+            await service.preference_outbox.drain()
         except Exception:
             logger.exception("Could not process outfit memory queue")
         await asyncio.sleep(2)
+
+
+_PREFERENCE_ENQUEUE = """
+if redis.call('EXISTS', KEYS[3]) == 1 then return nil end
+if redis.call('HEXISTS', KEYS[1], ARGV[1]) == 1 then return nil end
+redis.call('HSET', KEYS[1], ARGV[1], ARGV[3])
+redis.call('ZADD', KEYS[2], ARGV[4], ARGV[2])
+redis.call('ZADD', KEYS[4], ARGV[4], ARGV[1])
+return ARGV[3]
+"""
+
+
+class PreferenceOutbox(AcceptanceOutbox):
+    def __init__(self, redis, write):
+        super().__init__(redis, write, namespace="preference:memory")
+
+    async def enqueue_change(self, user_id, operation_id, changes, created_at):
+        payload = dict(changes=changes, createdAt=created_at)
+        receipt = dict(operationId=operation_id, createdAt=created_at,
+                       fields=[name for name, value in changes.items() if value is not None])
+        job = dict(payload=json.dumps(payload, ensure_ascii=False), receipt=receipt,
+                   status="pending", attempts=0)
+        raw = await self.redis.eval(_PREFERENCE_ENQUEUE, 4, *self.keys(user_id),
+                                    f"preference:memory:index:{user_id}", operation_id,
+                                    f"{user_id}:{operation_id}", json.dumps(job), time.time())
+        return _receipt(raw)
+
+    async def receipts(self, user_id, offset=0):
+        if await self.redis.exists(ERASED_USER_KEY_PREFIX + str(user_id)):
+            return {"items": [], "nextOffset": None}
+        ids = await self.redis.zrevrange(f"preference:memory:index:{user_id}", offset, offset + 20)
+        items = []
+        for operation_id in ids[:20]:
+            receipt = await self.receipt(user_id, operation_id)
+            if receipt:
+                items.append(receipt)
+        return {"items": items, "nextOffset": offset + 20 if len(ids) > 20 else None}

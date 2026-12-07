@@ -121,6 +121,56 @@ for (const mode of ['agent', 'product']) {
   });
 }
 
+for (const mode of ['agent', 'product']) {
+  for (const retryInitiallyFails of [false, true]) {
+    test(`${mode}: preference save failure recovers${retryInitiallyFails ? ' after a failed retry request' : ' through retry'}`, async ({ app }) => {
+      const taskId = '550e8400-e29b-41d4-a716-446655440010';
+      const operationId = '550e8400-e29b-41d4-a716-446655440011';
+      const preferencePath = '/v1/outfit/agent/preference-memory';
+      let attempts = 0;
+      let retryQueued = false;
+      const receipt = status => ({ operationId, createdAt: '2026-12-07T12:00:00',
+        fields: ['preferred_price_range'], memorySyncStatus: status });
+      app.on('GET', preferencePath, ({ respond }) => respond({
+        items: [receipt(retryQueued ? 'synced' : 'failed')], nextOffset: null,
+      }));
+      app.on('POST', preferencePath + '/' + operationId + '/retry', ({ respond }) => {
+        attempts++;
+        if (retryInitiallyFails && attempts === 1) return respond({ detail: '同步服务暂不可用' }, 503);
+        retryQueued = true;
+        return respond(receipt('pending'));
+      });
+      await app.page.routeWebSocket('**/ws/ai/**', ws => ws.close());
+      const base = mode === 'agent' ? '/v1/outfit/agent' : '/v1/outfit';
+      app.on('GET', base + '/result/' + taskId, ({ respond }) => respond({
+        taskId, status: 'SUCCESS', accepted: false,
+        outfits: [{ resultUrl: '/fixture-shirt.svg', items: [{ ...item, itemId: 9, isMain: true }] }],
+      }));
+      if (mode === 'agent') {
+        await app.page.goto('/outfit-result.html?taskId=' + taskId);
+      } else {
+        app.on('POST', base + '/generate', ({ respond }) => respond({ taskId, status: 'PROCESSING' }));
+        await app.page.goto('/outfit-product.html?id=9');
+        await app.page.getByRole('button', { name: '立即生成', exact: true }).click();
+      }
+      await expect(app.page.getByText(/预算长期保存失败/)).toBeVisible();
+      const retry = app.page.getByRole('button', { name: '重试保存', exact: true });
+      await retry.click();
+      if (retryInitiallyFails) {
+        await expect(app.page.getByText(/暂时无法读取偏好保存状态/)).toBeVisible();
+        await expect(app.page.getByText(/预算长期保存失败/)).toBeVisible();
+        await retry.click();
+      }
+      await expect(app.page.getByText('1 项长期偏好待同步。', { exact: true })).toBeVisible();
+      await expect(app.page.getByText('最近的长期偏好已保存', { exact: true })).toBeVisible();
+      await expect(retry).toHaveCount(0);
+      expect(attempts).toBe(retryInitiallyFails ? 2 : 1);
+      expect(app.requests.filter(request => request.method === 'POST' && /feedback|accept/.test(request.path))).toHaveLength(0);
+      await noOverflow(app.page);
+    });
+  }
+}
+
 for (const url of ['/outfit-product.html?id=9', '/outfit-agent.html']) {
   test(`${url}: invalid uploads do not send requests and a 413 can be recovered by reselection`, async ({ app }) => {
     const gate = deferred();

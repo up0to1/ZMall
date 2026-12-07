@@ -19,7 +19,10 @@ _DURABLE_SCOPE_MARKERS = (
 )
 
 
-_DENIED_MEMORY = re.compile(r"(?:不要|不用|无需|不必|别|不想(?:让你)?)(?:帮我)?再?(?:长期)?(?:记住|记下|记录|保存|记忆)")
+_DENIED_MEMORY = re.compile(
+    r"(?:不要|不用|无需|不必|别|不需要|不希望|不愿意|不想)"
+    r"(?:(?:让你|你|帮我|替我|为我|把|再|长期)\s*)*(?:记住|记下|记录|保存|记忆)"
+)
 
 
 def should_persist_preference(
@@ -220,3 +223,43 @@ def excludes_style(tags, blocked):
         tags = [tags]
     blocked_keys = {style_key(tag) for tag in blocked}
     return any(style_key(tag) in blocked_keys for tag in tags or [])
+
+
+_SCENE_ALIASES = (
+    ("interview", ("面试", "interview")),
+    ("work", ("通勤", "上班", "办公", "commute", "office", "work")),
+    ("date", ("约会", "date", "dating")),
+    ("wedding", ("婚礼", "婚宴", "wedding")),
+    ("travel", ("旅行", "旅游", "度假", "travel", "vacation")),
+    ("beach", ("海边", "沙滩", "beach")),
+    ("party", ("聚会", "聚餐", "party")),
+    ("school", ("上课", "上学", "school", "class")),
+    ("sport", ("健身", "运动", "sport", "gym", "workout")),
+    ("camping", ("露营", "camping")),
+    ("hiking", ("登山", "爬山", "hiking")),
+    ("daily", ("日常", "周末", "休息日", "weekend", "everyday", "daily")),
+)
+_NEGATED_SCENE = re.compile(
+    r"(?:不要|不想|不去|不用于|不是|避免|排除|无需|不用|别|不考虑|非)"
+    r"[^，,。；;！？!?]{0,8}$|\b(?:not|no|without|avoid)\b[^,.;!?]{0,24}$",
+    re.IGNORECASE,
+)
+
+
+def positive_scene_tags(text):
+    """Return affirmative occasion labels, excluding explicitly rejected occasions."""
+    tags = set()
+    for clause in re.split(r"[，,。；;！？!?\n]|但是|但|而是|\bbut\b", (text or "").casefold()):
+        for label, aliases in _SCENE_ALIASES:
+            for alias in aliases:
+                pattern = re.escape(alias) if not alias.isascii() else r"\b" + re.escape(alias) + r"\b"
+                for match in re.finditer(pattern, clause):
+                    if not _NEGATED_SCENE.search(clause[:match.start()]):
+                        tags.add(label)
+    # Unknown scenes are allowed only as exact phrases, never generic word overlap.
+    if not tags:
+        phrase = re.sub(r"\s+", " ", (text or "").strip().casefold())
+        if phrase and not _NEGATED_SCENE.search(phrase) and not any(
+                word in phrase for word in ("不要", "不想", "不去", "避免", "排除")):
+            tags.add("exact:" + phrase)
+    return sorted(tags)

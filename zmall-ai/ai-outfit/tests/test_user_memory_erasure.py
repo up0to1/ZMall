@@ -96,7 +96,7 @@ class UserMemoryErasureTest(unittest.TestCase):
             call("account:erased:42", "1"),
             call("lock:user_preference:42", ANY, nx=True, px=30000),
         ])
-        redis.delete.assert_awaited_once_with("ai:profile:user:42")
+        redis.delete.assert_any_await("ai:profile:user:42", "ai:outfit:seen:42")
         purge.assert_called_once_with(searcher.client, 42)
 
     def test_internal_erasure_rejects_a_different_user_identity(self):

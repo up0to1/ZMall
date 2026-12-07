@@ -73,6 +73,7 @@ const test = base.extend({
       if (pathname.startsWith('/credits/balance/')) return respond({ balance: 20, walletBalance: 10000, expiringSoon: 0, firstGiftReceived: true });
       if (pathname === '/body-profile') return respond([{ id: 1, gender: 'male', height: 175, weight: 65, isDefault: 1 }]);
       if (pathname === '/v1/outfit/agent/profile') return respond({ confidence: 0 });
+      if (pathname === '/v1/outfit/agent/preference-memory') return respond({ items: [], nextOffset: null });
       if (pathname === '/v1/outfit/agent/system-models') return respond([]);
       if (pathname === '/orders/9001') return respond({ id: '9001', status: 1, totalFee: 15900, createTime: new Date(Date.now() - 60000).toISOString().slice(0, 19).replace('T', ' ') });
       if (pathname === '/pay-orders' && req.method() === 'POST') return route.fulfill({ body: '9002' });

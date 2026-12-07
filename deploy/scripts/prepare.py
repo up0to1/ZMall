@@ -452,7 +452,7 @@ def prepare(mode, env_file):
         python_env = {k: v for k, v in common.items() if k in fields}
         python_env['PORT'] = str(port)
         for k in ('LLM_API_KEY', 'LLM_API_URL', 'LLM_MODEL', 'LLM_TEXT_MODEL', 'LLM_VISION_MODEL',
-                  'QWEN_API_URL', 'QWEN_VTON_MODEL', 'AGENT_DAILY_CALL_LIMIT',
+                  'QWEN_API_URL', 'QWEN_VTON_MODEL',
                   'EMBED_API_KEY', 'EMBED_API_URL', 'WEATHER_API_KEY', 'ANYSEARCH_API_KEY',
                   'OSS_ENDPOINT', 'OSS_ACCESS_KEY_ID', 'OSS_ACCESS_KEY_SECRET', 'OSS_BUCKET_NAME', 'PROXY_URL'):
             value = env.get(name.upper().replace('-', '_') + '_' + k, env.get(k, ''))

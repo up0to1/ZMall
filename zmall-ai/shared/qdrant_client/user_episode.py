@@ -10,8 +10,8 @@
 - Collection 名：zmall_user_episode（一个用户多条记录，按时间序列）
 - point_id：由用户和任务确定，同一次采纳可安全重试
 - 向量：用 style_tags 文本编码向量（支持"相似风格"检索，P2 可扩展）
-- payload：user_id + accepted_items + style_tags + scene_desc + season + task_id + timestamp
-- 查询：按 user_id scroll + 按 timestamp 降序，取最近 5 条
+- payload：user_id + accepted_items + style_tags + scene_desc + scene_tags + season + task_id + timestamp
+- 查询：按用户和正向场景标签过滤，再按采纳时间排序；旧记录在有界窗口内兼容读取
 """
 import logging
 import uuid
@@ -19,9 +19,11 @@ from datetime import datetime
 
 from qdrant_client.http.models import (
     PointStruct, VectorParams, Distance, Filter, FieldCondition, MatchValue,
+    MatchAny, OrderBy, Direction, IsEmptyCondition, PayloadField,
 )
 
 from shared.qdrant_client.client import QdrantClientWrapper
+from shared.memory_policy import positive_scene_tags
 
 logger = logging.getLogger(__name__)
 
@@ -85,6 +87,15 @@ class UserEpisodeStore:
             except Exception as e:
                 if "already" not in str(e).lower():
                     logger.debug("user_episode task_id 索引已存在或跳过: %s", e)
+            for field, schema in (("scene_tags", "keyword"), ("accepted_epoch", "integer"),
+                                  ("scene_tags_version", "integer")):
+                try:
+                    self.client.create_payload_index(
+                        collection_name=COLLECTION_USER_EPISODE,
+                        field_name=field, field_schema=schema,
+                    )
+                except Exception as exc:
+                    logger.debug("user_episode index %s unavailable: %s", field, exc)
         except Exception as e:
             logger.warning("创建 user_episode collection 失败: %s", e)
 
@@ -134,6 +145,9 @@ class UserEpisodeStore:
                 "accepted_items": compact_items,
                 "style_tags": list(style_tags) if style_tags else [],
                 "scene_desc": scene_desc,
+                "scene_tags": positive_scene_tags(scene_desc),
+                "scene_tags_version": 1,
+                "accepted_epoch": int(datetime.fromisoformat(now.replace("Z", "+00:00")).timestamp() * 1000000),
                 "season": season,
                 "timestamp": now,
                 "memory_id": point_id,
@@ -223,57 +237,73 @@ class UserEpisodeStore:
             )
             return False
 
-    def get_recent_episodes(self, user_id: int, limit: int | None = MAX_EPISODES_TO_READ) -> list[dict]:
-        """读取用户最近的搭配事件（按时间降序）
-
-        用于下次进入"AI 随心搭"时，作为"上次推荐"上下文输入 LLM。
-
-        Args:
-            user_id: 用户 ID
-            limit: 最多读取条数（默认 5）；传 None 时交由调用方先按相关性排序
-
-        Returns:
-            [{accepted_items, style_tags, scene_desc, season, timestamp}, ...]
-            按时间降序（最新在前），失败返回空列表
-        """
+    def get_recent_episodes(self, user_id: int, limit: int | None = MAX_EPISODES_TO_READ,
+                            scene_desc: str | None = None, candidate_limit: int = 128) -> list[dict]:
+        """Read bounded, recent matching history plus a bounded legacy compatibility window."""
+        if limit is not None and limit <= 0:
+            return []
+        candidate_limit = max(1, min(candidate_limit, 256))
+        scene_tags = set(positive_scene_tags(scene_desc))
+        user_filter = FieldCondition(key="user_id", match=MatchValue(value=user_id))
+        conditions = [user_filter, FieldCondition(key="status", match=MatchValue(value="active"))]
+        if scene_tags:
+            conditions.append(FieldCondition(key="scene_tags", match=MatchAny(any=sorted(scene_tags))))
         try:
-            if limit is not None and limit <= 0:
-                return []
-            latest = {}
+            points, _ = self.client.scroll(
+                collection_name=COLLECTION_USER_EPISODE,
+                scroll_filter=Filter(must=conditions),
+                order_by=OrderBy(key="accepted_epoch", direction=Direction.DESC),
+                limit=candidate_limit, with_payload=True, with_vectors=False,
+            )
+            legacy_filter = Filter(must=[user_filter, IsEmptyCondition(
+                is_empty=PayloadField(key="scene_tags_version"))])
+        except Exception as exc:
+            # Older servers/indexes still get a bounded compatibility read.
+            logger.warning("Ordered episode query unavailable, bounded fallback: %s", exc)
+            points = []
+            legacy_filter = Filter(must=[user_filter])
+        try:
             offset = None
-            while True:
-                results, offset = self.client.scroll(
+            for _ in range(2):
+                page, offset = self.client.scroll(
                     collection_name=COLLECTION_USER_EPISODE,
-                    scroll_filter=Filter(must=[FieldCondition(key="user_id", match=MatchValue(value=user_id))]),
-                    offset=offset, limit=128, with_payload=True, with_vectors=False,
+                    scroll_filter=legacy_filter, offset=offset, limit=128,
+                    with_payload=True, with_vectors=False,
                 )
-                for point in results:
-                    payload = point.payload or {}
-                    if payload.get("status", "active") != "active":
-                        continue
-                    try:
-                        if float(payload.get("confidence", 1.0)) <= 0:
-                            continue
-                    except (TypeError, ValueError):
-                        continue
-                    task_id = payload.get("task_id")
-                    entry = {
-                        "memory_id": payload.get("memory_id") or str(point.id),
-                        "task_id": task_id,
-                        "accepted_items": payload.get("accepted_items", []),
-                        "style_tags": payload.get("style_tags", []),
-                        "scene_desc": payload.get("scene_desc"),
-                        "season": payload.get("season"),
-                        "timestamp": payload.get("timestamp"),
-                    }
-                    key = task_id or str(point.id)
-                    if key not in latest or (entry["timestamp"] or "") > (latest[key]["timestamp"] or ""):
-                        latest[key] = entry
+                points.extend(page)
                 if offset is None:
                     break
-            episodes = sorted(latest.values(), key=lambda e: e["timestamp"] or "", reverse=True)[:limit]
-            logger.info("[EpisodicMemory] 读取搭配事件: userId=%s, count=%d", user_id, len(episodes))
-            return episodes
-        except Exception as e:
-            logger.warning("[EpisodicMemory] 读取搭配事件失败（不影响主流程）: %s", e)
+            latest = {}
+            for point in points:
+                payload = point.payload or {}
+                if payload.get("status", "active") != "active":
+                    continue
+                try:
+                    if float(payload.get("confidence", 1.0)) <= 0:
+                        continue
+                except (TypeError, ValueError):
+                    continue
+                tags = payload.get("scene_tags")
+                if tags is None:
+                    tags = positive_scene_tags(payload.get("scene_desc"))
+                if scene_tags and not scene_tags.intersection(tags):
+                    continue
+                task_id = payload.get("task_id")
+                entry = {
+                    "memory_id": payload.get("memory_id") or str(point.id),
+                    "task_id": task_id,
+                    "accepted_items": payload.get("accepted_items", []),
+                    "style_tags": payload.get("style_tags", []),
+                    "scene_desc": payload.get("scene_desc"),
+                    "scene_tags": tags,
+                    "season": payload.get("season"),
+                    "timestamp": payload.get("timestamp"),
+                }
+                key = task_id or str(point.id)
+                if key not in latest or (entry["timestamp"] or "") > (latest[key]["timestamp"] or ""):
+                    latest[key] = entry
+            episodes = sorted(latest.values(), key=lambda row: row["timestamp"] or "", reverse=True)
+            return episodes[:min(limit, candidate_limit) if limit is not None else candidate_limit]
+        except Exception as exc:
+            logger.warning("Episode history unavailable: %s", exc)
             return []

@@ -45,13 +45,18 @@ APPROVED_MIGRATIONS = (
     ('hm-item', '20261111_05_existing_item_cache_versions.sql'),
     ('hm-user', '20261130_01_wardrobe_photo_storage.sql'),
     ('hm-user', '20261130_02_recommendation_events.sql'),
+    ('hm-cart', '20261201_01_cart_business_events.sql'),
+    ('hm-trade', '20261201_02_trade_business_events.sql'),
+    ('hm-cart', '20261207_01_outfit_cart_receipts.sql'),
 )
 SEATA_DECISION_JOURNAL_MIGRATION = ('seata', '20261014_02c_seata_decision_journal.sql')
 # Append a boundary for each reviewed global schema release. Optional migrations
 # and data imports retain their own ledger entries and do not change this number.
 SCHEMA_RELEASES = ((1, 'hm-item:20261111_05_existing_item_cache_versions'),
                    (2, 'hm-user:20261130_01_wardrobe_photo_storage'),
-                   (3, 'hm-user:20261130_02_recommendation_events'))
+                   (3, 'hm-user:20261130_02_recommendation_events'),
+                   (4, 'hm-trade:20261201_02_trade_business_events'),
+                   (5, 'hm-cart:20261207_01_outfit_cart_receipts'))
 
 
 def schema_releases(migration_hashes):
@@ -446,7 +451,9 @@ def prepare(mode, env_file):
         fields = {m.upper() for m in re.findall(r'^    ([a-z][a-z0-9_]*):', config.read_text(encoding='utf-8'), re.M)}
         python_env = {k: v for k, v in common.items() if k in fields}
         python_env['PORT'] = str(port)
-        for k in ('LLM_API_KEY', 'LLM_API_URL', 'EMBED_API_KEY', 'EMBED_API_URL', 'WEATHER_API_KEY', 'ANYSEARCH_API_KEY',
+        for k in ('LLM_API_KEY', 'LLM_API_URL', 'LLM_MODEL', 'LLM_TEXT_MODEL', 'LLM_VISION_MODEL',
+                  'QWEN_API_URL', 'QWEN_VTON_MODEL', 'AGENT_DAILY_CALL_LIMIT',
+                  'EMBED_API_KEY', 'EMBED_API_URL', 'WEATHER_API_KEY', 'ANYSEARCH_API_KEY',
                   'OSS_ENDPOINT', 'OSS_ACCESS_KEY_ID', 'OSS_ACCESS_KEY_SECRET', 'OSS_BUCKET_NAME', 'PROXY_URL'):
             value = env.get(name.upper().replace('-', '_') + '_' + k, env.get(k, ''))
             if k in fields and value:

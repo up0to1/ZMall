@@ -82,13 +82,13 @@ class Settings(BaseSettings):
 
     # ===== 千问 DashScope API 配置 =====
     # 文档：
-    #   - VTON plus: https://help.aliyun.com/zh/model-studio/developer-reference/ai-try-on
+    #   - 图像编辑: https://help.aliyun.com/zh/model-studio/qwen-image-generation-and-editing-api-reference
     #   - VTON 精修: https://help.aliyun.com/zh/model-studio/developer-reference/ai-try-on-refiner
     #   - Wan 2.7:   https://help.aliyun.com/zh/model-studio/developer-reference/image-edit-wan2-7
     # API Key 复用 llm_api_key（同一阿里百炼账号）
     qwen_api_url: str = "https://dashscope.aliyuncs.com/api/v1"
-    # 虚拟换装模型（aitryon-plus 比 aitryon 清晰度更高、纹理还原更好，耗时更长）
-    qwen_vton_model: str = "aitryon-plus"
+    # 虚拟换装默认使用多图图像编辑；保留显式旧模型配置兼容
+    qwen_vton_model: str = "qwen-image-3.0"
     # 虚拟换装后精修模型（对 VTON 结果二次生成，提升还原度）
     qwen_refiner_model: str = "aitryon-refiner"
     # 虚拟穿戴 / 人物动作微调模型（wan2.7-image，注意不使用 pro 版本）

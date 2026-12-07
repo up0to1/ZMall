@@ -19,6 +19,18 @@
       "ledger_key": "schema-version:v3",
       "checksum": "569f532888be71627bac0a8bb13da22b5fada6713ed2e457540dc3ed7b0eb207",
       "requires_through": "hm-user:20261130_02_recommendation_events"
+    },
+    {
+      "version": 4,
+      "ledger_key": "schema-version:v4",
+      "checksum": "fa140d94f809b05dca99de9ad2f205893574125d2b910ebbb6d9fa68f65f8265",
+      "requires_through": "hm-trade:20261201_02_trade_business_events"
+    },
+    {
+      "version": 5,
+      "ledger_key": "schema-version:v5",
+      "checksum": "d0da65c314b6970de50432b00ebe8982b9e68985a1f360ea8ea787544833d073",
+      "requires_through": "hm-cart:20261207_01_outfit_cart_receipts"
     }
   ],
   "databases": [
@@ -219,7 +231,7 @@
       "ledger_key": "hm-item:20261108_01_agent_replenishment_management",
       "staged_name": "20261108_01_agent_replenishment_management.sql",
       "registration": "default",
-      "sha256": "63a06086bd184f0fa98340a5efaac6f3202a73a00b7ddae8f6152f36ca8949cd",
+      "sha256": "5db75266ba660212a8040943d73c7970fc02dca0120cf1f223e8f3741a7e3a34",
       "ledger_sha256": "5db75266ba660212a8040943d73c7970fc02dca0120cf1f223e8f3741a7e3a34"
     },
     {
@@ -269,7 +281,7 @@
       "ledger_key": "hm-social:20261111_01_merchant_governance",
       "staged_name": "20261111_01_merchant_governance.sql",
       "registration": "default",
-      "sha256": "afc5f394f0855e358a9691fe40c0c21512b91c8044afc35f17ed6e60c1d4131c",
+      "sha256": "e1cac4c00e0ba59f010cc86364e8155453e496c9780cf740e2ea2ee80680fecf",
       "ledger_sha256": "e1cac4c00e0ba59f010cc86364e8155453e496c9780cf740e2ea2ee80680fecf"
     },
     {
@@ -279,7 +291,7 @@
       "ledger_key": "hm-trade:20261111_02_store_packages",
       "staged_name": "20261111_02_store_packages.sql",
       "registration": "default",
-      "sha256": "3f04540ea48356f3ffc024c069d922807e788b1acc18571ee9c6919247e0937e",
+      "sha256": "e600f9741ceb56f5aad35b5dfc1cdd74ee2320fb1ac5cd04dcc9ec7f47c6f4da",
       "ledger_sha256": "e600f9741ceb56f5aad35b5dfc1cdd74ee2320fb1ac5cd04dcc9ec7f47c6f4da"
     },
     {
@@ -319,7 +331,7 @@
       "ledger_key": "hm-user:20261130_01_wardrobe_photo_storage",
       "staged_name": "20261130_01_wardrobe_photo_storage.sql",
       "registration": "default",
-      "sha256": "4ce2a3ee784efca9af799037f3780d4f4dc164d54168496193e0fb9d7bd6a66b",
+      "sha256": "7c3ceff95f23277b20a2914ca53938878443f4eae6821456d6f78e1e348f6b1c",
       "ledger_sha256": "7c3ceff95f23277b20a2914ca53938878443f4eae6821456d6f78e1e348f6b1c"
     },
     {
@@ -334,6 +346,36 @@
     },
     {
       "order": 31,
+      "database": "hm-cart",
+      "path": "db/migrations/031_cart_business_events.sql",
+      "ledger_key": "hm-cart:20261201_01_cart_business_events",
+      "staged_name": "20261201_01_cart_business_events.sql",
+      "registration": "default",
+      "sha256": "4413f7be8b0ad33087545e25b5530ed45be8083c9bac5f5800bbc8def275d145",
+      "ledger_sha256": "4413f7be8b0ad33087545e25b5530ed45be8083c9bac5f5800bbc8def275d145"
+    },
+    {
+      "order": 32,
+      "database": "hm-trade",
+      "path": "db/migrations/032_trade_business_events.sql",
+      "ledger_key": "hm-trade:20261201_02_trade_business_events",
+      "staged_name": "20261201_02_trade_business_events.sql",
+      "registration": "default",
+      "sha256": "4413f7be8b0ad33087545e25b5530ed45be8083c9bac5f5800bbc8def275d145",
+      "ledger_sha256": "4413f7be8b0ad33087545e25b5530ed45be8083c9bac5f5800bbc8def275d145"
+    },
+    {
+      "order": 33,
+      "database": "hm-cart",
+      "path": "db/migrations/033_outfit_cart_receipts.sql",
+      "ledger_key": "hm-cart:20261207_01_outfit_cart_receipts",
+      "staged_name": "20261207_01_outfit_cart_receipts.sql",
+      "registration": "default",
+      "sha256": "899d83a7715113fa5de0f6badc63d33b6e15f54c180459453803e9bd5e33a8cd",
+      "ledger_sha256": "899d83a7715113fa5de0f6badc63d33b6e15f54c180459453803e9bd5e33a8cd"
+    },
+    {
+      "order": 34,
       "database": "seata",
       "path": "db/migrations/optional/001_seata_decision_journal.sql",
       "ledger_key": "seata:20261014_02c_seata_decision_journal",
@@ -343,21 +385,5 @@
       "ledger_sha256": "8c76d84639f69154d82924e0fc8a1b4db68962480f8b2d3943017301a3c992f3"
     }
   ],
-  "unregistered": [
-    {
-      "path": "db/migrations/manual/20261014_01_inventory_preflight.sql",
-      "registration": "unregistered",
-      "sha256": "69a8509398e8913a8dac57346d14621adf3d329eeaf3d803d1027d3f7a7e5c94"
-    },
-    {
-      "path": "db/migrations/manual/20261025_01_source_identity_authority.sql",
-      "registration": "unregistered",
-      "sha256": "287847e2f51262c518ff15ef7c5757b74a534333fb19c9ba812830163b09475e"
-    },
-    {
-      "path": "db/migrations/manual/20261027_03_outbox_delivery_cleanup.sql",
-      "registration": "unregistered",
-      "sha256": "b26f69914cd6aa230b9c49c7314cc81b3ab9a1b877fc0ae8d03255cd2c545052"
-    }
-  ]
+  "unregistered": []
 }

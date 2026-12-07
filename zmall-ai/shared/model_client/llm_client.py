@@ -12,6 +12,7 @@ LLM 客户端（用于多轮反馈解析）
 - text_model：纯文本任务（HyDE / note / feedback / select_top_outfits），场景 A 用 qwen3.5-flash
 - vision_model：图像理解任务（analyze_user_photo），场景 B 用 qwen3.5-flash
 """
+import asyncio
 import base64
 import json
 import logging
@@ -645,7 +646,10 @@ DECISION_TOOLS_SCHEMA: list[dict] = [
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "items": {"type": "array", "items": {"type": "object"}, "description": "含 price 字段的商品列表"},
+                    "items": {"type": "array", "minItems": 1, "items": {
+                        "type": "object", "properties": {"price": {"type": "number", "minimum": 0}},
+                        "required": ["price"]},
+                        "description": '商品对象数组，价格单位为分。例如 {"items":[{"price":9900},{"price":15900}]}，不要传数字数组或嵌套数组。'},
                 },
                 "required": ["items"],
             },
@@ -1379,20 +1383,33 @@ class LlmClient:
         try:
             async with httpx.AsyncClient(**self._client_kwargs(LLM_REACT_TIMEOUT)) as client:
                 for round_num in range(1, max_rounds + 1):
+                    if tool_executor is not None and hasattr(tool_executor, "before_round"):
+                        if not await tool_executor.before_round():
+                            return fallback_result
+                    round_start = time.monotonic()
+                    enhanced = tool_executor is not None and hasattr(tool_executor, "before_round")
+                    payload = {
+                        "model": self.text_model, "messages": messages,
+                        "temperature": 0.2, "tools": tools_schema, "tool_choice": "auto",
+                    }
+                    if enhanced:
+                        payload["max_tokens"] = 1400
+                        if "qwen" in self.text_model.lower():
+                            payload["enable_thinking"] = False
+                        if round_num == max_rounds:
+                            payload["tool_choice"] = {
+                                "type": "function", "function": {"name": "final_answer"}}
                     resp = await client.post(
                         self.api_url,
                         headers={
                             "Authorization": f"Bearer {self.api_key}",
                             "Content-Type": "application/json",
                         },
-                        json={
-                            "model": self.text_model,
-                            "messages": messages,
-                            "temperature": 0.2,
-                            "tools": tools_schema,
-                            "tool_choice": "auto",
-                        },
+                        json=payload,
                     )
+                    if tool_executor is not None and hasattr(tool_executor, "after_round"):
+                        await tool_executor.after_round(resp.status_code == 200,
+                                                        time.monotonic() - round_start)
                     if resp.status_code != 200:
                         logger.error("[%s] LLM API 失败(轮%d): status=%s, body=%s",
                                       agent_name, round_num, resp.status_code, resp.text[:200])
@@ -1838,6 +1855,85 @@ class LlmClient:
             "season": "auto",
             "user_visual_profile": None,
         }
+
+    async def react_select_outfits(self, candidates, user_intent, tool_executor, **context):
+        """Choose only existing candidate indexes after bounded read-only tool use."""
+        fallback = {"choices": [{"outfit_idx": i, "reason": ""}
+                                for i in range(min(3, len(candidates)))]}
+        result = await self._outfit_tool_loop(
+            {"candidates": candidates, "intent": user_intent, "context": context},
+            tool_executor, "select", fallback,
+            {"choices": {"type": "array", "items": {"type": "object", "properties": {
+                "outfit_idx": {"type": "integer"}, "reason": {"type": "string"}},
+                "required": ["outfit_idx", "reason"]}}},
+            "选择最多三套已有候选，遵守用户颜色、风格和需购预算。禁止杜撰商品。")
+        seen, choices = set(), []
+        for choice in result.get("choices") or []:
+            if not isinstance(choice, dict):
+                continue
+            idx = choice.get("outfit_idx")
+            if type(idx) is int and 0 <= idx < len(candidates) and idx not in seen:
+                seen.add(idx)
+                choices.append({"outfit_idx": idx, "reason": str(choice.get("reason", ""))[:300]})
+        return choices[:3] or fallback["choices"]
+
+    async def react_reflect_outfits(self, outfits, user_intent, season, tool_executor):
+        fallback = {"reviews": [{"outfit_idx": i, "pass": False, "issues": ["自检暂不可用"],
+                                "suggested_fix": "按用户约束复核"} for i in range(len(outfits))]}
+        result = await self._outfit_tool_loop(
+            {"outfits": outfits, "intent": user_intent, "season": season},
+            tool_executor, "reflect", fallback,
+            {"reviews": {"type": "array", "items": {"type": "object", "properties": {
+                "outfit_idx": {"type": "integer"}, "pass": {"type": "boolean"},
+                "issues": {"type": "array", "items": {"type": "string"}},
+                "suggested_fix": {"type": "string"}},
+                "required": ["outfit_idx", "pass", "issues", "suggested_fix"]}}},
+            "检查每套搭配的协调性、季节与用户明确要求。仅评价已有索引，证据不足应指出。")
+        # Unavailable self-check is a technical failure, not evidence that every outfit is bad.
+        if result is fallback:
+            return []
+        indexed = {}
+        for row in result.get("reviews") or []:
+            if not isinstance(row, dict):
+                continue
+            idx = row.get("outfit_idx")
+            if type(idx) is int and 0 <= idx < len(outfits) and type(row.get("pass")) is bool:
+                indexed[idx] = {"outfit_idx": idx, "pass": row["pass"],
+                                "issues": [str(v)[:200] for v in row.get("issues", [])][:5],
+                                "suggested_fix": str(row.get("suggested_fix", ""))[:300]}
+        return [indexed.get(i, fallback["reviews"][i]) for i in range(len(outfits))]
+
+    async def _outfit_tool_loop(self, context, executor, phase, fallback, properties, instruction):
+        schemas = [s for s in DECISION_TOOLS_SCHEMA
+                   if s.get("function", {}).get("name") in {
+                       "get_item_details", "call_price_balance", "call_trending_styles",
+                       "search_fashion_trend"}]
+        schemas.append({"type": "function", "function": {"name": "final_answer",
+                        "description": "输出最终结果", "parameters": {
+                        "type": "object", "properties": properties, "required": list(properties)}}})
+        # Database annotations and storage metadata do not help semantic selection.
+        compact = dict(context)
+        for key in ("candidates", "outfits"):
+            if key in compact:
+                compact[key] = [
+                    {"items": [{k: it.get(k) for k in ("itemId", "name", "category", "color",
+                                "price", "source", "isMain", "styleTags") if it.get(k) is not None}
+                               for it in row.get("items", [])],
+                     "score": row.get("score"), "reason": str(row.get("reason", ""))[:150]}
+                    for row in compact[key][:10]]
+        try:
+            return await asyncio.wait_for(self._react_loop_with_tools(
+                system_prompt=instruction + "商品 price 的单位为分，展示元时必须除以100。"
+                              "已有候选的商品和价格为可信数据，仅缺少事实时查询工具。"
+                              "最多两轮查询后必须终答，理由用一句话。",
+                user_msg=json.dumps(compact, ensure_ascii=False, default=str),
+                tools_schema=schemas, tool_executor=executor, max_rounds=3,
+                fallback_result=fallback, agent_name=phase, record_action="react_" + phase),
+                timeout=22)
+        except asyncio.TimeoutError:
+            if executor is not None and hasattr(executor, "audit"):
+                await executor.audit("model", "phase_timeout")
+            return fallback
 
     async def react_decision(
         self,

@@ -122,7 +122,7 @@
               <span>需购商品合计</span>
               <span class="total-price">￥{{ formatPrice(sumPrice(o)) }}</span>
             </div>
-            <div class="vton-watermark" v-if="o.isPartialFailure">⚠ 部分单品 VTON 失败，已用商品图兜底</div>
+            <div class="vton-watermark" v-if="o.isPartialFailure">这套试穿未完整生成，可重新搭配，也可查看原商品后选购。</div>
             <div class="vton-watermark" v-if="o.vtonQualityStatus === 'warning'"
                  style="color:#333333;background:#FAFAFA;padding:8px 10px;border-radius:4px;margin-top:8px;">
               ⚠ {{ o.vtonWarning || '效果图可能未准确还原所选商品，请以商品图和商品信息为准。' }}
@@ -188,11 +188,12 @@
     <!-- 已采纳成功提示 -->
     <div v-if="accepted" class="ai-section" style="text-align:center;padding:32px;">
       <div style="font-size:48px;">✅</div>
-      <h3 style="color:#333333;border:none;margin:16px 0 8px;">{{ acceptedMsg }}</h3>
+      <h3 style="color:#333333;border:none;margin:16px 0 8px;">{{ acceptedAction === 'cart' ? (cartSyncStatus === 'pending' ? '已采纳，购物车待同步' : '已采纳并加入购物车') : acceptedMsg }}</h3>
       <acceptance-memory-status :task-id="taskId"></acceptance-memory-status>
       <p class="ai-text-muted">效果图已加入"我的衣橱"和"搭配历史"</p>
       <div v-if="acceptedAction === 'cart'" style="margin-top:24px;display:flex;gap:12px;justify-content:center;flex-wrap:wrap;">
-        <a href="/cart.html" class="btn-primary">查看购物车</a>
+        <button v-if="cartSyncStatus === 'pending'" class="btn-primary" :disabled="cartRetryPending" @click="retryAcceptedCart">{{ cartRetryPending ? '正在同步…' : '重试加购' }}</button>
+        <a v-else href="/cart.html" class="btn-primary">查看购物车</a>
         <a href="/wardrobe.html" class="btn-ghost">查看我的衣橱</a>
         <a href="/outfit-history.html" class="btn-ghost">查看搭配历史</a>
         <a href="/outfit-agent.html" class="btn-ghost">再来一次</a>
@@ -203,6 +204,7 @@
         <a href="/outfit-history.html" class="btn-ghost">查看搭配历史</a>
         <a href="/outfit-agent.html" class="btn-ghost">再来一次</a>
       </div>
+      <p v-if="cartSyncError" class="commerce-error" role="alert">{{ cartSyncError }}</p>
     </div>
 
     <!-- 失败提示 -->
@@ -338,6 +340,9 @@ new Vue({
     accepted: false,
     acceptedMsg: '',
     acceptedAction: '',
+    cartSyncStatus: 'synced',
+    cartRetryPending: false,
+    cartSyncError: '',
     failed: false,
     errorMsg: '',
     attitude: 'none',           // 用户对当前搭配的态度：'none'/'satisfied'/'unsatisfied'
@@ -577,6 +582,7 @@ new Vue({
             // P2 修复：后端推送字段是 outfitIndex，不存在 acceptedOutfitIndex（原读取恒为 undefined）
             outfitIndex: res.outfitIndex !== undefined ? res.outfitIndex : this.satisfiedIndex,
             acceptedAction: res.acceptedAction || '',
+            cartSyncStatus: res.cartSyncStatus,
           });
           return;
         }
@@ -604,6 +610,7 @@ new Vue({
       this.accepted = true;
       this.acceptedMsg = msg.msg || ('已采纳（' + (msg.acceptedAction === 'cart' ? '加入购物车' : '进入下单流程') + '）');
       this.acceptedAction = msg.acceptedAction || '';
+      if (msg.cartSyncStatus) this.cartSyncStatus = msg.cartSyncStatus;
       this.satisfiedIndex = msg.outfitIndex;
       // 立即下单（满意态 accept-order）：accept 成功后直接跳转订单确认页结算（跳过购物车页）
       if (this._pendingOrderJump != null && msg.acceptedAction === 'order') {
@@ -617,6 +624,27 @@ new Vue({
       }
       this.cleanup();
       this.loadCredits();
+    },
+    async retryAcceptedCart() {
+      if (this.cartRetryPending || this.cartSyncStatus !== 'pending') return;
+      this.cartRetryPending = true;
+      this.cartSyncError = '';
+      try {
+        const res = await axios.post('/v1/outfit/agent/accept', {
+          taskId: this.taskId,
+          outfitIndex: this.satisfiedIndex,
+          acceptedAction: 'cart',
+        }, { timeout: 120000 });
+        if (res && res.cartSyncStatus === 'synced') {
+          this.applyAccepted({ ...res, outfitIndex: this.satisfiedIndex, acceptedAction: 'cart' });
+        } else {
+          this.cartSyncError = '搭配已采纳，购物车仍待同步，请稍后重试。';
+        }
+      } catch (_) {
+        this.cartSyncError = '购物车同步暂未完成，请稍后重试。';
+      } finally {
+        this.cartRetryPending = false;
+      }
     },
     cleanup() {
       this.listenVersion++;
@@ -688,15 +716,14 @@ new Vue({
       }).catch(() => {});
     },
 
-    // 统一处理加购/下单动作（根据 attitude 走不同分支）
-    // 满意 → accept（写衣橱）；未表态 → directAction（仅加购，提示可标记满意）
+    // 加购统一走幂等采纳。已满意的下单仍走采纳，未表态下单沿用结算路径。
     async handleAction(action) {
       if (this.satisfiedIndex === null) {
         util.toast('请先选择搭配', 'warning');
         return;
       }
-      if (this.attitude === 'satisfied') {
-        // 满意 → 走原 accept 流程（含尺码弹窗，写衣橱）
+      if (this.attitude === 'satisfied' || (action === 'cart' && this.attitude === 'none')) {
+        // 加购共用服务端幂等采纳，尺码选择沿用原流程。
         await this.accept(action);
       } else if (this.attitude === 'none') {
         // 未表态 → 直接加购商品，不走 accept（不写衣橱）
@@ -705,7 +732,7 @@ new Vue({
       // attitude === 'unsatisfied' 时按钮区不显示加购/下单，不会进入此分支
     },
 
-    // 未表态时的直接加购/下单（不走 accept 接口，不写衣橱）
+    // 未表态时的立即下单准备，不走 accept 接口。
     async directAction(action) {
       const actionText = action === 'cart' ? '加购整套' : '立即下单';
       const items = (this.outfits[this.satisfiedIndex] || {}).items || [];
@@ -717,15 +744,8 @@ new Vue({
       this.submitting = true;
       try {
         await Promise.all(addable.map(it => axios.post('/carts', { itemId: it.itemId, num: 1 })));
-        if (action === 'cart') {
-          // 加购成功 → 标记满意并写入衣橱（item_type=4 AI 搭配效果图）
-          await this.markSatisfied(action);
-          util.toast(`已加购 ${addable.length} 件商品`, 'success');
-        } else {
-          // 立即下单：暂不标记记录状态（订单提交成功后由后端标记"已下单"），
-          // 加购后直接跳转订单确认页结算（跳过购物车页）
-          this.goOrderConfirm(addable);
-        }
+        // 立即下单继续在结算页提交订单。
+        this.goOrderConfirm(addable);
       } catch (err) {
         util.toast('部分商品操作失败', 'error');
       } finally {
@@ -850,17 +870,19 @@ new Vue({
             msg: action === 'cart' ? '已采纳并加入购物车' : '已采纳并加入下单流程',
             outfitIndex: this.satisfiedIndex,
             acceptedAction: action,
+            cartSyncStatus: res.cartSyncStatus,
           });
         } else {
           // HTTP 响应未确认，兜底：5s 内未收到 WS 推送，主动查一次
           this.timeouts.push(setTimeout(() => {
             if (!this.accepted) {
               axios.get('/v1/outfit/agent/result/' + this.taskId).then(res2 => {
-                if (res2.data.status === 'ACCEPTED' || res2.data.accepted) {
+                if (res2.status === 'ACCEPTED' || res2.accepted) {
                   this.applyAccepted({
                     msg: action === 'cart' ? '已采纳并加入购物车' : '已采纳并加入下单流程',
                     outfitIndex: this.satisfiedIndex,
                     acceptedAction: action,
+                    cartSyncStatus: res2.cartSyncStatus,
                   });
                 }
               }).catch(() => {});
@@ -868,7 +890,13 @@ new Vue({
           }, 5000));
         }
       } catch (err) {
-        this.handleActionError(err);
+        try {
+          const result = await axios.get('/v1/outfit/agent/result/' + this.taskId);
+          if (result && result.accepted) this.applyResult(result);
+          else this.handleActionError(err);
+        } catch (_) {
+          this.handleActionError(err);
+        }
       } finally {
         this.submitting = false;
       }

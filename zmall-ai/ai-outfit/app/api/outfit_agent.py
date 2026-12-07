@@ -247,6 +247,7 @@ async def feedback(req: AgentFeedbackRequest, request: Request):
         status_map = {
             "NOT_FOUND": 404,
             "FINISHED": 409,
+            "CART_PENDING": 503,
             "CONCURRENT": 429,
             "ROUND_LIMIT": 403,
             "INSUFFICIENT_CREDITS": 403,
@@ -473,6 +474,7 @@ async def accept(req: AgentAcceptRequest, request: Request):
             "NOT_FOUND": 404,
             "NOT_FINISHED": 409,
             "FINISHED": 409,
+            "CART_PENDING": 503,
             "CONCURRENT": 429,
             "BAD_INDEX": 400,
             "BAD_ACTION": 400,
@@ -488,6 +490,7 @@ async def accept(req: AgentAcceptRequest, request: Request):
         "status": "ACCEPTED",
         "outfitIndex": req.outfitIndex,
         "acceptedAction": req.acceptedAction,
+        **({"cartSyncStatus": "synced"} if req.acceptedAction == "cart" else {}),
     }
 
 
@@ -532,3 +535,17 @@ async def list_system_models(
     if data is None:
         raise HTTPException(status_code=503, detail="模特图服务暂时不可用，请稍后重试")
     return data
+
+
+@router.get("/tool-traces/{task_id}")
+async def task_tool_traces(task_id: str, request: Request):
+    """Read only the caller's bounded tool metadata."""
+    import json
+    from app.api.deps import get_redis
+    user_id = getattr(request.state, "user_id", None)
+    if user_id is None:
+        raise HTTPException(status_code=401, detail="请先登录")
+    validate_task_id(task_id)
+    redis = await get_redis()
+    entries = await redis.lrange(f"ai:tools:{user_id}:{task_id}:trace", -200, -1)
+    return {"taskId": task_id, "entries": [json.loads(row) for row in entries]}

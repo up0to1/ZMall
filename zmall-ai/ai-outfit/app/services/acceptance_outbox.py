@@ -97,11 +97,28 @@ def _receipt(raw):
     if not raw:
         return None
     job = json.loads(raw)
-    return {**job["receipt"], "memorySyncStatus": job["status"]}
+    receipt = {**job["receipt"], "memorySyncStatus": job["status"]}
+    # Legacy cart receipts recorded acceptance before cart completion was tracked.
+    # Require an idempotent confirmation instead of declaring the old request synced.
+    if receipt.get("acceptedAction") == "cart":
+        receipt.setdefault("cartSyncStatus", "pending")
+    return receipt
 
 
 async def erase_receipts(redis, user_id):
     await redis.eval(_ERASE, 2, *_keys(user_id)[:2], user_id)
+
+
+_CART_STATUS = """
+if redis.call('exists', KEYS[2]) == 1 then return 0 end
+local raw = redis.call('hget', KEYS[1], ARGV[1])
+if not raw then return 0 end
+local job = cjson.decode(raw)
+if job.receipt.acceptedAction ~= 'cart' then return 0 end
+job.receipt.cartSyncStatus = ARGV[2]
+redis.call('hset', KEYS[1], ARGV[1], cjson.encode(job))
+return 1
+"""
 
 
 class AcceptanceOutbox:
@@ -123,6 +140,12 @@ class AcceptanceOutbox:
 
     async def receipt(self, user_id, task_id):
         return _receipt(await self.redis.hget(_PREFIX + str(user_id), task_id))
+
+    async def set_cart_sync_status(self, user_id, task_id, status):
+        if status not in ("pending", "synced"):
+            raise ValueError("Invalid cart synchronization status")
+        keys = _keys(user_id)
+        return bool(await self.redis.eval(_CART_STATUS, 2, keys[0], keys[2], task_id, status))
 
     async def retry(self, user_id, task_id):
         return _receipt(await self.redis.eval(_RETRY, 3, *_keys(user_id), task_id,

@@ -141,6 +141,15 @@ class JavaClient:
     # 对应 Java OutfitController: POST /items/admin/outfit/records
     # 用户在阶段二 VTON 结果中选 [满意-加购整套] 或 [满意-下单整套] 时调用
 
+    async def ensure_outfit_record_cart(self, user_id: int, record_id: int) -> bool:
+        """Replay cart completion using the persisted accepted record as source of truth."""
+        if type(record_id) is not int or record_id <= 0:
+            return False
+        response = await self._call(
+            "cart-service", "POST", f"/carts/internal/outfit-records/{record_id}",
+            user_id=user_id)
+        return response is not None and response.status_code == 200
+
     async def create_outfit_record(self, user_id: int, record_dto: dict) -> dict | None:
         """入库满意的搭配套装到 ai_outfit_record 表（v3）
 

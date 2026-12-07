@@ -16,7 +16,8 @@ import static org.mockito.Mockito.when;
 
 class CartControllerOwnershipTest {
     private final ICartService cartService = mock(ICartService.class);
-    private final CartController controller = new CartController(cartService);
+    private final CartController controller = new CartController(cartService,
+            mock(com.hmall.cart.service.OutfitCartAcceptanceService.class));
 
     @AfterEach
     void clearUser() {

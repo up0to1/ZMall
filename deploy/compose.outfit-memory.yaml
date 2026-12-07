@@ -1,6 +1,10 @@
 services:
   ai-outfit:
     volumes:
+      - ../zmall-nginx/html/uploads:/srv/uploads:rw
+      - ../zmall-ai/ai-outfit/app/main.py:/app/ai-outfit/app/main.py:ro
+      - ../zmall-ai/ai-outfit/app/services/generation_recovery.py:/app/ai-outfit/app/services/generation_recovery.py:ro
+      - ../zmall-ai/ai-outfit/app/services/agent_tool_runtime.py:/app/ai-outfit/app/services/agent_tool_runtime.py:ro
       - ../zmall-ai/ai-outfit/app/api/outfit_agent.py:/app/ai-outfit/app/api/outfit_agent.py:ro
       - ../zmall-ai/ai-outfit/app/services/acceptance_outbox.py:/app/ai-outfit/app/services/acceptance_outbox.py:ro
       - ../zmall-ai/ai-outfit/app/services/task_checkpoint.py:/app/ai-outfit/app/services/task_checkpoint.py:ro
@@ -9,5 +13,9 @@ services:
       - ../zmall-ai/ai-outfit/app/schemas/agent_state.py:/app/ai-outfit/app/schemas/agent_state.py:ro
       - ../zmall-ai/ai-outfit/app/services/profile_service.py:/app/ai-outfit/app/services/profile_service.py:ro
       - ../zmall-ai/ai-outfit/app/tools/nodes.py:/app/ai-outfit/app/tools/nodes.py:ro
+      - ../zmall-ai/ai-outfit/app/tools/decision_tool_executor.py:/app/ai-outfit/app/tools/decision_tool_executor.py:ro
       - ../zmall-ai/shared/model_client/llm_client.py:/app/shared/model_client/llm_client.py:ro
+      - ../zmall-ai/shared/model_client/vton_client.py:/app/shared/model_client/vton_client.py:ro
+      - ../zmall-ai/shared/model_client/image_edit_vton.py:/app/shared/model_client/image_edit_vton.py:ro
+      - ../zmall-ai/shared/java_client/client.py:/app/shared/java_client/client.py:ro
       - ../zmall-ai/shared/qdrant_client/searcher.py:/app/shared/qdrant_client/searcher.py:ro

@@ -2,6 +2,7 @@ package com.hmall.item.config;
 
 import com.hmall.common.utils.UserContext;
 import com.hmall.item.service.StoreOperatingGuard;
+import com.hmall.item.controller.OutfitController;
 import lombok.RequiredArgsConstructor;
 import org.aspectj.lang.ProceedingJoinPoint;
 import org.aspectj.lang.annotation.Around;
@@ -29,6 +30,9 @@ public class StoreOperatingWebConfig {
         boolean read = "GET".equals(request.getMethod()) || "HEAD".equals(request.getMethod())
                 || "OPTIONS".equals(request.getMethod());
         if (!managedPath || read) return invocation.proceed();
+        // Consumer outfit records retain their historical /admin path.
+        // Ownership is enforced by the outfit record service.
+        if (invocation.getTarget() instanceof OutfitController) return invocation.proceed();
         if ("POST".equals(request.getMethod()) && path.matches("/items/admin/legacy-returns/platform/(?:packages/)?[1-9][0-9]*/close"))
             return invocation.proceed();
         // Historical receipts take their own governance lock and allow frozen stores.

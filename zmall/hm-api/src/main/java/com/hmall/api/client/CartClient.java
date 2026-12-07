@@ -17,6 +17,9 @@ import java.util.List;
 @FeignClient(value = "cart-service", fallbackFactory = CartClientFallbackFactory.class)
 public interface CartClient {
 
+    @PostMapping("/carts/internal/outfit-records/{recordId}")
+    void acceptOutfitCart(@PathVariable("recordId") Long recordId);
+
     @PostMapping("/carts/internal/checkout")
     void checkoutRows(@RequestBody List<OrderDetailDTO> rows);
 

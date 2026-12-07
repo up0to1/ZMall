@@ -18,6 +18,10 @@ public class CartClientFallbackFactory implements FallbackFactory<CartClient> {
     public CartClient create(Throwable cause) {
         return new CartClient() {
             @Override
+            public void acceptOutfitCart(Long recordId) {
+                throw new BizIllegalException("购物车服务不可用，请重试采纳加购", cause);
+            }
+            @Override
             public void checkoutRows(List<OrderDetailDTO> rows) {
                 throw new BizIllegalException("购物车结算暂不可用", cause);
             }

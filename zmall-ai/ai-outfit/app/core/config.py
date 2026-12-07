@@ -2,6 +2,7 @@
 ai-outfit 配置（AI 随心搭服务）
 """
 from pydantic_settings import BaseSettings
+from pydantic import Field
 
 
 class Settings(BaseSettings):
@@ -87,13 +88,13 @@ class Settings(BaseSettings):
 
     # ===== 千问 DashScope API 配置=====
     # 文档：
-    #   - VTON plus: https://help.aliyun.com/zh/model-studio/developer-reference/ai-try-on
+    #   - 图像编辑: https://help.aliyun.com/zh/model-studio/qwen-image-generation-and-editing-api-reference
     #   - VTON 精修: https://help.aliyun.com/zh/model-studio/developer-reference/ai-try-on-refiner
     #   - Wan 2.7:   https://help.aliyun.com/zh/model-studio/developer-reference/image-edit-wan2-7
     # API Key 复用 llm_api_key（同一阿里百炼账号）
     qwen_api_url: str = "https://dashscope.aliyuncs.com/api/v1"
-    # 虚拟换装模型（aitryon-plus 比 aitryon 清晰度更高、纹理还原更好，耗时更长）
-    qwen_vton_model: str = "aitryon-plus"
+    # 虚拟换装默认使用多图图像编辑；保留显式旧模型配置兼容
+    qwen_vton_model: str = "qwen-image-3.0"
     # 虚拟换装后精修模型（对 VTON 结果二次生成，提升还原度）
     qwen_refiner_model: str = "aitryon-refiner"
     # 是否启用 VTON 后精修（用户反馈"精修/还原度低/效果不真实"时触发）
@@ -165,6 +166,7 @@ class Settings(BaseSettings):
     # 意图理解子 Agent：用 ReAct 模式让 LLM 自主决定调用 parse_note/HyDE/weather/photo/encode
     # 已固定启用（原 intent_agent_enabled 开关已移除，始终走 ReAct 子 Agent）
     # 反馈轮仍走原节点1 硬编码顺序（feedback_parsed 非空时跳过子 Agent）
+    agent_daily_call_limit: int = Field(default=300, ge=1, le=100000)  # Per-user UTC-day model rounds and tool invocations
     intent_agent_max_rounds: int = 5       # ReAct 最大循环轮次
 
     # 价格平衡配置（阶段1）

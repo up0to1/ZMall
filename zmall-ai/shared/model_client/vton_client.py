@@ -1,27 +1,9 @@
 """
-虚拟试衣模型客户端
+虚拟换装客户端，默认使用千问 qwen-image-3.0 图像编辑。
 
-千问 aitryon-plus
-- VtonClient（默认）：千问 aitryon-plus 实现（QwenVtonClient）
-
-千问 aitryon-plus 关键差异：
-- 输入接受 URL（不接受 Base64），需先将 bytes 上传 OSS 获得 URL
-- API 路径：POST /services/aigc/image2image/image-synthesis
-- 必须 Header：X-DashScope-Async: enable（异步任务模式）
-- 鉴权：单一 Bearer Token（复用 llm_api_key，无需 JWT）
-- 任务状态：PENDING → PRE-PROCESSING → RUNNING → POST-PROCESSING → SUCCEEDED
-- 结果字段：output.image_url（24h 有效，需及时下载）
-- 参数约束：若后续要调用 aitryon-refiner 精修，必须 resolution=-1 + restore_face=true
-
-电商业务场景说明：
-- 电商商品图都是单件单独一张图（一件衣服或一条裤子）
-- 要生成整套搭配（上衣+裤子+帽子），通过 try_on_chain 链式调用：
-  - 传入 categories 参数时启用智能分流：
-    - 上衣+下装同时穿（一次调用 _try_on_pair，千问原生 top+bottom 协同生成）
-    - 只有下装时塞 bottom_garment_url（避免裤子/裙子被当上衣穿到上身）
-    - 其余件（全身套装/帽子/鞋）链式调用塞 top_garment_url
-  - 未传 categories 时走原链式逻辑（所有件塞 top_garment_url，向后兼容）
-- 链式调用单件失败不中断，用上一步结果继续
+默认路径通过同步多模态图像编辑接口，按人物加最多两件服饰分批处理。
+接受图片 bytes，内部转 Base64；任何批次失败均返回 None。
+显式配置旧 aitryon 模型时保留原 URL 上传和异步轮询接口以兼容旧部署。
 """
 import asyncio
 import logging
@@ -57,27 +39,13 @@ QWEN_TASK_QUERY_PATH_PREFIX = "/tasks/"
 
 
 class QwenVtonClient:
-    """虚拟试衣模型客户端（千问 aitryon-plus）
-
-    基于千问 DashScope AI 试衣 API 实现：
-    - 输入：person_image_url + top_garment_url / bottom_garment_url
-    - 异步任务模式：POST 创建 → GET 轮询 → 下载结果
-    - 必须先上传 bytes 到 OSS 获得 URL，再调 API
-
-    由于接口契约要求 bytes 输入，
-    内部通过 OssUploader 把 bytes 转 URL，调用方无感知。
-
-    链式调用说明：
-    - 千问 VTON 原生支持 top+bottom 同时穿（一次调用）
-    - 但链式接口 try_on_chain 保持单件调用，向后兼容
-    - 单件 garment 默认放入 top_garment_url（覆盖上装/连衣裙/配饰等品类）
-    """
+    """统一换装接口，按显式模型配置选择现代图像编辑或旧版异步 API。"""
 
     def __init__(
         self,
         api_url: str = "",
         api_key: str = "",
-        model: str = "aitryon-plus",
+        model: str = "qwen-image-3.0",
         oss_uploader=None,
         timeout: int = HTTP_TIMEOUT,
     ):
@@ -85,7 +53,7 @@ class QwenVtonClient:
         Args:
             api_url: 千问 DashScope base URL（如 https://dashscope.aliyuncs.com/api/v1）
             api_key: 千问 API Key（复用 llm_api_key）
-            model: VTON 模型名（aitryon-plus 或 aitryon）
+            model: 默认 qwen-image-3.0；显式旧模型配置保留 legacy 请求协议
             oss_uploader: OssUploader 实例（用于 bytes → URL 转换）
                           OSS 未配置时降级用百炼临时存储（DashScopeUploader）
             timeout: HTTP 单次请求超时秒数（不含轮询等待）
@@ -236,6 +204,8 @@ class QwenVtonClient:
         Returns:
             换装效果图二进制，失败返回 None
         """
+        if self.model.startswith("qwen-image"):
+            return await self.try_on_chain(user_photo, [garment_image], ["服装"])
         if not self._is_configured():
             logger.warning(
                 "虚拟试衣 API 未配置（需 qwen_api_url + llm_api_key + OssUploader），返回 None"
@@ -456,6 +426,11 @@ class QwenVtonClient:
         Returns:
             最终换装图二进制；全部失败返回 None
         """
+        if self.model.startswith("qwen-image"):
+            from shared.model_client.image_edit_vton import edit_outfit
+            return await edit_outfit(self._client, self.api_url, self.api_key, self.model,
+                                     user_photo, garments, categories or ["服装"] * len(garments))
+
         if not garments:
             return user_photo
 

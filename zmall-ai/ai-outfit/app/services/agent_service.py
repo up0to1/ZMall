@@ -139,8 +139,8 @@ AI_OUTFIT_EXCHANGE = "ai.outfit.exchange"
 AI_OUTFIT_RESULT_KEY = "ai.outfit.result"
 
 # 异步任务超时（LangGraph 推理含 intent/search/outfit/reflection/upload 多节点，
-# 时尚潮流查询 + LLM 决策耗时较长，放宽到 60s 避免误杀）
-ASYNC_TIMEOUT = 60
+# 两个独立选搭/反思阶段各有22s上限，整个推理预算为120s）
+ASYNC_TIMEOUT = 120
 
 # 配额类型（与商品驱动模式共享 user_id 配额池）
 QUOTA_TYPE = "OUTFIT"
@@ -764,20 +764,8 @@ class AgentService:
             # 反馈任务使用锁内推进后的 checkpoint 版本，避免异步结果覆盖后续反馈。
             initial_state["checkpoint_version"] = prev_state.get("checkpoint_version", 0)
 
-            # ----- 6. 跑 LangGraph 工作流 -----
-            # 全局并发槽位：限制同时运行的生成工作流数量
-            async with _workflow_slot():
-                final_state = await asyncio.wait_for(
-                    OutfitGraphRunner.run(
-                        task_id=task_id,
-                        user_id=user_id,
-                        style_tags=[],
-                        scene_desc=None,
-                        photo_session_key=initial_state.get("photo_session_key"),
-                        initial_state=initial_state,
-                    ),
-                    timeout=ASYNC_TIMEOUT,
-                )
+            # Product feedback also recomputes candidates before actual image generation.
+            final_state = await self._run_feedback_workflow(initial_state)
 
             error = final_state.get("error")
             outfits = final_state.get("final_outfits") or []
@@ -2099,6 +2087,40 @@ class AgentService:
     # ============================================================
     # v3 阶段二完结：用户满意入库（accept）
     # ============================================================
+    async def _retry_accepted_cart(self, task_id, user_id, outfit_index,
+                                    accepted_action, receipt, size_map=None):
+        if (accepted_action != "cart" or receipt.get("acceptedAction") != "cart"
+                or receipt.get("outfitIndex") != outfit_index):
+            return task_id, "当前搭配已采纳", "FINISHED"
+        client = await get_java_client()
+        try:
+            record = await client.get_outfit_record_by_task(user_id, task_id, outfit_index)
+            if not record:
+                return task_id, "采纳记录尚未就绪，请稍后重试加购", "CART_PENDING"
+            if record.get("accepted") != 1:
+                # The earlier receipt may precede a rejected/failed Java record commit.
+                # Retry that same persisted task/index, never construct a new outfit.
+                dto = {k: record.get(k) for k in (
+                    "round", "vtonResultUrl", "userPhotoUrl", "modelImageSource",
+                    "modelImageId", "systemModelImageUrl", "creditsConsumed")}
+                outfit = json.loads(record.get("outfitJson") or "{}")
+                if not outfit.get("items") or not dto.get("vtonResultUrl"):
+                    return task_id, "采纳记录不完整，请稍后重试加购", "CART_PENDING"
+                confirmed_sizes = receipt.get("cartSizeMap") or size_map
+                if confirmed_sizes:
+                    outfit["sizeMap"] = confirmed_sizes
+                dto.update(taskId=task_id, userId=user_id, outfitIndex=outfit_index,
+                           outfitJson=json.dumps(outfit, ensure_ascii=False), acceptedAction="cart")
+                record = await client.create_outfit_record(user_id, dto)
+            if not record or not await client.ensure_outfit_record_cart(user_id, int(record["id"])):
+                return task_id, "购物车尚未确认，请重试加购", "CART_PENDING"
+        except Exception:
+            logger.warning("Accepted outfit cart completion deferred: taskId=%s", task_id)
+            return task_id, "购物车尚未确认，请重试加购", "CART_PENDING"
+        if not await self.acceptance_outbox.set_cart_sync_status(user_id, task_id, "synced"):
+            return task_id, "购物车已处理，状态正在同步，请稍后重试", "CART_PENDING"
+        return task_id, None, None
+
     async def accept(
         self,
         task_id: str,
@@ -2144,8 +2166,10 @@ class AgentService:
                 logger.info("accept 并发限流：taskId=%s 锁被占用", task_id)
                 return task_id, "正在处理采纳请求，请稍候", "CONCURRENT"
 
-            if await self.acceptance_outbox.receipt(user_id, task_id):
-                return task_id, "当前搭配已采纳", "FINISHED"
+            receipt = await self.acceptance_outbox.receipt(user_id, task_id)
+            if receipt:
+                return await self._retry_accepted_cart(
+                    task_id, user_id, outfit_index, accepted_action, receipt, size_map)
             # 1. 读取阶段二 state 快照
             state = await self._load_state(task_id, expected_user_id=user_id)
             db_record_fallback: dict | None = None  # DB 兜底记录
@@ -2242,6 +2266,9 @@ class AgentService:
             memory_receipt = dict(status="SUCCESS", taskId=task_id, userId=user_id, accepted=True,
                                   finished=True, outfitIndex=outfit_index, acceptedAction=accepted_action,
                                   finishedAt=accepted_at)
+            if accepted_action == "cart":
+                memory_receipt["cartSyncStatus"] = "pending"
+                memory_receipt["cartSizeMap"] = size_map or {}
             saved = await self.acceptance_outbox.enqueue(
                 user_id, task_id, self._accepted_memory_payload(target_outfit, state or {}, accepted_at),
                 memory_receipt, TASK_STATUS_PREFIX + task_id, "", TASK_STATUS_TTL)
@@ -2368,6 +2395,12 @@ class AgentService:
                 logger.error("入库搭配记录失败: taskId=%s, userId=%s, outfitIdx=%s",
                               task_id, user_id, outfit_index)
                 return task_id, "入库失败，请稍后重试", None
+            if accepted_action == "cart" and not await java_client.ensure_outfit_record_cart(
+                    user_id, int(record["id"])):
+                return task_id, "已采纳，购物车尚未确认，请重试加购", "CART_PENDING"
+            if accepted_action == "cart" and not await self.acceptance_outbox.set_cart_sync_status(
+                    user_id, task_id, "synced"):
+                return task_id, "购物车已处理，状态正在同步，请稍后重试", "CART_PENDING"
             logger.info("入库搭配记录成功: taskId=%s, userId=%s, outfitIdx=%s, recordId=%s, action=%s",
                          task_id, user_id, outfit_index, record.get("id"), accepted_action)
         except Exception as e:
@@ -2718,6 +2751,11 @@ class AgentService:
         数据模型：outfits (list[dict]) → OutfitResult 校验后序列化，
         Redis/WS 均用 TaskResultResponse / WsOutfitMessage 结构稳定字段。
         """
+        if stage != "recommend" and not any(
+                isinstance(row, dict) and row.get("resultUrl") for row in outfits):
+            # The surrounding operation handler marks FAILED and rolls back its frozen allocation.
+            raise RuntimeError("换装未产生可查看的结果图片，请稍后重试")
+
         from app.schemas.outfit import OutfitResult, TaskResultResponse, WsOutfitMessage
 
         # WS type：商品驱动保持 OUTFIT_PRODUCT（前端按此过滤），风格驱动按 stage 调整
@@ -4320,20 +4358,8 @@ class AgentService:
             # 反馈任务使用锁内推进后的 checkpoint 版本，避免异步结果覆盖后续反馈。
             initial_state["checkpoint_version"] = prev_state.get("checkpoint_version", 0)
 
-            # ----- 7. 跑 LangGraph 工作流 -----
-            # 全局并发槽位：限制同时运行的生成工作流数量
-            async with _workflow_slot():
-                final_state = await asyncio.wait_for(
-                    OutfitGraphRunner.run(
-                        task_id=task_id,
-                        user_id=user_id,
-                        style_tags=initial_state.get("style_tags", []),
-                        scene_desc=initial_state.get("scene_desc"),
-                        photo_session_key=initial_state.get("photo_session_key"),
-                        initial_state=initial_state,
-                    ),
-                    timeout=ASYNC_TIMEOUT,
-                )
+            # Candidate planning and image generation have separate bounded budgets.
+            final_state = await self._run_feedback_workflow(initial_state)
 
             error = final_state.get("error")
             outfits = final_state.get("final_outfits") or []
@@ -4371,6 +4397,33 @@ class AgentService:
             await self._on_failure(task_id, user_id, str(e),
                                     need_deduct=True, stage="vton")
             self._record_workflow_metrics(start_time, "FAILED")
+
+    async def _run_feedback_workflow(self, initial_state):
+        candidate_state = dict(initial_state)
+        candidate_state["stage"] = "recommend"
+        async with _workflow_slot():
+            recommended = await asyncio.wait_for(
+                OutfitGraphRunner.run(
+                    task_id=initial_state["task_id"], user_id=initial_state["user_id"],
+                    style_tags=initial_state.get("style_tags", []),
+                    scene_desc=initial_state.get("scene_desc"),
+                    photo_session_key=initial_state.get("photo_session_key"),
+                    initial_state=candidate_state), timeout=ASYNC_TIMEOUT)
+        outfits = recommended.get("final_outfits") or []
+        if recommended.get("error") or not outfits:
+            return recommended
+        generation_state = dict(recommended)
+        generation_state.update({
+            "stage": "vton", "outfit_candidates": outfits,
+            "selected_outfit_indexes": list(range(len(outfits))),
+            "generated_images": [], "final_outfits": [], "partial_failures": [],
+            "error": None,
+        })
+        categories = generation_state.get("category_constraints") or generation_state.get("categories") or []
+        timeout = estimate_vton_timeout(count_vton_categories(categories))
+        async with _workflow_slot():
+            return await asyncio.wait_for(
+                OutfitGraphRunner.run_vton_only(generation_state), timeout=timeout)
 
     def _build_replace_single_state(
         self,

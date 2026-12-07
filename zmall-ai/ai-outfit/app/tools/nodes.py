@@ -1130,7 +1130,7 @@ async def _run_decision_agent(
     Returns:
         节点3.5 state 更新 dict（含 outfit_candidates）；失败返回 None 降级走原 pool 替换
     """
-    from app.tools.decision_tool_executor import DecisionToolExecutor
+    from app.services.agent_tool_runtime import governed_tools
 
     task_id = state.get("task_id")
     user_id = state.get("user_id")
@@ -1154,20 +1154,7 @@ async def _run_decision_agent(
     }
 
     # 创建 ToolExecutor
-    tool_executor = DecisionToolExecutor(
-        task_id=task_id,
-        user_id=user_id,
-        query_vector=query_vector,
-        shop_ids=shop_ids,
-        season=season,
-        # 性别与服装匹配：传递 target_gender 给 re_search 工具
-        target_gender=state.get("target_gender"),
-        # 时尚潮流搜索：传递 city/country/style/scene 给 search_fashion_trend 工具
-        user_city=state.get("user_city"),
-        user_country=state.get("user_country"),
-        style_tags=list(state.get("style_tags", [])),
-        scene_desc=state.get("scene_desc"),
-    )
+    tool_executor = await governed_tools(state, "repair")
 
     llm_client = await get_llm_client()
     max_rounds = 3  # Reflection 最大循环轮次（固定值，原 decision_agent_max_rounds 已移除）
@@ -1175,13 +1162,13 @@ async def _run_decision_agent(
                  task_id, max_rounds, failed_indices)
 
     # 调用 ReAct 子 Agent
-    result = await llm_client.react_decision(
+    result = await asyncio.wait_for(llm_client.react_decision(
         outfits=outfit_candidates,
         user_intent=user_intent,
         reflection_results=reflection_results,
         tool_executor=tool_executor,
         max_rounds=max_rounds,
-    )
+    ), timeout=22)
 
     if not result:
         return None
@@ -2188,7 +2175,9 @@ async def outfit_combination(state: AgentState) -> dict:
 
     try:
         llm_client = await get_llm_client()
-        selected = await llm_client.select_top_outfits(
+        from app.services.agent_tool_runtime import governed_tools
+        selected = await llm_client.react_select_outfits(
+            tool_executor=await governed_tools(state, "select"),
             candidates=llm_candidates,
             user_intent=user_intent,
             history_outfits=history_outfits,
@@ -2532,7 +2521,9 @@ async def _outfit_combination_product(state: AgentState) -> dict:
             # 性别与服装匹配：注入 target_gender 让 LLM 双保险生效
             "target_gender": state.get("target_gender"),
         }
-        top3_with_reason = await llm_client.select_top_outfits(
+        from app.services.agent_tool_runtime import governed_tools
+        top3_with_reason = await llm_client.react_select_outfits(
+            tool_executor=await governed_tools(state, "select"),
             candidates=top10,
             user_intent=user_intent,
             history_outfits=state.get("history_outfits") or [],
@@ -2632,7 +2623,9 @@ async def reflection_check(state: AgentState) -> dict:
 
     try:
         llm_client = await get_llm_client()
-        results = await llm_client.reflect_outfits(
+        from app.services.agent_tool_runtime import governed_tools
+        results = await llm_client.react_reflect_outfits(
+            tool_executor=await governed_tools(state, "reflect"),
             outfits=outfit_candidates,
             user_intent=user_intent,
             season=season,
@@ -2913,6 +2906,14 @@ async def _generate_single_outfit(
     """
     items = outfit.get("items", [])
 
+    if getattr(vton_client, "model", "").startswith("qwen-image"):
+        images = await asyncio.gather(*[_download_image(it.get("image")) for it in items])
+        if not items or any(image is None for image in images):
+            return None
+        return await vton_client.try_on_chain(
+            user_photo, images, categories=[it.get("category") or "服装" for it in items])
+
+
     # 按品类分组（VTON 品类 + wan2.7-image 品类分开）
     vton_grouped: dict[str, list] = {cat: [] for cat in VTON_CATEGORIES}
     accessory_items: list[dict] = []  # 下装/鞋/包/配饰 → wan2.7-image
@@ -3015,34 +3016,8 @@ async def _generate_single_outfit(
             result = await _wear_accessories_chain(result, accessory_items, idx)
         return result
 
-    # 链式VTON全部失败 → 降级：用户照片作为 base + 其余PIL贴图（含包/配饰）
-    # H7 修复：PIL 贴图区域（AUX_CATEGORY_REGION）按人体部位设计，
-    # 必须用人物照片作为 base；用商品图作为 base 会导致下装/鞋/帽子贴在商品图上错位
-    logger.warning("[节点4] 第%d套链式VTON失败，降级PIL贴图（base=user_photo）", idx + 1)
-    base_image = user_photo
-    aux_items = []
-    for it, b in zip(ordered_items, garment_bytes_list):
-        cat = it.get("category")
-        if cat in AUX_CATEGORY_REGION:
-            aux_items.append({"category": cat, "image_bytes": b})
-    # 包/配饰也加入 PIL 贴图（VTON 失败时最后兜底）
-    for it in accessory_items:
-        cat = it.get("category")
-        if cat in AUX_CATEGORY_REGION:
-            img_bytes = await _download_image(it.get("image"))
-            if img_bytes is not None:
-                aux_items.append({"category": cat, "image_bytes": img_bytes})
-
-    if aux_items:
-        composed = await asyncio.to_thread(
-            compose_full_outfit_image, base_image, aux_items, "[节点4]",
-        )
-        if composed is not None:
-            logger.info("[节点4] 第%d套PIL降级合成成功: aux=%d",
-                         idx + 1, len(aux_items))
-            return composed
-
-    return base_image
+    logger.warning("换装模型未成功生成完整效果图，第%s套失败", idx + 1)
+    return None
 
 
 async def _review_vton_outputs(
@@ -3174,12 +3149,16 @@ async def _vton_generation_product(
 
     vton_client = await get_vton_client()
 
+    if getattr(vton_client, "model", "").startswith("qwen-image"):
+        result = await _generate_single_outfit(0, outfit, user_photo, vton_client)
+        return {"generated_images": [result]}
+
     # 1. 用户照片为空 → 跳过 VTON 直接用主商品图
     # H7 修复：无用户照片时不能走 PIL 贴图（AUX_CATEGORY_REGION 按人体部位设计，
     # 贴在商品图上会错位），直接返回主商品图
     if not user_photo:
         logger.info("[节点4-商品驱动] 用户照片为空，跳过 VTON 直接用主商品图: taskId=%s", task_id)
-        return {"generated_images": [main_item_bytes]}
+        return {"generated_images": [None], "error": "人物模特图片不可用"}
     else:
         # 2. 按品类顺序链式 VTON（主商品 + 互补商品，仅服装类）
         items = outfit.get("items", [])
@@ -3258,37 +3237,7 @@ async def _vton_generation_product(
             logger.warning("[节点4-商品驱动] 链式VTON失败，降级PIL贴图（base=user_photo）: taskId=%s", task_id)
             base_image = user_photo
 
-    # 3. 降级：PIL 贴图合成（互补商品，含包/配饰）
-    items = outfit.get("items", [])
-    aux_items: list[dict] = []
-    for it in items:
-        if it.get("isMain"):
-            continue
-        category = it.get("category")
-        if category in AUX_CATEGORY_REGION:
-            img_url = it.get("image")
-            if img_url:
-                aux_items.append({"category": category, "image_url": img_url})
-
-    if aux_items:
-        aux_download_tasks = [_download_image(a["image_url"]) for a in aux_items]
-        aux_bytes_list = await asyncio.gather(*aux_download_tasks, return_exceptions=False)
-        aux_ready = []
-        for a, b in zip(aux_items, aux_bytes_list):
-            if b is not None:
-                aux_ready.append({"category": a["category"], "image_bytes": b})
-
-        if aux_ready:
-            composed = await asyncio.to_thread(
-                compose_full_outfit_image, base_image, aux_ready, "[节点4-商品驱动]",
-            )
-            if composed is not None:
-                logger.info("[节点4-商品驱动] PIL降级合成成功: aux=%d, bytes=%d",
-                             len(aux_ready), len(composed))
-                return {"generated_images": [composed]}
-            logger.warning("[节点4-商品驱动] PIL 合成失败，仅用 base 图")
-
-    return {"generated_images": [base_image]}
+    return {"generated_images": [None], "error": "换装模型未能生成结果，请稍后重试"}
 
 
 async def refine_vton_result(
@@ -3932,20 +3881,20 @@ async def oss_upload(state: AgentState) -> dict:
                     "outfit-results",
                     "jpg",
                 )
-                is_vton_generated = True
+                is_vton_generated = bool(result_url)
             except Exception as e:
                 logger.warning("[节点5] 第 %d 套 OSS 上传失败: %s", idx + 1, e)
 
-        # 降级策略
-        if result_url is None:
-            if gen_image is not None:
-                # OSS/本地存储均失败 → base64 内联（开发环境兜底）
-                result_url = f"data:image/jpeg;base64,{base64.b64encode(gen_image).decode()}"
-                is_vton_generated = True
-            else:
-                # VTON 生成失败 → 不用商品图冒充，返回 None 由前端展示"生成失败"
-                result_url = None
-                is_vton_generated = False
+        # A real generated image can still be displayed inline if storage is unavailable.
+        # Never substitute a product photo or input portrait for a failed generation.
+        if not result_url and gen_image:
+            result_url = f"data:image/jpeg;base64,{base64.b64encode(gen_image).decode()}"
+            is_vton_generated = True
+        if not result_url:
+            result_url = None
+            is_vton_generated = False
+            if stage != "recommend":
+                partial_failures.add(idx)
 
         quality_report = quality_reports[idx] if idx < len(quality_reports) else None
         final_outfit = {
@@ -3970,4 +3919,8 @@ async def oss_upload(state: AgentState) -> dict:
     vton_count = sum(1 for f in final_outfits if f.get("isVtonGenerated"))
     logger.info("[节点5] 已组装 %d 套最终搭配: stage=%s, vtonGenerated=%d",
                  len(final_outfits), stage, vton_count)
-    return {"final_outfits": final_outfits}
+    result = {"final_outfits": final_outfits, "partial_failures": sorted(partial_failures)}
+    if stage != "recommend" and not any(
+            outfit.get("isSelected") and outfit.get("resultUrl") for outfit in final_outfits):
+        result["error"] = "换装结果保存失败，未能提供可查看的图片"
+    return result

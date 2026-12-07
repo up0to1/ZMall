@@ -1,6 +1,92 @@
 const { test, expect, item, deferred, noOverflow } = require('./fixtures.cjs');
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jEAAAAABJRU5ErkJggg==', 'base64');
 
+test('accepted cart stays pending across reload and retries without generation', async ({ app }) => {
+  const taskId = '550e8400-e29b-41d4-a716-446655440003';
+  const attempts = [];
+  app.on('GET', '/v1/outfit/agent/memory/' + taskId, ({ respond }) => respond({ memorySyncStatus: 'synced' }));
+  app.on('GET', '/v1/outfit/agent/result/' + taskId, ({ respond }) => respond({
+    taskId, status: 'SUCCESS', accepted: true, acceptedAction: 'cart', outfitIndex: 1, cartSyncStatus: 'pending',
+  }));
+  app.on('POST', '/v1/outfit/agent/accept', ({ call, respond }) => {
+    attempts.push(call.body);
+    return attempts.length === 1 ? respond({ detail: '购物车暂不可用' }, 503)
+      : respond({ taskId, status: 'ACCEPTED', accepted: true, outfitIndex: 1, acceptedAction: 'cart', cartSyncStatus: 'synced' });
+  });
+  await app.page.goto('/outfit-result.html?taskId=' + taskId);
+  await expect(app.page.getByRole('heading', { name: '已采纳，购物车待同步' })).toBeVisible();
+  await app.page.reload();
+  const retry = app.page.getByRole('button', { name: '重试加购', exact: true });
+  await expect(retry).toBeVisible();
+  await expect(app.page.getByRole('link', { name: '查看购物车', exact: true })).toHaveCount(0);
+  await retry.click();
+  await expect(app.page.getByRole('alert')).toHaveText('购物车同步暂未完成，请稍后重试。');
+  await expect(app.page.getByRole('heading', { name: '已采纳，购物车待同步' })).toBeVisible();
+  await retry.click();
+  await expect(app.page.getByRole('heading', { name: '已采纳并加入购物车' })).toBeVisible();
+  await expect(app.page.getByRole('link', { name: '查看购物车', exact: true })).toBeVisible();
+  await expect(retry).toHaveCount(0);
+  expect(attempts).toEqual([
+    { taskId, outfitIndex: 1, acceptedAction: 'cart' },
+    { taskId, outfitIndex: 1, acceptedAction: 'cart' },
+  ]);
+  expect(app.requests.filter(r => r.method === 'POST' && /generate|feedback/.test(r.path))).toHaveLength(0);
+  await noOverflow(app.page);
+});
+
+test('legacy accepted carts without synchronization metadata keep their cart link', async ({ app }) => {
+  const taskId = '550e8400-e29b-41d4-a716-446655440004';
+  app.on('GET', '/v1/outfit/agent/memory/' + taskId, ({ respond }) => respond({ memorySyncStatus: 'synced' }));
+  app.on('GET', '/v1/outfit/agent/result/' + taskId, ({ respond }) => respond({
+    taskId, status: 'SUCCESS', accepted: true, acceptedAction: 'cart', outfitIndex: 0,
+  }));
+  await app.page.goto('/outfit-result.html?taskId=' + taskId);
+  await expect(app.page.getByRole('link', { name: '查看购物车', exact: true })).toBeVisible();
+  await expect(app.page.getByRole('button', { name: '重试加购', exact: true })).toHaveCount(0);
+});
+
+test('adding an unmarked outfit uses acceptance once and recovers pending cart after HTTP failure', async ({ app }) => {
+  const taskId = '550e8400-e29b-41d4-a716-446655440005';
+  let accepted = false;
+  app.on('GET', '/body-profile', ({ respond }) => respond([]));
+  app.on('GET', '/v1/outfit/agent/memory/' + taskId, ({ respond }) => respond({ memorySyncStatus: 'synced' }));
+  app.on('GET', '/v1/outfit/agent/result/' + taskId, ({ respond }) => respond({
+    taskId, status: 'SUCCESS', accepted, acceptedAction: accepted ? 'cart' : '',
+    outfitIndex: 0, cartSyncStatus: accepted ? 'pending' : undefined,
+    outfits: [{ resultUrl: '/fixture-shirt.svg', items: [{ ...item, itemId: 9 }] }],
+  }));
+  app.on('POST', '/v1/outfit/agent/accept', ({ respond }) => {
+    accepted = true;
+    return respond({ detail: '购物车待同步' }, 503);
+  });
+  app.page.on('dialog', dialog => dialog.accept());
+  await app.page.goto('/outfit-result.html?taskId=' + taskId);
+  await app.page.getByRole('radio').check();
+  await app.page.getByRole('button', { name: '加购整套', exact: true }).click();
+  await expect(app.page.getByRole('heading', { name: '已采纳，购物车待同步' })).toBeVisible();
+  await expect(app.page.getByRole('button', { name: '重试加购', exact: true })).toBeVisible();
+  await expect(app.page.getByRole('link', { name: '查看订单', exact: true })).toHaveCount(0);
+  const writes = app.requests.filter(r => r.method === 'POST');
+  expect(writes.map(r => r.path)).toEqual(['/v1/outfit/agent/accept']);
+  expect(writes[0].body).toMatchObject({ taskId, outfitIndex: 0, acceptedAction: 'cart' });
+});
+
+test('incomplete try-on explains retry and keeps original product details available', async ({ app }) => {
+  const taskId = '550e8400-e29b-41d4-a716-446655440002';
+  app.on('GET', '/v1/outfit/agent/result/' + taskId, ({ respond }) => respond({
+    taskId,
+    status: 'SUCCESS',
+    stage: 'vton',
+    outfits: [{ resultUrl: null, isPartialFailure: true, items: [{ ...item, itemId: 9 }] }],
+  }));
+  await app.page.goto('/outfit-result.html?taskId=' + taskId);
+  await expect(app.page.getByText('这套试穿未完整生成，可重新搭配，也可查看原商品后选购。', { exact: true })).toBeVisible();
+  await expect(app.page.getByText('该套生成失败', { exact: true })).toBeVisible();
+  await expect(app.page.locator('.vton-image')).toHaveCount(0);
+  await expect(app.page.getByRole('link', { name: '查看商品', exact: true })).toBeVisible();
+  await noOverflow(app.page);
+});
+
 for (const mode of ['agent', 'product']) {
   test(`${mode}: an accepted outfit survives memory failure and can retry synchronization`, async ({ app }) => {
     const taskId = '550e8400-e29b-41d4-a716-446655440001';

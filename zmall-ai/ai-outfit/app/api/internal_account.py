@@ -6,6 +6,7 @@ from fastapi import APIRouter, HTTPException, Request
 
 from app.api.deps import get_qdrant_searcher, get_redis
 from app.services.acceptance_outbox import erase_receipts
+from app.services.agent_tool_runtime import erase_tool_memory
 from shared.distributed_lock import DistributedLock
 from shared.qdrant_client.user_memory import (
     ERASED_USER_KEY_PREFIX,
@@ -28,6 +29,7 @@ async def erase_user_memory(user_id: int, request: Request):
         redis = await get_redis()
         await redis.set(f"{ERASED_USER_KEY_PREFIX}{user_id}", "1")
         await erase_receipts(redis, user_id)
+        await erase_tool_memory(redis, user_id)
         await redis.delete(f"ai:profile:user:{user_id}")
         searcher = await get_qdrant_searcher()
         async with DistributedLock(

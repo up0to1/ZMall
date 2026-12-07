@@ -27,6 +27,12 @@ import java.util.List;
 @RequiredArgsConstructor
 public class CartController {
     private final ICartService cartService;
+    private final com.hmall.cart.service.OutfitCartAcceptanceService outfitCartAcceptance;
+
+    @PostMapping("/internal/outfit-records/{recordId}")
+    public void acceptOutfitCart(@PathVariable Long recordId) {
+        outfitCartAcceptance.accept(requireCurrentUser(), recordId);
+    }
 
     @PostMapping("/internal/checkout")
     public void checkoutRows(@RequestBody List<OrderDetailDTO> rows) {

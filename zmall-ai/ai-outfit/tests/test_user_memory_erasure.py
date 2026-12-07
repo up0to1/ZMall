@@ -79,6 +79,10 @@ class UserMemoryErasureTest(unittest.TestCase):
     def test_internal_erasure_requires_matching_user_identity_and_sets_tombstone(self):
         redis = AsyncMock()
         redis.set.return_value = True
+        async def empty_keys(**kwargs):
+            if False:
+                yield None
+        redis.scan_iter = Mock(side_effect=empty_keys)
         searcher = SimpleNamespace(client=Mock())
         request = SimpleNamespace(state=SimpleNamespace(user_id=42))
 

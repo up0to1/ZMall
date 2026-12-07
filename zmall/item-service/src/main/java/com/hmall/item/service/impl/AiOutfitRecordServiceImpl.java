@@ -10,6 +10,7 @@ import com.hmall.api.dto.AiOutfitRecordDTO;
 import com.hmall.api.dto.WardrobeDTO;
 import com.hmall.common.exception.BadRequestException;
 import com.hmall.common.exception.BizIllegalException;
+import com.hmall.common.exception.ForbiddenException;
 import com.hmall.common.utils.BeanUtils;
 import com.hmall.common.utils.UserContext;
 import com.hmall.item.domain.po.AiOutfitRecord;
@@ -50,6 +51,10 @@ public class AiOutfitRecordServiceImpl extends ServiceImpl<AiOutfitRecordMapper,
 
     @Override
     public AiOutfitRecordDTO createRecord(AiOutfitRecordCreateDTO dto) {
+        Long userId = UserContext.getUser();
+        if (userId == null || !userId.equals(dto.getUserId())) {
+            throw new ForbiddenException("仅可保存本人的搭配记录");
+        }
         // 1.基础校验
         validateCreateDto(dto);
 
@@ -63,6 +68,9 @@ public class AiOutfitRecordServiceImpl extends ServiceImpl<AiOutfitRecordMapper,
                 .eq(AiOutfitRecord::getOutfitIndex, dto.getOutfitIndex())
                 .one();
         if (existing != null) {
+            if (!userId.equals(existing.getUserId())) {
+                throw new ForbiddenException("仅可修改本人的搭配记录");
+            }
             // 缓存更新前的原始照片/模特图（syncWardrobeOnSatisfied 写衣橱用，避免被 dto 空值覆盖）
             String userPhotoBeforeUpdate = existing.getUserPhotoUrl();
             Long modelImageIdBeforeUpdate = existing.getModelImageId();

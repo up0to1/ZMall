@@ -2,6 +2,7 @@ package com.hmall.item.controller;
 
 import com.hmall.api.dto.AiOutfitRecordCreateDTO;
 import com.hmall.api.dto.AiOutfitRecordDTO;
+import com.hmall.api.client.CartClient;
 import com.hmall.item.service.IAiOutfitRecordService;
 import io.swagger.annotations.Api;
 import io.swagger.annotations.ApiOperation;
@@ -39,13 +40,19 @@ import java.util.List;
 public class OutfitController {
 
     private final IAiOutfitRecordService aiOutfitRecordService;
+    @org.springframework.beans.factory.annotation.Autowired
+    private CartClient cartClient;
 
     // ========== Python 内部接口（用户满意加购/下单时入库）==========
 
     @ApiOperation("入库满意套装（Python ai-outfit 调用，用户选 [满意-加购整套] 或 [满意-下单整套] 时）")
     @PostMapping("/records")
     public AiOutfitRecordDTO createRecord(@RequestBody @Validated AiOutfitRecordCreateDTO dto) {
-        return aiOutfitRecordService.createRecord(dto);
+        AiOutfitRecordDTO record = aiOutfitRecordService.createRecord(dto);
+        if ("cart".equals(record.getAcceptedAction()) && Integer.valueOf(1).equals(record.getAccepted())) {
+            cartClient.acceptOutfitCart(record.getId());
+        }
+        return record;
     }
 
     // ========== 用户端历史记录管理 ==========

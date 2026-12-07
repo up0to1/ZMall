@@ -66,6 +66,8 @@ class DecisionToolExecutor:
         Returns:
             Tool 执行结果 dict；失败时返回 {"error": "..."}
         """
+        if not isinstance(action_input, dict):
+            return {"error": "工具参数必须是对象"}
         try:
             if tool_name == "re_search":
                 return await self._re_search(action_input)
@@ -186,34 +188,31 @@ class DecisionToolExecutor:
         if not settings.price_tool_enabled:
             return {"error": "price_tool_enabled=False，价格工具未开启"}
 
-        items = list(action_input.get("items") or [])
-        if not items:
-            return {"error": "items 为空"}
-
-        # 提取价格列表
-        prices = []
-        for it in items:
-            price = it.get("price")
-            if price is not None:
-                try:
-                    prices.append(float(price))
-                except (ValueError, TypeError):
-                    continue
-
-        if not prices:
-            return {"error": "无有效价格"}
+        raw_items = action_input.get("items")
+        if not isinstance(raw_items, list) or not raw_items:
+            return {"error": "items 必须是非空商品对象数组"}
+        normalized = []
+        for item in raw_items:
+            if not isinstance(item, dict):
+                return {"error": "每个商品必须是包含 price 的对象"}
+            price = item.get("price")
+            if isinstance(price, bool):
+                return {"error": "商品价格必须是非负数字，单位为分"}
+            try:
+                value = float(price)
+            except (TypeError, ValueError):
+                return {"error": "商品价格必须是非负数字，单位为分"}
+            import math
+            if not math.isfinite(value) or value < 0:
+                return {"error": "商品价格必须是非负数字，单位为分"}
+            normalized.append({**item, "price": value})
 
         ratio_max = settings.price_balance_ratio_max
-        # 复用注册表 price_balance 工具的统一治理（熔断/超时），
-        # 失败返回 error 回喂 LLM 自主决策
-        result = await call_with_check(
-            "price_balance",
-            analyze_price_balance(prices, ratio_max=ratio_max),
-            fallback={"error": "价格平衡工具不可用（熔断/超时）"},
-            timeout=1.0,
-        )
-        logger.info("[DecisionAgent] call_price_balance: prices=%s → %s",
-                    prices, result.get("balance_score"))
+        # This is pure local arithmetic. Sending its pre-created coroutine through
+        # the remote-tool circuit gate can leave it unawaited when the gate is open.
+        result = await analyze_price_balance(normalized, ratio_max=ratio_max)
+        logger.info("[DecisionAgent] call_price_balance: items=%s → %s",
+                    len(normalized), result.get("balance_score"))
         return result
 
     # ------------------------------------------------------------------

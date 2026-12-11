@@ -31,6 +31,12 @@
       "ledger_key": "schema-version:v5",
       "checksum": "d0da65c314b6970de50432b00ebe8982b9e68985a1f360ea8ea787544833d073",
       "requires_through": "hm-cart:20261207_01_outfit_cart_receipts"
+    },
+    {
+      "version": 6,
+      "ledger_key": "schema-version:v6",
+      "checksum": "6134ea8047685900718310beac65f340db0cdb9de0c161880d6ed1baa37b1bf4",
+      "requires_through": "hm-social:20261211_02_review_lifecycle"
     }
   ],
   "databases": [
@@ -376,6 +382,26 @@
     },
     {
       "order": 34,
+      "database": "hm-item",
+      "path": "db/migrations/034_item_sync_outbox.sql",
+      "ledger_key": "hm-item:20261211_01_item_sync_outbox",
+      "staged_name": "20261211_01_item_sync_outbox.sql",
+      "registration": "default",
+      "sha256": "42d09db88c9f9035e8b2c2e8e77798d8b3e601baca1790fb21163e9b32e1088b",
+      "ledger_sha256": "42d09db88c9f9035e8b2c2e8e77798d8b3e601baca1790fb21163e9b32e1088b"
+    },
+    {
+      "order": 35,
+      "database": "hm-social",
+      "path": "db/migrations/035_review_lifecycle.sql",
+      "ledger_key": "hm-social:20261211_02_review_lifecycle",
+      "staged_name": "20261211_02_review_lifecycle.sql",
+      "registration": "default",
+      "sha256": "a23715ea871e6a36f2abf0d1980a84adf53efc86ed6ad2c52163c4c53de647e0",
+      "ledger_sha256": "a23715ea871e6a36f2abf0d1980a84adf53efc86ed6ad2c52163c4c53de647e0"
+    },
+    {
+      "order": 36,
       "database": "seata",
       "path": "db/migrations/optional/001_seata_decision_journal.sql",
       "ledger_key": "seata:20261014_02c_seata_decision_journal",

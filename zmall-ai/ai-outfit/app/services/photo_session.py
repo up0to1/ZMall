@@ -1,181 +1,150 @@
-"""
-照片会话管理（U1 统一架构：从 ai-models 迁移到 ai-outfit）
-
-用户真人照片持久化策略：
-  - 上传时同步把照片 bytes 上传到 OSS（或本地降级存储），拿到 URL 存 Redis
-  - Redis 仍缓存 base64 字符串供节点1 节点4 VTON 输入使用（TTL 30min）
-  - accept 入库时从 Redis 读 URL → 传给 Java 入 ai_outfit_record.user_photo_url + user_wardrobe.original_photo_url
-  - 两个 Redis Key：
-    · ai:photo:session:{userId}:{sessionId}        → base64 字符串（VTON 输入用）
-    · ai:photo:session:url:{userId}:{sessionId}    → OSS URL（accept 入库用）
-
-photoSessionKey 为 {userId}:{sessionId}，同一用户多设备上传照片互不覆盖。
-clear_photo 用 SCAN 清除该用户所有设备会话。
-"""
-import asyncio
+"""Temporary, owner-scoped photo sessions. Originals never leave Redis for storage."""
 import base64
-import hashlib
-import logging
+import binascii
+import io
+import re
+import time
 import uuid
-from datetime import datetime
-from pathlib import Path
 
 import redis.asyncio as aioredis
+from PIL import Image, UnidentifiedImageError
 
-from app.core.config import settings
+from shared.qdrant_client.user_memory import ERASED_USER_KEY_PREFIX
 
-logger = logging.getLogger(__name__)
+PHOTO_SESSION_TTL = 1800
+PHOTO_SESSION_PREFIX = "ai:photo:session:v2:"
+_LEGACY_PREFIXES = ("ai:photo:session:", "ai:photo:session:url:")
+MAX_PHOTO_SIZE = 10 * 1024 * 1024
+_MAX_ENCODED = 4 * ((MAX_PHOTO_SIZE + 2) // 3)
+_MAX_SESSIONS = 32
+_SESSION_ID = re.compile(r"[0-9a-f]{32}")
+_LEGACY_SESSION_ID = re.compile(r"[0-9a-f]{12}")
 
-PHOTO_SESSION_TTL = 1800  # 30 分钟
-PHOTO_SESSION_PREFIX = "ai:photo:session:"
-PHOTO_SESSION_URL_PREFIX = "ai:photo:session:url:"  # 持久化 URL
-MAX_PHOTO_SIZE = 10 * 1024 * 1024  # 10MB 上限（base64 编码后约 13.3MB）
-
-# 本地降级存储子目录名
-_LOCAL_FALLBACK_SUBDIR = "user-photo"
-
-
-def _get_local_fallback_dir() -> Path | None:
-    """获取本地降级存储目录（与 model_service._save_to_local 对齐）
-
-    路径 = settings.nginx_uploads_root / user-photo
-    若 nginx_uploads_root 未配置，返回 None（降级不可用）
-    """
-    root = settings.nginx_uploads_root
-    if not root:
-        return None
-    return Path(root) / _LOCAL_FALLBACK_SUBDIR
-
-
-def _get_local_fallback_url_prefix() -> str:
-    """获取本地降级存储的 URL 前缀"""
-    return f"{settings.nginx_uploads_url_prefix.rstrip('/')}/{_LOCAL_FALLBACK_SUBDIR}"
-
-
-def _save_to_local(image_data: bytes, user_id: int) -> str | None:
-    """OSS 降级时把照片落地到 nginx 静态目录
-
-    文件命名：{userId}_{uuid8}_{md5前8位}.jpg
-    返回 nginx 访问 URL（如 /uploads/user-photo/1024_xxx.jpg）
-
-    若 NGINX_UPLOADS_ROOT 未配置，返回 None（降级不可用）
-    """
-    local_dir = _get_local_fallback_dir()
-    if local_dir is None:
-        logger.warning("NGINX_UPLOADS_ROOT 未配置，用户照片无法本地降级存储: userId=%s", user_id)
-        return None
-    local_dir.mkdir(parents=True, exist_ok=True)
-    md5_prefix = hashlib.md5(image_data).hexdigest()[:8]
-    filename = f"{user_id}_{uuid.uuid4().hex[:8]}_{md5_prefix}.jpg"
-    local_path = local_dir / filename
-    local_path.write_bytes(image_data)
-    url = f"{_get_local_fallback_url_prefix()}/{filename}"
-    logger.info("用户照片 OSS 降级：已存本地: %s", url)
-    return url
+# Atomic publication and erasure, including a generation fence for an upload
+# whose image validation was in progress when the user cleared their photos.
+_UPLOAD = """
+if redis.call('EXISTS', KEYS[1]) == 1 then return -1 end
+if (redis.call('GET', KEYS[2]) or '') ~= ARGV[1] then return -2 end
+redis.call('ZREMRANGEBYSCORE', KEYS[3], '-inf', ARGV[2])
+if redis.call('ZCARD', KEYS[3]) >= tonumber(ARGV[3]) then return -3 end
+redis.call('SET', KEYS[4], ARGV[4], 'EX', ARGV[5])
+redis.call('ZADD', KEYS[3], ARGV[6], KEYS[4])
+redis.call('EXPIRE', KEYS[3], ARGV[5])
+return 1
+"""
+_CLEAR = """
+redis.call('SET', KEYS[1], ARGV[1], 'EX', ARGV[2])
+for _, key in ipairs(redis.call('ZRANGE', KEYS[2], 0, -1)) do
+    if string.sub(key, 1, string.len(ARGV[3])) == ARGV[3] then
+        redis.call('UNLINK', key)
+    end
+end
+redis.call('DEL', KEYS[2])
+return 1
+"""
+_READ = """
+if redis.call('EXISTS', KEYS[1]) == 1 then return false end
+return redis.call('GET', KEYS[2])
+"""
 
 
-async def _upload_photo_to_storage(image_bytes: bytes, user_id: int, oss_uploader) -> str | None:
-    """上传照片到 OSS（或本地降级），返回 URL
+class PhotoSessionConflict(ValueError):
+    """The account or photo session changed; caller must retry explicitly."""
 
-    Args:
-        image_bytes: 照片二进制数据
-        user_id: 用户 ID（日志用）
-        oss_uploader: OssUploader 实例（可为 None，则直接本地降级）
-    Returns:
-        OSS URL 或本地 URL；都不可用时返回 None
-    """
-    # 1. 优先 OSS
-    if oss_uploader is not None:
-        try:
-            date_str = datetime.now().strftime("%Y%m%d")
-            directory = f"user-photo/{date_str}"
-            url = await asyncio.to_thread(
-                oss_uploader.upload_image,
-                image_bytes,
-                directory,
-                "jpg",
-            )
-            if url:
-                logger.info("用户照片已上传 OSS: userId=%s, url=%s", user_id, url)
-                return url
-        except Exception as e:
-            logger.warning("用户照片 OSS 上传失败，尝试本地降级: userId=%s, error=%s", user_id, e)
 
-    # 2. 本地降级
-    return _save_to_local(image_bytes, user_id)
+class PhotoTooLarge(ValueError):
+    pass
+
+
+def _owner_prefix(user_id: int) -> str:
+    if type(user_id) is not int or user_id <= 0:
+        raise ValueError("无效用户身份")
+    return f"{PHOTO_SESSION_PREFIX}{user_id}:"
+
+
+def owned_photo_key(user_id: int, session_key: str | None) -> str | None:
+    """Resolve only the canonical key belonging to the authenticated owner."""
+    prefix = _owner_prefix(user_id)
+    owner, sep, session_id = (session_key or "").partition(":")
+    if sep and owner == str(user_id) and _SESSION_ID.fullmatch(session_id):
+        return prefix + session_id
+    return None
+
+
+def normalize_photo(value: str) -> str:
+    """Accept raw base64 or a JPEG/PNG data URI, and retain canonical base64."""
+    if len(value) > _MAX_ENCODED + 32:
+        raise PhotoTooLarge("照片不能超过 10MB")
+    declared_format = None
+    if value.startswith("data:"):
+        header, _, value = value.partition(",")
+        declared_format = {"data:image/jpeg;base64": "JPEG", "data:image/png;base64": "PNG"}.get(header)
+        if not declared_format:
+            raise ValueError("仅支持 JPG/PNG 图片")
+    if len(value) > _MAX_ENCODED:
+        raise PhotoTooLarge("照片不能超过 10MB")
+    try:
+        data = base64.b64decode(value, validate=True)
+    except (ValueError, binascii.Error) as exc:
+        raise ValueError("照片编码无效") from exc
+    if len(data) > MAX_PHOTO_SIZE:
+        raise PhotoTooLarge("照片不能超过 10MB")
+    try:
+        with Image.open(io.BytesIO(data)) as image:
+            if image.format not in ("JPEG", "PNG") or (declared_format and image.format != declared_format):
+                raise ValueError("仅支持 JPG/PNG 图片")
+            if image.width * image.height > 40_000_000:
+                raise ValueError("照片分辨率过大")
+            image.verify()
+    except (UnidentifiedImageError, OSError, SyntaxError, Image.DecompressionBombError) as exc:
+        raise ValueError("照片文件无效") from exc
+    return base64.b64encode(data).decode("ascii")
 
 
 class PhotoSessionService:
-
-    def __init__(self, redis: aioredis.Redis, oss_uploader=None):
-        """
-        Args:
-            redis: Redis 连接
-            oss_uploader: OssUploader 实例（可为 None，则仅本地降级）
-        """
+    def __init__(self, redis: aioredis.Redis):
         self.redis = redis
-        self.oss_uploader = oss_uploader
 
     async def upload_photo(self, user_id: int, photo_base64: str) -> str:
-        """上传照片到 Redis 会话 + 持久化到 OSS/本地
+        import asyncio
+        prefix = _owner_prefix(user_id)
+        generation_key = f"ai:photo:generation:{user_id}"
+        generation = await self.redis.get(generation_key) or ""
+        normalized = await asyncio.to_thread(normalize_photo, photo_base64)
+        session_id = uuid.uuid4().hex
+        now = time.time()
+        result = await self.redis.eval(
+            _UPLOAD, 4, f"{ERASED_USER_KEY_PREFIX}{user_id}", generation_key,
+            f"ai:photo:index:{user_id}", prefix + session_id,
+            generation, now, _MAX_SESSIONS, normalized, PHOTO_SESSION_TTL, now + PHOTO_SESSION_TTL,
+        )
+        if result != 1:
+            raise PhotoSessionConflict("照片会话已变更或数量过多，请清除后重试")
+        return f"{user_id}:{session_id}"
 
-        持久化策略：
-          - 除 Redis base64 缓存外，同步把照片 bytes 上传到 OSS（或本地降级）
-          - URL 存入 Redis ai:photo:session:url:{userId}:{sessionId}（与 base64 同 TTL）
-          - accept 入库时通过 get_photo_url 读取 URL
+    async def get_photo(self, user_id: int, session_key: str | None) -> str | None:
+        key = owned_photo_key(user_id, session_key)
+        if key is None:
+            return None
+        return await self.redis.eval(_READ, 2, f"{ERASED_USER_KEY_PREFIX}{user_id}", key)
 
-        校验 base64 大小（≤10MB 原始图片，base64 编码后约 13.3MB）
-        生成唯一 sessionId，Redis Key 含 sessionId 维度，多设备互不覆盖
+    async def clear_photo(self, user_id: int) -> None:
+        prefix = _owner_prefix(user_id)
+        await self.redis.eval(
+            _CLEAR, 2, f"ai:photo:generation:{user_id}", f"ai:photo:index:{user_id}",
+            uuid.uuid4().hex, PHOTO_SESSION_TTL, prefix,
+        )
+        # Remove only exact legacy owner/session keys, including the old
+        # single-device key. Legacy URL objects themselves are not deleted:
+        # they may already be referenced by explicitly saved historic records.
+        for legacy in _LEGACY_PREFIXES:
+            legacy_owner = f"{legacy}{user_id}"
+            await self.redis.delete(legacy_owner)
+            async for key in self.redis.scan_iter(match=legacy_owner + ":*", count=100):
+                text = key.decode() if isinstance(key, bytes) else key
+                if text.startswith(legacy_owner + ":") and _LEGACY_SESSION_ID.fullmatch(text[len(legacy_owner) + 1:]):
+                    await self.redis.delete(key)
 
-        Returns:
-            photoSessionKey（= "{userId}:{sessionId}"，多设备隔离）
-        Raises:
-            ValueError: 照片超过大小限制
-        """
-        # base64 大小校验（base64 编码后约为原始大小的 4/3）
-        if len(photo_base64) > MAX_PHOTO_SIZE * 4 // 3:
-            logger.warning("照片超过大小限制: userId=%s, size=%d bytes",
-                           user_id, len(photo_base64))
-            raise ValueError(f"照片超过大小限制（最大 {MAX_PHOTO_SIZE // 1024 // 1024}MB）")
 
-        # 生成唯一 sessionId，多设备隔离
-        session_id = uuid.uuid4().hex[:12]
-        session_key = f"{user_id}:{session_id}"
-
-        # 解码 base64 → 持久化到 OSS / 本地降级
-        photo_url: str | None = None
-        try:
-            image_bytes = base64.b64decode(photo_base64)
-            photo_url = await _upload_photo_to_storage(image_bytes, user_id, self.oss_uploader)
-        except Exception as e:
-            logger.warning("照片持久化失败（不阻塞主流程，accept 时为 None）: userId=%s, error=%s",
-                           user_id, e)
-
-        # Redis 存 base64（VTON 输入用，key 含 sessionId 维度）
-        key = f"{PHOTO_SESSION_PREFIX}{session_key}"
-        await self.redis.set(key, photo_base64, ex=PHOTO_SESSION_TTL)
-
-        # Redis 存 photo_url（accept 入库用）
-        if photo_url:
-            url_key = f"{PHOTO_SESSION_URL_PREFIX}{session_key}"
-            await self.redis.set(url_key, photo_url, ex=PHOTO_SESSION_TTL)
-
-        logger.info("照片已上传会话: userId=%s, sessionKey=%s, size=%d bytes, photoUrl=%s",
-                    user_id, session_key, len(photo_base64), photo_url)
-        return session_key
-
-    async def clear_photo(self, user_id: int):
-        """清除该用户所有设备的会话照片（base64 + URL）
-
-        多设备隔离后，一个用户可能有多个 session，用 SCAN 清除全部。
-        保留 user_id 参数（DELETE /photo 接口无 session_key），向后兼容。
-        """
-        # SCAN 删除 ai:photo:session:{userId}* 和 ai:photo:session:url:{userId}*
-        base_pattern = f"{PHOTO_SESSION_PREFIX}{user_id}*"
-        url_pattern = f"{PHOTO_SESSION_URL_PREFIX}{user_id}*"
-        deleted = 0
-        async for pattern in (base_pattern, url_pattern):
-            async for key in self.redis.scan_iter(match=pattern, count=100):
-                await self.redis.delete(key)
-                deleted += 1
-        logger.info("照片会话已清除: userId=%s, deletedKeys=%d", user_id, deleted)
+async def read_photo(redis, user_id: int, session_key: str | None) -> str | None:
+    return await PhotoSessionService(redis).get_photo(user_id, session_key)

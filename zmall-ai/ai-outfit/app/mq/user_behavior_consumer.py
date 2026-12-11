@@ -275,6 +275,14 @@ class UserBehaviorMqConsumer:
         price = payload.get("price")
         shop_id = payload.get("shopId")
         style_tags = payload.get("styleTags", [])
+        if isinstance(style_tags, str):
+            try:
+                style_tags = json.loads(style_tags)
+            except ValueError:
+                style_tags = [style_tags]
+        if not isinstance(style_tags, list):
+            style_tags = []
+        payload = dict(payload, styleTags=style_tags)
         item_gender = payload.get("itemGender")
         user_gender = payload.get("userGender")
         # OUTFIT_ACCEPT 事件的附加信息（outfitTaskId/outfitIndex，审计追溯用）
@@ -285,6 +293,9 @@ class UserBehaviorMqConsumer:
             return
         if self._is_user_erased(user_id):
             logger.info("账号已删除，丢弃延迟用户行为消息: userId=%s, itemId=%s", user_id, item_id)
+            return
+
+        if not self._history_event_allowed(user_id, payload):
             return
 
         if not self._db.execute("SELECT 1 FROM `hm-user`.`user` WHERE id=:uid", {"uid": user_id}):
@@ -343,7 +354,7 @@ class UserBehaviorMqConsumer:
                 "vector": vector,
             }
             future = asyncio.run_coroutine_threadsafe(
-                self._index_behavior_if_account_active(user_id, index_kwargs),
+                self._index_behavior_if_account_active(user_id, index_kwargs, (extra or {}).get("outfitTaskId")),
                 self._loop,
             )
             indexed = future.result(timeout=40)
@@ -385,21 +396,39 @@ class UserBehaviorMqConsumer:
         future = asyncio.run_coroutine_threadsafe(check(), self._loop)
         return future.result(timeout=5)
 
-    async def _index_behavior_if_account_active(self, user_id: int, index_kwargs: dict) -> bool:
+    def _history_event_allowed(self, user_id: int, payload: dict) -> bool:
+        async def check():
+            from app.api.deps import get_redis
+            from app.services.memory_management import history_event_allowed
+
+            return await history_event_allowed(await get_redis(), user_id, payload.get("timestamp"),
+                item_id=payload.get("itemId"), category=payload.get("category"), color=payload.get("color"),
+                style_tags=payload.get("styleTags"), price=float(payload["price"]) if payload.get("price") else None,
+                task_id=(payload.get("extra") or {}).get("outfitTaskId"))
+        future = asyncio.run_coroutine_threadsafe(check(), self._loop)
+        return future.result(timeout=5)
+
+    async def _index_behavior_if_account_active(self, user_id: int, index_kwargs: dict, task_id=None) -> bool:
         """Serialize Qdrant writes with account erasure and discard tombstoned events."""
         from app.api.deps import get_redis
+        from app.services.memory_management import history_event_allowed
         from shared.distributed_lock import DistributedLock
         from shared.qdrant_client.user_memory import ERASED_USER_KEY_PREFIX, delete_user_memories
 
         redis = await get_redis()
         async with DistributedLock(
-            redis, f"lock:user_preference:{user_id}", wait_timeout=10, lease_timeout=30,
+            redis, f"lock:user_preference:{user_id}", wait_timeout=10, lease_timeout=-1,
         ) as acquired:
             if not acquired:
                 raise TimeoutError("等待用户记忆写锁超时")
             if await redis.exists(f"{ERASED_USER_KEY_PREFIX}{user_id}"):
                 return False
-            indexed = await asyncio.to_thread(self._indexer.index_behavior, **index_kwargs)
+            if not await history_event_allowed(redis, user_id, index_kwargs.get("timestamp"),
+                item_id=index_kwargs.get("item_id"), category=index_kwargs.get("category"),
+                color=index_kwargs.get("color"), style_tags=index_kwargs.get("style_tags"),
+                price=index_kwargs.get("price"), task_id=task_id):
+                return False
+            indexed = await asyncio.to_thread(self._indexer.index_behavior, **index_kwargs, task_id=task_id)
             if not indexed:
                 raise RuntimeError("行为记忆未写入")
             if await redis.exists(f"{ERASED_USER_KEY_PREFIX}{user_id}"):

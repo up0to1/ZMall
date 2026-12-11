@@ -89,6 +89,10 @@ class QwenRefinerClient:
 
     async def _upload_to_url(self, image_bytes: bytes, tag: str = "refiner") -> str | None:
         """上传图片获得公网 URL（OSS 未配置时降级用百炼临时存储）"""
+        if tag in ('person', 'coarse'):
+            from shared.model_client.image_edit_vton import image_data_url
+            return image_data_url(image_bytes)
+
         # 1. 优先走 OSS
         if self.oss_uploader is not None:
             try:
@@ -223,7 +227,7 @@ class QwenRefinerClient:
         }
         resp = await self._client.post(url, headers=self._build_headers(), json=payload)
         if resp.status_code != 200:
-            logger.error("创建精修任务失败: status=%s, body=%s", resp.status_code, resp.text[:300])
+            logger.error("创建精修任务失败: status=%s", resp.status_code)
             return None
         data = resp.json()
         output = data.get("output", {})

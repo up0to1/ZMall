@@ -48,6 +48,8 @@ APPROVED_MIGRATIONS = (
     ('hm-cart', '20261201_01_cart_business_events.sql'),
     ('hm-trade', '20261201_02_trade_business_events.sql'),
     ('hm-cart', '20261207_01_outfit_cart_receipts.sql'),
+    ('hm-item', '20261211_01_item_sync_outbox.sql'),
+    ('hm-social', '20261211_02_review_lifecycle.sql'),
 )
 SEATA_DECISION_JOURNAL_MIGRATION = ('seata', '20261014_02c_seata_decision_journal.sql')
 # Append a boundary for each reviewed global schema release. Optional migrations
@@ -56,7 +58,8 @@ SCHEMA_RELEASES = ((1, 'hm-item:20261111_05_existing_item_cache_versions'),
                    (2, 'hm-user:20261130_01_wardrobe_photo_storage'),
                    (3, 'hm-user:20261130_02_recommendation_events'),
                    (4, 'hm-trade:20261201_02_trade_business_events'),
-                   (5, 'hm-cart:20261207_01_outfit_cart_receipts'))
+                   (5, 'hm-cart:20261207_01_outfit_cart_receipts'),
+                   (6, 'hm-social:20261211_02_review_lifecycle'))
 
 
 def schema_releases(migration_hashes):

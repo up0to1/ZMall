@@ -36,7 +36,10 @@ import logging
 from statistics import median as price_median
 from collections import Counter
 from datetime import datetime, timedelta
+from math import isfinite
 
+from app.services.memory_management import (behavior_corrected, empty_policy, policy_enabled,
+                                             policy_key, read_policy, epoch)
 from shared.memory_policy import excludes_style
 from shared.db_client import DbClient
 from shared.distributed_lock import DistributedLock
@@ -57,10 +60,12 @@ PROFILE_TTL = 86400  # 24h
 _ERASED_CACHE = "__account_erased__"
 _READ_PROFILE = """
 if redis.call('exists', KEYS[2]) == 1 then return ARGV[1] end
+if (redis.call('get', KEYS[3]) or '') ~= ARGV[2] then return ARGV[1] end
 return redis.call('get', KEYS[1])
 """
 _WRITE_PROFILE = """
 if redis.call('exists', KEYS[2]) == 1 then return 0 end
+if (redis.call('get', KEYS[3]) or '') ~= ARGV[3] then return 0 end
 redis.call('set', KEYS[1], ARGV[1], 'EX', ARGV[2])
 return 1
 """
@@ -145,13 +150,21 @@ class ProfileService:
 
     async def _read_cached_profile(self, cache_key: str, user_id: int) -> dict | None:
         try:
+            policy, raw = await read_policy(self._redis, user_id)
+            if not policy_enabled(policy):
+                return self._empty_profile()
             cached = await self._redis.eval(
-                _READ_PROFILE, 2, cache_key, f"{ERASED_USER_KEY_PREFIX}{user_id}", _ERASED_CACHE,
+                _READ_PROFILE, 3, cache_key, f"{ERASED_USER_KEY_PREFIX}{user_id}",
+                policy_key(user_id), _ERASED_CACHE, raw or "",
             )
             if cached in (_ERASED_CACHE, _ERASED_CACHE.encode()):
                 return self._empty_profile()
             if cached:
-                return json.loads(cached)
+                profile = json.loads(cached)
+                # Rebuild legacy inferred profiles lazily, without a global cache flush.
+                if "sources" not in profile and (profile.get("top_colors") or profile.get("top_styles")):
+                    return None
+                return profile
         except Exception as e:
             logger.warning("读取画像缓存失败（继续聚合）: userId=%s, error=%s", user_id, e)
         return None
@@ -160,21 +173,22 @@ class ProfileService:
         """在线程池聚合并写缓存；失败返回空画像，保证推荐主链路可用。"""
         tombstone = f"{ERASED_USER_KEY_PREFIX}{user_id}"
         try:
-            if await self._redis.exists(tombstone):
+            policy, raw = await read_policy(self._redis, user_id)
+            if not policy_enabled(policy):
                 return self._empty_profile()
         except Exception:
             # Identity status cannot be confirmed while Redis is unavailable.
             return self._empty_profile()
         try:
-            profile = await asyncio.to_thread(self._aggregate_profile, user_id)
+            profile = await asyncio.to_thread(self._aggregate_profile, user_id, policy)
         except Exception as e:
             logger.error("画像聚合失败，返回空画像: userId=%s, error=%s", user_id, e, exc_info=True)
             profile = self._empty_profile()
 
         try:
             saved = await self._redis.eval(
-                _WRITE_PROFILE, 2, cache_key, tombstone,
-                json.dumps(profile, ensure_ascii=False), PROFILE_TTL,
+                _WRITE_PROFILE, 3, cache_key, tombstone, policy_key(user_id),
+                json.dumps(profile, ensure_ascii=False), PROFILE_TTL, raw or "",
             )
             if not saved:
                 return self._empty_profile()
@@ -192,24 +206,53 @@ class ProfileService:
         except Exception as e:
             logger.warning("失效画像缓存失败: userId=%s, error=%s", user_id, e)
 
-    def _aggregate_profile(self, user_id: int) -> dict:
+    def _aggregate_profile(self, user_id: int, policy=None) -> dict:
         """同步聚合画像（从 3 个数据源）
 
         在线程池中执行，不阻塞事件循环。
         """
         # 数据源 ① Qdrant user_behavior（行为向量 + 信号统计）
-        behavior_data = self._aggregate_from_qdrant_behavior(user_id)
+        behavior_data = self._aggregate_from_qdrant_behavior(user_id, policy)
 
         # 数据源 ② Qdrant user_preference（显式偏好）
         preference_data = self._read_user_preference(user_id)
 
-        # 数据源 ③ MySQL user_browse_history（浏览统计补充）
-        browse_data = self._aggregate_from_browse_history(user_id)
+        # MQ ITEM_VIEW is the correctable browse evidence. Aggregated MySQL history
+        # lacks per-event provenance and would resurrect cleared/corrected signals.
+        browse_data = {"browse_count": 0}
 
         # 合并三个数据源
         return self._merge_profile_sources(behavior_data, preference_data, browse_data)
 
-    def _aggregate_from_qdrant_behavior(self, user_id: int) -> dict:
+    @staticmethod
+    def _visible_sources(data, **features):
+        """Expose counts only for displayed values, never raw event or item IDs."""
+        result = {}
+        for dimension, values in features.items():
+            counts = data.get("sources", {}).get(dimension, {})
+            result[dimension] = {v: dict(counts[v]) for v in values if v in counts}
+        return result
+
+    def behavior_summary(self, user_id: int, policy) -> dict:
+        """Actual behavior-only inference, not explicit preferences or model guesses."""
+        if policy.get("clear_pending"):
+            return {"top_styles": [], "top_colors": [], "top_categories": [], "sources": {},
+                    "price_distribution": {}, "profile_confidence": 0, "signal_count": 0, "signal_types": []}
+        data = self._aggregate_from_qdrant_behavior(user_id, policy, strict=True)
+        prices = data["prices"]
+        styles = [v for v, _ in data["style_counter"].most_common(3)]
+        colors = [v for v, _ in data["color_counter"].most_common(3)]
+        categories = [v for v, _ in data["category_counter"].most_common(3)]
+        return {
+            "top_styles": styles, "top_colors": colors, "top_categories": categories,
+            "sources": self._visible_sources(data, style=styles, color=colors, category=categories, price=["all"]),
+            "price_distribution": {"min": min(prices), "median": price_median(prices), "max": max(prices)} if prices else {},
+            "profile_confidence": round(min(1.0, (data["signal_count"] / 20) * 0.5 +
+                                         (len(data["signal_types"]) / 4) * 0.5), 4),
+            "signal_count": data["signal_count"], "signal_types": sorted(data["signal_types"]),
+        }
+
+    def _aggregate_from_qdrant_behavior(self, user_id: int, policy=None, strict=False) -> dict:
         """从 Qdrant user_behavior collection 聚合行为信号
 
         Returns:
@@ -227,14 +270,17 @@ class ProfileService:
         result = {
             "style_counter": Counter(),
             "color_counter": Counter(),
+            "category_counter": Counter(),
             "prices": [],
             "category_prices": {},
             "vectors": [],
             "total_weight": 0.0,
             "signal_count": 0,
             "signal_types": set(),
+            "sources": {"style": {}, "color": {}, "category": {}, "price": {}},
         }
 
+        policy = policy or empty_policy()
         try:
             # 检查 collection 是否存在
             collections = {c.name for c in self._qdrant.get_collections().collections}
@@ -273,20 +319,24 @@ class ProfileService:
                     # 被用户纠正的记忆保留在 Qdrant，但不再参与画像聚合。
                     if payload.get("status", "active") != "active":
                         continue
+                    if behavior_corrected(policy, payload):
+                        continue
                     try:
                         memory_confidence = float(payload.get("confidence", 1.0))
                     except (TypeError, ValueError):
                         memory_confidence = 0.0
-                    if memory_confidence <= 0:
+                    if not isfinite(memory_confidence) or memory_confidence <= 0:
                         continue
-                    signal_type = payload.get("type", "ITEM_VIEW")
+                    signal_type = payload.get("type")
+                    if signal_type not in SIGNAL_WEIGHTS:
+                        continue
                     timestamp_str = payload.get("timestamp", "")
 
                     # 时间衰减检查
                     try:
-                        ts = datetime.fromisoformat(timestamp_str) if timestamp_str else now
+                        ts = datetime.fromtimestamp(epoch(timestamp_str) / 1_000_000)
                     except Exception:
-                        ts = now
+                        continue
 
                     if signal_type == "ITEM_VIEW":
                         if ts < view_cutoff:
@@ -301,20 +351,28 @@ class ProfileService:
                     # 聚合风格标签
                     styles = payload.get("style_tags", [])
                     if isinstance(styles, list):
-                        for s in styles:
+                        for s in dict.fromkeys(v.strip() for v in styles if isinstance(v, str) and v.strip()):
                             self._add_weighted(result["style_counter"], s, weight)
+                            result["sources"]["style"].setdefault(s, Counter())[signal_type] += 1
 
                     # 聚合颜色
                     color = payload.get("color")
-                    if color:
-                        self._add_weighted(result["color_counter"], color, weight)
+                    for normalized_color in normalize_color_values(color):
+                        self._add_weighted(result["color_counter"], normalized_color, weight)
+                        result["sources"]["color"].setdefault(normalized_color, Counter())[signal_type] += 1
+
+                    category = payload.get("category")
+                    if isinstance(category, str) and category.strip():
+                        self._add_weighted(result["category_counter"], category.strip(), weight)
+                        result["sources"]["category"].setdefault(category.strip(), Counter())[signal_type] += 1
 
                     # 聚合价格
                     price = payload.get("price")
-                    if price and isinstance(price, (int, float)) and price > 0:
+                    if type(price) in (int, float) and isfinite(price) and price > 0:
                         result["prices"].append(float(price))
-                        if payload.get("category"):
-                            result["category_prices"].setdefault(payload["category"], []).append(price)
+                        result["sources"]["price"].setdefault("all", Counter())[signal_type] += 1
+                        if isinstance(category, str) and category.strip():
+                            result["category_prices"].setdefault(category.strip(), []).append(price)
 
                     # 聚合向量（仅对齐性别的记录参与 style_vector 聚合）
                     # 跨性别记录（is_cross_gender=true）写入的是零向量（见 user_behavior.py
@@ -334,6 +392,8 @@ class ProfileService:
                     break
 
         except Exception as e:
+            if strict:
+                raise
             logger.warning("从 Qdrant user_behavior 聚合失败（降级为空）: userId=%s, error=%s", user_id, e)
 
         return result
@@ -464,6 +524,7 @@ class ProfileService:
         return {
             "top_styles": top_styles,
             "top_colors": top_colors,
+            "sources": self._visible_sources(behavior_data, style=top_styles, color=top_colors),
             "price_distribution": price_distribution,
             "category_price_medians": {cat: price_median(values) for cat, values in
                                        behavior_data.get("category_prices", {}).items() if values},

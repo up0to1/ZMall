@@ -40,6 +40,7 @@ from app.tools.nodes import (
     qdrant_search,
     outfit_combination,
     reflection_check,
+    verify_recommendation,
     vton_generation,
     oss_upload,
     build_wardrobe_outfit,
@@ -52,6 +53,7 @@ NODE_INTENT = "intent_understanding"
 NODE_SEARCH = "qdrant_search"
 NODE_COMBINE = "outfit_combination"
 NODE_REFLECT = "reflection_check"
+NODE_VERIFY = "verify_recommendation"
 NODE_VTON = "vton_generation"
 NODE_OSS = "oss_upload"
 NODE_WARDROBE_OUTFIT = "build_wardrobe_outfit"
@@ -70,7 +72,7 @@ def _should_skip_vton(state: AgentState) -> str:
         "vton" 或 "oss"
     """
     stage = state.get("stage")
-    if stage == "recommend":
+    if stage == "recommend" or state.get("error"):
         return "oss"
     return "vton"
 
@@ -115,6 +117,7 @@ def build_outfit_graph():
     workflow.add_node(NODE_SEARCH, qdrant_search)
     workflow.add_node(NODE_COMBINE, outfit_combination)
     workflow.add_node(NODE_REFLECT, reflection_check)
+    workflow.add_node(NODE_VERIFY, verify_recommendation)
     workflow.add_node(NODE_VTON, vton_generation)
     workflow.add_node(NODE_OSS, oss_upload)
     workflow.add_node(NODE_WARDROBE_OUTFIT, build_wardrobe_outfit)
@@ -140,12 +143,13 @@ def build_outfit_graph():
     # ④ 风格驱动模式路径：1 → 2 → 3 → 3.5(reflection)
     workflow.add_edge(NODE_SEARCH, NODE_COMBINE)
     workflow.add_edge(NODE_COMBINE, NODE_REFLECT)
+    workflow.add_edge(NODE_REFLECT, NODE_VERIFY)
 
     # v3 条件边：reflection_check 后按 stage 判断
     # - stage="recommend" → 跳过 VTON 直接进 oss_upload（阶段一候选推荐）
     # - 其他 → 走 vton_generation（旧版单阶段/反馈轮完整流程）
     workflow.add_conditional_edges(
-        NODE_REFLECT,
+        NODE_VERIFY,
         _should_skip_vton,
         {
             "vton": NODE_VTON,

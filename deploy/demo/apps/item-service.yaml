@@ -15,6 +15,11 @@ hm:
     base-path: ../zmall-nginx/html/uploads
     url-prefix: /uploads/
 spring:
+  rabbitmq:
+    publisher-confirm-type: correlated
+    publisher-returns: true
+    template:
+      mandatory: true
   mvc:
     pathmatch:
       matching-strategy: ant_path_matcher
@@ -50,3 +55,8 @@ management:
     export:
       prometheus:
         enabled: true
+
+mallwork:
+  item:
+    sync-relay:
+      enabled: true

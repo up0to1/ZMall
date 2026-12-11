@@ -3,6 +3,7 @@ import asyncio
 from contextvars import ContextVar
 import json
 import logging
+from datetime import datetime
 from uuid import uuid4
 
 logger = logging.getLogger(__name__)
@@ -89,10 +90,14 @@ class GenerationRecovery:
             keys = self.keys(task_id)
             decision = data.get("decision")
             if not decision:
+                finished_at = datetime.now().isoformat()
                 failure = dict(status="FAILED", taskId=task_id, userId=int(data["user"]),
-                               taskType=data["type"], errorMsg="生成任务已中断，请重新搭配")
+                               taskType=data["type"], errorMsg="生成任务已中断，请重新搭配", finishedAt=finished_at)
                 if not await self.redis.eval(_INTERRUPT, 3, *keys, data["run"], json.dumps(failure), RESULT_TTL):
                     continue
+                from app.services.platform_stats import record_terminal
+                await record_terminal(self.redis, task_id, data["type"], "FAILED", finished_at,
+                                      error_msg=failure["errorMsg"])
                 decision = "FAILED"
             operation = client.credits_confirm if decision == "SUCCESS" else client.credits_rollback
             if await operation(user_id=int(data["user"]), quota_type=data["quota"], task_id=data["run"]):

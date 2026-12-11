@@ -26,6 +26,8 @@ import java.util.List;
 import java.util.HashSet;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.mockito.ArgumentMatchers.any;
@@ -38,7 +40,7 @@ import static org.mockito.Mockito.when;
 class AuthGlobalFilterSourceAuthorizationTest {
     @org.junit.jupiter.params.ParameterizedTest
     @org.junit.jupiter.params.provider.ValueSource(strings={"/shop/admin/applications/41/approve","/items/admin/legacy-returns/platform/11/close",
-            "/items/admin/legacy-returns/platform/packages/11/close"})
+            "/items/admin/legacy-returns/platform/packages/11/close", "/api/v1/outfit/agent/platform-stats", "/api/v1/outfit/agent/platform-stats/evaluation"})
     void storeGovernanceRequiresPlatformRoleInBothAuthorizationModes(String path) {
         for (boolean sourceEnabled : List.of(false, true)) {
             for (int role : List.of(1, 2, 3)) {
@@ -260,10 +262,30 @@ class AuthGlobalFilterSourceAuthorizationTest {
     }
 
     @Test
+    void outfitRecommendationsAndFeedbackDoNotShareAnHourlyQuota() {
+        YamlPropertiesFactoryBean yaml = new YamlPropertiesFactoryBean();
+        ClassPathResource local = new ClassPathResource("application.yml");
+        yaml.setResources(local.exists() ? local : new ClassPathResource("application.yaml"));
+        var properties = yaml.getObject();
+        assertNotNull(properties);
+        var matcher = new org.springframework.util.AntPathMatcher();
+        var patterns = properties.stringPropertyNames().stream()
+                .filter(k -> k.startsWith("hm.ratelimit.rules[") && k.endsWith(".path-pattern"))
+                .map(properties::getProperty).collect(java.util.stream.Collectors.toList());
+        assertTrue(patterns.contains("/api/v1/outfit/photo"));
+        for (String endpoint : List.of("generate", "agent/recommend", "agent/feedback",
+                "agent/accept", "agent/preference-memory")) {
+            String path = "/api/v1/outfit/" + endpoint;
+            assertFalse(patterns.stream().anyMatch(pattern -> matcher.match(pattern, path)), path);
+        }
+    }
+
+    @Test
     @SuppressWarnings("unchecked")
     void sourceAuthorityGatewayRouteRewritesOnlyToTheInternalUserServiceHandler() throws IOException {
         YamlPropertiesFactoryBean yaml = new YamlPropertiesFactoryBean();
-        yaml.setResources(new ClassPathResource("application.yml"));
+        ClassPathResource routes = new ClassPathResource("application.yml");
+        yaml.setResources(routes.exists() ? routes : new ClassPathResource("application.yaml"));
         var properties = yaml.getObject();
         assertNotNull(properties);
         String routePrefix = properties.stringPropertyNames().stream()

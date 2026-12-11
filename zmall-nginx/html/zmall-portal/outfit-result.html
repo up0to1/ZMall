@@ -118,6 +118,25 @@
                 </div>
               </div>
             </div>
+            <details v-if="o.recommendationExplanation" style="margin:12px 0;padding:10px 12px;background:#fafafa;border:1px solid #e5e5e5;border-radius:6px;font-size:13px;color:#444;">
+              <summary style="cursor:pointer;font-weight:600;color:#333;">推荐依据</summary>
+              <p v-if="o.reason" style="margin:8px 0;">{{ o.reason }}</p>
+              <div v-if="o.recommendationExplanation.scene">当前场景：{{ o.recommendationExplanation.scene }}</div>
+              <div v-if="o.recommendationExplanation.categories && o.recommendationExplanation.categories.length">商品品类：{{ o.recommendationExplanation.categories.join('、') }}</div>
+              <div v-if="o.recommendationExplanation.colors && o.recommendationExplanation.colors.length">实际商品配色：{{ o.recommendationExplanation.colors.join('、') }}</div>
+              <div v-if="o.recommendationExplanation.keptCategories.length">保留品类：{{ o.recommendationExplanation.keptCategories.join('、') }}</div>
+              <div v-if="o.recommendationExplanation.preferenceMatches && o.recommendationExplanation.preferenceMatches.length">符合主动偏好：{{ o.recommendationExplanation.preferenceMatches.join('；') }}</div>
+              <div v-if="o.recommendationExplanation.behaviorMatches && o.recommendationExplanation.behaviorMatches.length">
+                <div>与历史行为相符</div>
+                <div v-for="match in o.recommendationExplanation.behaviorMatches" :key="match">{{ match }}</div>
+              </div>
+              <div v-if="o.recommendationExplanation.purchaseTotal != null">核验需购总价：￥{{ formatPrice(o.recommendationExplanation.purchaseTotal) }}</div>
+              <div v-if="o.recommendationExplanation.budgetMin != null">预算下限：￥{{ formatPrice(o.recommendationExplanation.budgetMin) }}</div>
+              <div v-if="o.recommendationExplanation.budgetMax != null">预算上限：￥{{ formatPrice(o.recommendationExplanation.budgetMax) }}</div>
+              <div v-if="o.recommendationExplanation.budgetTarget != null">预算目标：￥{{ formatPrice(o.recommendationExplanation.budgetTarget) }}</div>
+              <div>{{ o.recommendationExplanation.inventoryStatus === 'not_required' ? '全部为衣橱已拥有商品' : o.recommendationExplanation.inventoryStatus === 'verified' ? '推荐时库存已核验，实际以购物车和下单为准' : '部分库存未能确认，购买前请再次核验' }}</div>
+              <div v-if="o.recommendationExplanation.fallback">本次使用符合条件的备选商品。</div>
+            </details>
             <div class="vton-total">
               <span>需购商品合计</span>
               <span class="total-price">￥{{ formatPrice(sumPrice(o)) }}</span>

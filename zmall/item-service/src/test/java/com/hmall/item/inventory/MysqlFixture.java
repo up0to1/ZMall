@@ -69,6 +69,7 @@ final class MysqlFixture implements AutoCloseable {
         applyMigration("001_sku_inventory.sql");
         applyMigration("006_catalog_revision.sql");
         applyMigration("013_v21_inventory_context.sql");
+        applyMigration("034_item_sync_outbox.sql");
     }
 
     /** Explicit baseline for this fixture's seeded data only; never an application startup action. */

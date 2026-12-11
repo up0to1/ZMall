@@ -182,7 +182,8 @@
     <div class="flow-page-heading">
       <h1 class="ai-page-title" style="margin:0;">AI 随心搭 · 风格探索</h1>
       <div>
-        <a href="/outfit-history.html" class="btn-link">历史记录</a>
+        <a href="/memory-settings.html" class="btn-link">我的穿搭记忆</a>
+        <a href="/outfit-history.html" class="btn-link" style="margin-left:12px;">历史记录</a>
         <a href="/wardrobe.html" class="btn-link" style="margin-left:12px;">我的衣橱</a>
       </div>
     </div>
@@ -308,20 +309,28 @@
         </div>
       </div>
       <div v-if="photoMode === 'custom'" style="margin-top:16px;">
-        <div class="photo-uploader" :class="{'has-photo': userPhotoUrl}" @click="triggerFileInput">
+        <label class="photo-consent">
+          <input type="checkbox" v-model="photoConsent" :disabled="photoClearFailed"/>
+          <span>我同意上传本次选择的照片，并在生成试穿图时交由阿里云千问处理。ZMall 最长保留原图 30 分钟，可随时清除。</span>
+        </label>
+        <div class="photo-uploader" :class="{'has-photo': userPhotoUrl}" role="button" :tabindex="photoConsent ? 0 : -1"
+             :aria-disabled="!photoConsent || photoClearFailed" @click="triggerFileInput" @keydown.enter.prevent="triggerFileInput" @keydown.space.prevent="triggerFileInput">
           <img v-if="userPhotoUrl" :src="userPhotoUrl" alt="我的照片"/>
           <div v-else>
-            <div class="upload-text">点击上传真人全身照</div>
+            <div class="upload-text">{{ photoConsent ? '点击上传真人全身照' : '请先勾选上方授权，再选择照片' }}</div>
             <div class="upload-hint">支持 jpg/png，≤10MB · 30 分钟内有效 · AI 自动识别性别</div>
           </div>
         </div>
-        <input ref="fileInput" type="file" accept="image/jpeg,image/png" style="display:none;" @change="onFileChange"/>
-        <p v-if="photoBusy" class="photo-status form-hint" role="status">照片读取/上传中，请稍候</p>
+        <input ref="fileInput" type="file" accept="image/jpeg,image/png" style="display:none;" @change="onFileChange" @cancel="photoConsent = false"/>
+        <p v-if="photoBusy" class="photo-status form-hint" role="status">照片处理中，请稍候</p>
         <p v-if="photoError" class="photo-error form-hint" role="alert">{{ photoError }}</p>
-        <div v-if="userPhotoSessionKey" style="margin-top:8px;font-size:13px;color:#333333;">
-          ✓ 照片已上传
-          <button class="btn-link" @click="clearPhoto">清除照片</button>
+        <div v-if="userPhotoSessionKey || userPhotoUrl || photoClearFailed" style="margin-top:8px;font-size:13px;color:#333333;">
+          <span v-if="userPhotoSessionKey && !photoClearFailed">照片已上传</span>
+          <button v-if="!photoClearFailed" class="btn-link" :disabled="!photoConsent" @click="triggerFileInput">更换照片</button>
+          <button v-if="!userPhotoSessionKey && !photoClearFailed && photoCandidateUrl && !photoBusy" class="btn-link" @click="retryPhotoUpload">重试上传</button>
+          <button class="btn-link" :disabled="!!photoDeletePending" @click="clearPhoto">{{ photoClearFailed ? '重试清除' : '清除照片' }}</button>
         </div>
+        <p class="form-hint">更换照片需重新授权。采纳搭配不会保存真人原图。需要长期保存请前往<a href="/wardrobe-upload.html">衣橱上传</a>。</p>
       </div>
     </div>
 
@@ -563,7 +572,7 @@
       <button v-if="!serviceAvailable" class="btn-ai-outfit" disabled>
         生成搭配
       </button>
-      <button v-else class="btn-ai-outfit" :disabled="creditsState !== 'ready' || !canSubmit || submitting || photoBusy || (photoMode === 'custom' && !userPhotoSessionKey)" :aria-busy="submitting ? 'true' : 'false'" @click="submit">
+      <button v-else class="btn-ai-outfit" :disabled="creditsState !== 'ready' || !canSubmit || submitting || photoBusy || photoClearFailed || (photoMode === 'custom' && !userPhotoSessionKey)" :aria-busy="submitting ? 'true' : 'false'" @click="submit">
         {{ submitting ? '提交中...' : (outfitMode === 'picked' ? '生成搭配（消耗 5 credits）' : '生成搭配（消耗 17 credits）') }}
       </button>
       <div class="form-hint" v-if="!canSubmit && serviceAvailable" style="margin-top:8px;color:#555555;">
@@ -824,10 +833,14 @@ new Vue({
     // 照片会话
     photoMode: 'default',
     userPhotoUrl: '',
+    photoConsent: false,
     photoBusy: false,
     photoError: '',
     photoRequestVersion: 0,
     photoDeletePending: null,
+    photoUploadPending: null,
+    photoCandidateUrl: '',
+    photoClearFailed: false,
     userPhotoSessionKey: util.getPhotoSession() || '',
 
     // 性别与服装匹配（2026-07-27 新增）
@@ -1283,24 +1296,23 @@ new Vue({
       this.loadCredits();
     },
     switchPhotoMode(mode) {
+      if (mode !== this.photoMode) this.photoConsent = false;
       this.photoMode = mode;
-      if (mode === 'custom' && !this.userPhotoSessionKey) {
-        // 触发文件选择
-        this.$nextTick(() => this.triggerFileInput());
-      }
     },
     // 切换搭配模式（二选一互斥）
     switchOutfitMode(mode) {
       this.outfitMode = mode;
     },
     triggerFileInput() {
-      if (this.userPhotoUrl) return;
+      if (!this.photoConsent || this.photoClearFailed) return;
       this.$refs.fileInput.click();
     },
     onFileChange(e) {
       const file = e.target.files[0];
       e.target.value = '';
-      if (!file) return;
+      const consented = this.photoConsent;
+      this.photoConsent = false;
+      if (!file || this.photoClearFailed || this.photoMode !== 'custom' || !consented) return;
       if (!['image/jpeg', 'image/png'].includes(file.type)) {
         this.photoError = '仅支持 JPG/PNG 图片，请重新选择';
         util.toast(this.photoError, 'error');
@@ -1314,14 +1326,15 @@ new Vue({
       const version = ++this.photoRequestVersion;
       this.photoBusy = true;
       this.photoError = '';
-      this.userPhotoUrl = '';
+      this.photoCandidateUrl = '';
       this.userPhotoSessionKey = '';
       util.clearPhotoSession();
       const reader = new FileReader();
       reader.onload = (ev) => {
         if (version !== this.photoRequestVersion) return;
         const base64 = ev.target.result;
-        this.userPhotoUrl = base64;
+        this.photoCandidateUrl = base64;
+        if (!this.userPhotoUrl) this.userPhotoUrl = base64;
         this.uploadPhoto(base64, version);
       };
       reader.onerror = reader.onabort = () => {
@@ -1333,58 +1346,67 @@ new Vue({
       try { reader.readAsDataURL(file); } catch (err) { reader.onerror(); }
     },
     uploadPhoto(base64, version = this.photoRequestVersion) {
-      // DELETE /photo 清除该用户全部会话，必须结束后才创建新会话。
-      if (this.photoDeletePending) {
-        return this.photoDeletePending.then(() => {
-          if (version === this.photoRequestVersion) return this.uploadPhoto(base64, version);
+      if (!base64 || base64 !== this.photoCandidateUrl) return;
+      this.photoBusy = true;
+      this.photoError = '';
+      const run = () => {
+        if (version !== this.photoRequestVersion || this.photoClearFailed) return;
+        return axios.post('/v1/outfit/photo', { photo: base64, consent: true }).then(res => {
+          if (version !== this.photoRequestVersion) return;
+          const key = res && typeof res.photoSessionKey === 'string' ? res.photoSessionKey.trim() : '';
+          if (!key) throw new Error('照片上传未完成');
+          this.userPhotoSessionKey = key;
+          this.userPhotoUrl = base64;
+          this.photoCandidateUrl = '';
+          util.savePhotoSession(key);
+          util.toast('照片上传成功', 'success');
+        }).catch(err => {
+          if (version !== this.photoRequestVersion) return;
+          const msg = (err.response && err.response.data && (err.response.data.msg || err.response.data.detail)) || '上传失败';
+          this.photoError = msg + '，可重试上传或清除照片';
         });
-      }
-      return axios.post('/v1/outfit/photo', { photo: base64 }).then(res => {
-        if (version !== this.photoRequestVersion) return;
-        const key = res && typeof res.photoSessionKey === 'string' ? res.photoSessionKey.trim() : '';
-        if (!key) throw new Error('照片上传未完成，请重新选择重试');
-        this.userPhotoSessionKey = key;
-        this.photoBusy = false;
-        this.photoError = '';
-        util.savePhotoSession(key);
-        util.toast('照片上传成功', 'success');
-      }).catch(err => {
-        if (version !== this.photoRequestVersion) return;
-        const msg = (err.response && err.response.data && (err.response.data.msg || err.response.data.detail)) || '上传失败';
-        this.photoBusy = false;
-        this.photoError = msg + '，请重新选择重试';
-        util.toast(msg, 'error');
-        this.userPhotoUrl = '';
-        this.userPhotoSessionKey = '';
-        util.clearPhotoSession();
+      };
+      const blockers = [this.photoDeletePending, this.photoUploadPending].filter(Boolean);
+      const blocker = blockers.length === 2 ? Promise.all(blockers) : blockers[0];
+      const pending = (blocker ? blocker.then(run) : Promise.resolve(run())).finally(() => {
+        if (this.photoUploadPending === pending) this.photoUploadPending = null;
+        if (version === this.photoRequestVersion) this.photoBusy = false;
       });
+      this.photoUploadPending = pending;
+      return pending;
+    },
+    retryPhotoUpload() {
+      if (!this.photoBusy && !this.photoClearFailed && this.photoCandidateUrl) {
+        return this.uploadPhoto(this.photoCandidateUrl);
+      }
     },
     clearPhoto() {
+      this.photoConsent = false;
+      if (this.photoDeletePending) return this.photoDeletePending;
       const version = ++this.photoRequestVersion;
-      this.userPhotoUrl = '';
-      this.userPhotoSessionKey = '';
-      this.photoBusy = false;
+      this.photoBusy = true;
       this.photoError = '';
-      util.clearPhotoSession();
-      const deletion = this.photoDeletePending
-        ? this.photoDeletePending.then(() => axios.delete('/v1/outfit/photo'))
-        : axios.delete('/v1/outfit/photo');
+      // Do not clear the preview before the server confirms deletion. A new
+      // selection may read now, but cannot start an upload until DELETE finishes.
+      const run = () => axios.delete('/v1/outfit/photo');
+      const deletion = this.photoUploadPending ? this.photoUploadPending.then(run) : run();
       const pending = deletion.then(() => {
-        if (version !== this.photoRequestVersion) return;
         this.userPhotoUrl = '';
         this.userPhotoSessionKey = '';
+        this.photoClearFailed = false;
         util.clearPhotoSession();
+        if (version === this.photoRequestVersion) this.photoCandidateUrl = '';
+        else if (this.photoCandidateUrl) this.userPhotoUrl = this.photoCandidateUrl;
         util.toast('照片已清除', 'info');
       }).catch(() => {
-        if (version !== this.photoRequestVersion) return;
-        this.userPhotoUrl = '';
-        this.userPhotoSessionKey = '';
-        util.clearPhotoSession();
+        this.photoClearFailed = true;
+        this.photoError = '照片清除未确认，请重试清除';
+      }).finally(() => {
+        if (this.photoDeletePending === pending) this.photoDeletePending = null;
+        if (version === this.photoRequestVersion) this.photoBusy = false;
       });
       this.photoDeletePending = pending;
-      pending.then(() => {
-        if (this.photoDeletePending === pending) this.photoDeletePending = null;
-      });
+      return pending;
     },
     toggleChip(field, val) {
       const arr = this[field];
@@ -1796,8 +1818,8 @@ new Vue({
     },
     async submit() {
       if (this.submitting || this.creditsState !== 'ready') return;
-      if (this.photoBusy || (this.photoMode === 'custom' && !this.userPhotoSessionKey)) {
-        util.toast(this.photoBusy ? '照片读取/上传中，请稍候' : '请先上传真人照片', 'warning');
+      if (this.photoBusy || this.photoClearFailed || (this.photoMode === 'custom' && !this.userPhotoSessionKey)) {
+        util.toast(this.photoBusy ? '照片处理中，请稍候' : '请先上传真人照片', 'warning');
         return;
       }
       if (!this.canSubmit) {
@@ -1842,7 +1864,7 @@ new Vue({
       try {
         // 天气服务：提交前校验城市缓存，过期则静默刷新定位
         const { city: userCity, country: userCountry } = await util.ensureCityFresh();
-        if (photoVersion !== this.photoRequestVersion || this.photoBusy) {
+        if (photoVersion !== this.photoRequestVersion || this.photoBusy || this.photoClearFailed) {
           util.toast('照片已变更，请等待上传完成后重新生成', 'warning');
           return;
         }
@@ -1894,7 +1916,12 @@ new Vue({
       } catch (err) {
         const status = err.response && err.response.status;
         const data = err.response && err.response.data || {};
-        if (status === 403 && data.errorCode === 'CONCURRENT') {
+        if (status === 410) {
+          this.userPhotoSessionKey = '';
+          util.clearPhotoSession();
+          this.photoError = '照片会话已过期，请重试上传或重新选择';
+          util.toast(this.photoError, 'warning');
+        } else if (status === 403 && data.errorCode === 'CONCURRENT') {
           // 并发限流由全局拦截器提示，不能误导用户去充值。
         } else if (status === 403) {
           // 扣费拒绝可能源于余额在页面加载后发生变化；以最新余额打开充值弹窗。

@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>我的穿搭记忆 - ZMall</title>
+  <link rel="stylesheet" href="./css/webbase.css">
+  <link rel="stylesheet" href="./css/index.css">
+  <link rel="stylesheet" href="./css/tokens.css">
+  <link rel="stylesheet" href="./css/theme.css">
+  <link rel="stylesheet" href="./css/flows.css">
+  <style>
+    [v-cloak] { display:none; }
+    .mem { --ink:#202020; --muted:#666; --line:#d8d8d8; --panel:#fff; color:var(--ink); max-width:1120px; margin:0 auto; padding:32px 24px 64px; font-size:14px; line-height:1.65; }
+    .mem * { box-sizing:border-box; }
+    .mem a { color:var(--ink); text-decoration:underline; text-underline-offset:3px; }
+    .mem h1 { font-size:clamp(27px,4vw,40px); font-weight:650; letter-spacing:-.04em; margin:0 0 8px; }
+    .mem h2 { font-size:21px; margin:0 0 6px; font-weight:650; }
+    .mem h3 { font-size:15px; margin:0; }
+    .mem p { margin:0; }
+    .mem .muted { color:var(--muted); }
+    .mem .eyebrow { font-size:12px; font-weight:600; letter-spacing:.08em; color:var(--muted); margin:20px 0 8px; }
+    .mem .body-grid { display:grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap:24px; align-items:start; margin-top:24px; }
+    .mem .section { min-width:0; background:var(--panel); border:1px solid var(--line); padding:24px; }
+    .mem .section + .section { margin-top:20px; }
+    .mem .setting { display:flex; justify-content:space-between; align-items:center; gap:24px; margin-top:24px; padding:24px; background:#f3f3f3; border:1px solid var(--line); }
+    .mem .switch { flex:none; min-width:104px; }
+    .mem .switch[aria-checked="true"] { background:#202020; color:white; }
+    .mem button { background:white; color:var(--ink); border:1px solid #9a9a9a; padding:8px 13px; min-height:36px; font:inherit; cursor:pointer; border-radius:4px; }
+    .mem button.primary { background:#202020; color:white; border-color:#202020; }
+    .mem button:hover:not(:disabled) { box-shadow:0 0 0 1px #202020; }
+    .mem :is(button,input,select,a):focus-visible { outline:2px solid #202020; outline-offset:3px; }
+    .mem button:disabled { opacity:.45; cursor:not-allowed; }
+    .mem .feedback { padding:12px 16px; border:1px solid var(--line); margin:16px 0; background:#f7f7f7; }
+    .mem .empty { padding:20px 0; color:var(--muted); }
+    .mem .row { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:14px 0; border-top:1px solid var(--line); }
+    .mem .row > div:first-child { min-width:0; overflow-wrap:anywhere; }
+    .mem .actions { flex:none; display:flex; gap:6px; align-items:center; }
+    .mem .row .label { font-weight:600; }
+    .mem .small { font-size:12px; color:var(--muted); }
+    .mem .form { border:1px solid var(--line); background:#f7f7f7; padding:16px; margin:16px 0; display:grid; gap:10px; }
+    .mem .form label { display:grid; gap:5px; font-weight:600; }
+    .mem .form input,.mem .form select { min-width:0; width:100%; min-height:38px; padding:7px 9px; border:1px solid #aaa; font:inherit; background:#fff; color:var(--ink); border-radius:4px; }
+    .mem .amounts { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; }
+    .mem .inference-group { margin-top:20px; }
+    .mem .inference-group h3 { margin-bottom:5px; }
+    .mem .confidence { display:flex; align-items:baseline; justify-content:space-between; padding:12px 0; border-bottom:1px solid var(--line); }
+    .mem .confidence strong { font-size:26px; letter-spacing:-.03em; font-variant-numeric:tabular-nums; }
+    .mem .history-controls { display:flex; align-items:center; justify-content:space-between; gap:16px; margin-top:24px; }
+    .mem .history-controls button { flex:none; }
+    @media(max-width:750px) { .mem { padding:20px 16px 40px; } .mem .body-grid { grid-template-columns:minmax(0,1fr); gap:20px; } .mem .section,.mem .setting { padding:17px; } .mem .setting,.mem .history-controls { flex-wrap:wrap; gap:12px; } }
+    @media(max-width:360px) { .mem .row { flex-wrap:wrap; } }
+  </style>
+</head>
+<body class="zm-portal zm-page-memory-settings">
+<div id="app" v-cloak>
+  <top></top>
+  <main class="mem">
+    <nav aria-label="返回入口"><a href="/profile.html">个人中心</a> / <a href="/outfit-agent.html">AI 随心搭</a></nav>
+    <p class="eyebrow">ZMall / 个性化设置</p>
+    <h1>我的穿搭记忆</h1>
+    <p class="muted">查看和管理随心搭使用的长期偏好及历史信号。您的本次搭配要求始终优先。</p>
+    <div v-if="message" class="feedback" role="status" aria-live="polite">{{ message }}</div>
+    <div v-if="loading" class="feedback" role="status">正在读取记忆…</div>
+    <div v-else-if="error" class="feedback" role="alert"><p>{{ error }}</p><button @click="load">重新加载</button></div>
+    <template v-else-if="data">
+      <section class="setting" aria-labelledby="personalization-heading">
+        <div><h2 id="personalization-heading">个性化推荐</h2>
+          <p class="muted">{{ data.enabled ? '已开启：可使用浏览、加购、下单和采纳历史辅助推荐。' : '已关闭：不会记录新行为或在推荐中使用历史。' }}</p>
+          <p class="small">开关不影响您主动保存的长期偏好。关闭前未清除的历史可在重新开启后继续使用。</p>
+        </div>
+        <button id="memory-personalization" class="switch" role="switch" aria-label="个性化推荐" :aria-checked="String(data.enabled)" :disabled="busy || data.clearPending" @click="toggle">{{ data.enabled ? '已开启 · 关闭' : '已关闭 · 开启' }}</button>
+      </section>
+      <div v-if="data.clearPending" class="feedback" role="alert">上次清除未完成，历史个性化暂不可用。请在页面底部重试清除。</div>
+      <div class="body-grid">
+        <div>
+          <section class="section" aria-labelledby="preferences-heading">
+            <h2 id="preferences-heading">主动偏好</h2>
+            <p class="muted">您明确保存的长期选择，可随时修改或删除。</p>
+            <button id="memory-add-preference" style="margin-top:14px" class="primary" :disabled="busy" @click="startEdit(null)">新增偏好</button>
+            <form v-if="editing" class="form" @submit.prevent="savePreference">
+              <h3>{{ form.id ? '修改偏好' : '新增偏好' }}</h3>
+              <label>偏好类型<select id="memory-preference-kind" v-model="form.kind" :disabled="busy">
+                <option v-for="(label,kind) in kinds" :value="kind" :key="kind">{{ label }}</option>
+              </select></label>
+              <label v-if="!isBudget">偏好内容<input id="memory-preference-value" v-model.trim="form.text" maxlength="40" required :disabled="busy" placeholder="如 蓝色、通勤"></label>
+              <template v-else>
+                <label>预算方式<select id="memory-budget-mode" v-model="form.mode" :disabled="busy"><option value="max">上限</option><option value="min">下限</option><option value="range">范围</option><option value="target">目标金额</option></select></label>
+                <div class="amounts"><label v-if="form.mode !== 'max'">{{ form.mode === 'target' ? '目标金额（元）' : '最低金额（元）' }}<input id="memory-budget-min" type="number" min="0" max="1000000" step="0.01" required v-model="form.min" :disabled="busy"></label><label v-if="form.mode === 'range' || form.mode === 'max'">最高金额（元）<input id="memory-budget-max" type="number" min="0" max="1000000" step="0.01" required v-model="form.max" :disabled="busy"></label></div>
+                <p class="small">预算按需要购买的商品合计计算，不含自有衣物。</p>
+              </template>
+              <div class="actions"><button id="memory-save-preference" type="submit" class="primary" :disabled="busy">保存偏好</button><button type="button" :disabled="busy" @click="editing=false">取消</button></div>
+            </form>
+            <div v-if="!data.preferences.length" class="empty">尚未保存长期偏好。</div>
+            <div v-for="p in data.preferences" :key="p.memory_id" class="row preference-row">
+              <div><p class="label">{{ kinds[p.kind] || p.kind }} · {{ preferenceText(p) }}</p><p class="small">{{ sourceLabel(p.source) }}<span v-if="p.timestamp"> · {{ dateText(p.timestamp) }}</span></p></div>
+              <div class="actions"><button :disabled="busy" @click="startEdit(p)">修改</button><button :disabled="busy" @click="removePreference(p)">删除</button></div>
+            </div>
+          </section>
+          <section class="section" aria-labelledby="episodes-heading">
+            <h2 id="episodes-heading">搭配采纳记忆</h2>
+            <p class="muted">此前您采纳的搭配，只供相关场景参考。撤回不会撤销订单或购物车。</p>
+            <div v-if="!data.episodes.length" class="empty">暂时没有采纳记忆。</div>
+            <div v-for="e in data.episodes" :key="e.task_id" class="row episode-row">
+              <div><p class="label">{{ e.scene_desc || '未注明场景' }}</p><p>{{ (e.accepted_items || []).map(i => i.name || ('商品 ' + i.itemId)).join('、') || '未记录商品名称' }}</p><p class="small">{{ dateText(e.timestamp) }} · {{ (e.style_tags || []).join('、') }}</p></div>
+              <button :disabled="busy" @click="removeEpisode(e)">撤回记忆</button>
+            </div>
+          </section>
+        </div>
+        <section class="section" aria-labelledby="behavior-heading">
+          <h2 id="behavior-heading">行为画像</h2>
+          <p class="muted">根据商城行为统计，属于推断，不是您确认过的偏好。纠错会暂停匹配行为信号及其关联向量对画像的影响，直到您撤销纠错。</p>
+          <div class="confidence"><span>画像置信度 <small class="small">（信号覆盖度）</small></span><strong>{{ Math.round((data.behavior.profile_confidence || 0)*100) }}%</strong></div>
+          <p class="small" style="margin-top:9px">依据 {{ data.behavior.signal_count || 0 }} 条有效历史行为<span v-if="data.behavior.signal_types.length">：{{ data.behavior.signal_types.map(sourceLabel).join('、') }}</span>。浏览保留最近 30 天信号，其余最近 90 天。</p>
+          <div v-for="group in groups" :key="group.dimension" class="inference-group">
+            <h3>{{ group.title }}</h3>
+            <p v-if="!data.behavior[group.field].length" class="empty">暂无数据</p>
+            <div v-for="v in data.behavior[group.field]" :key="v" class="row inference-row">
+              <div>{{ v }}<p class="small" v-if="sourceText(group.dimension,v)">{{ sourceText(group.dimension,v) }}</p></div>
+              <button :disabled="busy" @click="correct(group.dimension,v)">不准确</button>
+            </div>
+          </div>
+          <div class="inference-group"><h3>常见单品价格</h3>
+            <p v-if="!data.behavior.price_distribution || data.behavior.price_distribution.median == null" class="empty">暂无数据</p>
+            <div v-else class="row inference-row"><div>中位数 ¥{{ yuan(data.behavior.price_distribution.median) }}<p class="small">¥{{ yuan(data.behavior.price_distribution.min) }} – ¥{{ yuan(data.behavior.price_distribution.max) }}</p>
+              <p class="small" v-if="sourceText('price','all')">{{ sourceText('price','all') }}</p>
+            </div><button :disabled="busy" @click="correct('price','all')">不准确</button></div>
+            <p class="small">单品价格是弱排序信号，不是整套购买预算。</p>
+          </div>
+          <div class="inference-group"><h3>已纠正的推断</h3>
+            <p class="small">撤销纠错可恢复仍保留的旧证据，不会补录已丢弃的历史消息。</p>
+            <p v-if="!(data.corrections || []).length" class="empty">暂无纠错记录</p>
+            <div class="row correction-row" v-for="c in (data.corrections || [])" :key="c.dimension+':'+c.value"><div>{{ correctionLabel(c) }}</div><button :disabled="busy" @click="undo(c)">撤销纠错</button></div>
+          </div>
+        </section>
+      </div>
+      <section class="section history-controls" aria-labelledby="clear-heading">
+        <div><h2 id="clear-heading">清除行为与采纳历史</h2><p class="muted">清除用于随心搭的历史信号及画像，不会删除主动偏好、订单、衣橱或购物车。此操作不可恢复。</p></div>
+        <button id="memory-clear-history" :disabled="busy" @click="clearHistory">{{ data.clearPending ? '重试清除' : '清除历史' }}</button>
+      </section>
+    </template>
+  </main>
+</div>
+<script src="./js/vue.js"></script>
+<script src="./js/axios.min.js"></script>
+<script src="./js/common.js"></script>
+<script src="./js/top.js"></script>
+<script>
+const endpoint = '/v1/outfit/agent/memory-settings';
+new Vue({
+  el:'#app',
+  data:{ data:null, loading:true, busy:false, error:'', message:'', editing:false, form:{},
+    kinds:{like_style:'喜欢的风格',dislike_style:'排除的风格',like_color:'喜欢的颜色',dislike_color:'排除的颜色',purchase_budget:'整套购买预算',preferred_price_range:'预算区间'},
+    groups:[{dimension:'style',field:'top_styles',title:'常见风格'},{dimension:'color',field:'top_colors',title:'常见颜色'},{dimension:'category',field:'top_categories',title:'常见品类'}]
+  },
+  computed:{ isBudget(){return ['purchase_budget','preferred_price_range'].includes(this.form.kind);} },
+  created(){ if(!util.isLogin()){location.href='/login.html?return='+encodeURIComponent(location.href);return;} this.load(); },
+  methods:{
+    async load(){this.loading=true;this.error='';try{this.data=await axios.get(endpoint);}catch(e){this.error='无法读取 AI 记忆，请稍后重试。';this.data=null;}finally{this.loading=false;}},
+    async action(fn, success){if(this.busy)return;this.busy=true;this.message='';try{await fn();this.message=success;this.editing=false;await this.load();}catch(e){this.message=typeof (e.response&&e.response.data&&e.response.data.detail)==='string'?e.response.data.detail:'操作未完成，请稍后重试。';await this.load();}finally{this.busy=false;}},
+    toggle(){const enabled=!this.data.enabled;return this.action(()=>axios.put(endpoint+'/personalization',{enabled}),enabled?'已开启个性化推荐':'已关闭个性化推荐');},
+    yuan(n){return (Number(n)/100).toFixed(2).replace(/\.00$/,'');},
+    dateText(t){return t?String(t).replace('T',' ').slice(0,16):'';},
+    sourceLabel(s){return ({explicit_feedback:'主动保存',user_correction:'主动修改',legacy_migration:'早期保存',ITEM_VIEW:'浏览',CART_ADD:'加购',ORDER_PLACE:'下单',OUTFIT_ACCEPT:'采纳'})[s]||'用户保存';},
+    sourceText(dimension,value){
+      const sources = this.data.behavior.sources || {};
+      const counts = (sources[dimension] || {})[value] || {};
+      return ['ITEM_VIEW','CART_ADD','ORDER_PLACE','OUTFIT_ACCEPT']
+        .filter(k => Number.isInteger(counts[k]) && counts[k] > 0)
+        .map(k => this.sourceLabel(k)+' '+counts[k]+' 条').join(' · ');
+    },
+    budgetFields(p){let v=p.value;if(Array.isArray(v))return {mode:v[0]?'range':'max',min:v[0]/100,max:v[1]/100};v=v||{};if(v.budget_target!=null)return {mode:'target',min:v.budget_target/100,max:''};return {mode:v.budget_min!=null&&v.budget_max!=null?'range':v.budget_min!=null?'min':'max',min:v.budget_min==null?'':v.budget_min/100,max:v.budget_max==null?'':v.budget_max/100};},
+    preferenceText(p){if(!['purchase_budget','preferred_price_range'].includes(p.kind))return p.value;const b=this.budgetFields(p);return ({target:'约 ¥'+b.min,min:'¥'+b.min+' 以上',max:'¥'+b.max+' 以内',range:'¥'+b.min+' – ¥'+b.max})[b.mode];},
+    startEdit(p){this.form={id:p?p.memory_id:null,kind:p?p.kind:'like_style',text:p&&typeof p.value==='string'?p.value:'',mode:'max',min:'',max:''};if(p&&this.isBudget)Object.assign(this.form,this.budgetFields(p));this.editing=true;this.$nextTick(()=>document.getElementById('memory-preference-kind').focus());},
+    savePreference(){const f=this.form;let kind=f.kind,value=f.text;if(this.isBudget){kind='purchase_budget';const min=Math.round(Number(f.min)*100),max=Math.round(Number(f.max)*100);value={budget_min:['range','min'].includes(f.mode)?min:null,budget_max:['range','max'].includes(f.mode)?max:null,budget_target:f.mode==='target'?min:null};if(f.mode==='range'&&min>max){this.message='最低金额不能高于最高金额。';return;}}const body={kind,value};return this.action(()=>f.id?axios.patch(endpoint+'/preferences/'+encodeURIComponent(f.id),body):axios.post(endpoint+'/preferences',body),'偏好已保存');},
+    removePreference(p){if(confirm('删除此长期偏好？'))return this.action(()=>axios.delete(endpoint+'/preferences/'+encodeURIComponent(p.memory_id)),'偏好已删除');},
+    correct(dimension,value){if(confirm('暂停影响此推断的行为信号？此操作不新增主动偏好。'))return this.action(()=>axios.post(endpoint+'/behavior/correct',{dimension,value}),'行为画像已纠正');},
+    correctionLabel(c){return c.dimension === 'price' ? '常见单品价格' : ({color:'颜色',style:'风格',category:'品类'})[c.dimension]+' · '+(c.label||c.value);},
+    undo(c){if(confirm('恢复该推断仍保留的旧行为信号？'))return this.action(()=>axios.post(endpoint+'/behavior/undo',{dimension:c.dimension,value:c.value}),'已撤销纠错');},
+    removeEpisode(e){if(confirm('撤回这次采纳记忆？'))return this.action(()=>axios.delete(endpoint+'/episodes/'+encodeURIComponent(e.task_id)),'采纳记忆已撤回');},
+    clearHistory(){if(confirm('清除用于个性化推荐的行为和采纳历史？主动偏好仍会保留，此操作不可恢复。'))return this.action(()=>axios.delete(endpoint+'/history'),'历史已清除');}
+  }
+});
+</script>
+</body>
+</html>

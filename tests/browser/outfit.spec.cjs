@@ -172,33 +172,60 @@ for (const mode of ['agent', 'product']) {
 }
 
 for (const url of ['/outfit-product.html?id=9', '/outfit-agent.html']) {
-  test(`${url}: invalid uploads do not send requests and a 413 can be recovered by reselection`, async ({ app }) => {
+  test(`${url}: invalid uploads do not send requests and a 413 can be recovered by retry`, async ({ app }) => {
     const gate = deferred();
     let upload = 0;
     app.on('POST', '/v1/outfit/photo', async ({ respond }) => {
       if (++upload === 1) { await gate.promise; return respond({ detail: '照片编码后超过服务限制' }, 413); }
-      return respond({ photoSessionKey: 'fixture-photo-key' });
+      return respond({ photoSessionKey: '20:0123456789abcdef0123456789abcdef' });
     });
     await app.page.goto(url);
     await app.page.getByRole('button', { name: /上传我的真人照片/ }).click();
     const input = app.page.locator('input[type=file]');
+    const consent = app.page.getByRole('checkbox', { name: /我同意上传本次选择的照片/ });
+    await expect(consent).not.toBeChecked();
+    await expect(app.page.locator('.photo-uploader')).toBeDisabled();
+    await input.setInputFiles({ name: 'no-consent.png', mimeType: 'image/png', buffer: png });
+    await expect(app.page.locator('.photo-uploader img')).toHaveCount(0);
+    expect(upload).toBe(0);
+    await consent.check();
+    await input.dispatchEvent('cancel');
+    await expect(consent).not.toBeChecked();
+    await consent.check();
     await input.setInputFiles({ name: 'invalid.gif', mimeType: 'image/gif', buffer: Buffer.from('GIF89a') });
     await expect(app.page.locator('.photo-error')).toContainText('仅支持 JPG/PNG');
     expect(upload).toBe(0);
+    await consent.check();
     await input.setInputFiles({ name: 'large.jpg', mimeType: 'image/jpeg', buffer: Buffer.alloc(10485761) });
     await expect(app.page.locator('.photo-error')).toContainText('图片不能超过 10MB');
     expect(upload).toBe(0);
+    await consent.check();
     await input.setInputFiles({ name: 'photo.png', mimeType: 'image/png', buffer: png });
+    await expect(consent).not.toBeChecked();
     await expect(app.page.locator('.photo-status')).toBeVisible();
     await expect(app.page.locator('.btn-ai-outfit').first()).toBeDisabled();
     gate.resolve();
     await expect(app.page.locator('.photo-error')).toContainText('照片编码后超过服务限制');
     await expect(app.page.locator('.photo-status')).toHaveCount(0);
-    await input.setInputFiles({ name: 'retry.png', mimeType: 'image/png', buffer: png });
+    await expect(app.page.locator('.photo-uploader img')).toBeVisible();
+    await app.page.getByRole('button', { name: '重试上传', exact: true }).click();
     await expect(app.page.getByRole('button', { name: '清除照片', exact: true })).toBeVisible();
     await expect(app.page.locator('.photo-error')).toHaveCount(0);
     expect(upload).toBe(2);
-    expect(await app.page.evaluate(() => localStorage.getItem('outfit_photo_session'))).toBe('fixture-photo-key');
+    expect(app.requests.filter(r => r.path === '/v1/outfit/photo').map(r => r.body.consent)).toEqual([true, true]);
+    await expect(app.page.getByRole('button', { name: '更换照片' })).toBeDisabled();
+    expect(await app.page.evaluate(() => JSON.parse(sessionStorage.getItem('outfit_photo_session')).key)).toBe('20:0123456789abcdef0123456789abcdef');
+    expect(await app.page.evaluate(() => localStorage.getItem('outfit_photo_session'))).toBeNull();
+    let clears = 0;
+    app.on('DELETE', '/v1/outfit/photo', ({ respond }) => ++clears === 1 ? respond({ detail: '暂不可用' }, 503) : respond({ msg: '已清除' }));
+    await consent.check();
+    await app.page.getByRole('button', { name: '清除照片', exact: true }).click();
+    await expect(consent).not.toBeChecked();
+    await expect(app.page.getByRole('button', { name: '重试清除', exact: true })).toBeVisible();
+    await expect(app.page.locator('.photo-uploader img')).toBeVisible();
+    await app.page.getByRole('button', { name: '重试清除', exact: true }).click();
+    await expect(app.page.locator('.photo-uploader img')).toHaveCount(0);
+    expect(await app.page.evaluate(() => sessionStorage.getItem('outfit_photo_session'))).toBeNull();
     await noOverflow(app.page);
   });
 }

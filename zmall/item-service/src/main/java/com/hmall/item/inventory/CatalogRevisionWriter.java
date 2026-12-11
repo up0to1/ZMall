@@ -25,6 +25,9 @@ public class CatalogRevisionWriter {
 
     public void record(Item current) {record(current,false);}
 
+    /** Legacy/flash-sale products lack the normal cache and catalog revision baseline. */
+    public void recordProjectionChange(long itemId) { new ItemSyncEventWriter(jdbc).record(itemId); }
+
     public void record(Item current,boolean creation) {
         if (!TransactionSynchronizationManager.isActualTransactionActive()) {
             throw new IllegalStateException("商品版本与事件必须和资料修改在同一事务中");

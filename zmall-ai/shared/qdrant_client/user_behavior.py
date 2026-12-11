@@ -96,6 +96,7 @@ class UserBehaviorIndexer:
         item_gender: str | None = None,
         user_gender: str | None = None,
         vector: list[float] | None = None,
+        task_id: str | None = None,
     ) -> bool:
         """写入一条用户行为记录到 Qdrant
 
@@ -134,6 +135,7 @@ class UserBehaviorIndexer:
                 "user_id": user_id,
                 "item_id": item_id,
                 "type": behavior_type,
+                "task_id": task_id,
                 "timestamp": timestamp,
                 # 长期记忆审计元数据：行为默认是来自 MQ 的一手事件，
                 # 置信度为 1；后续纠错只更新 status，不删除原始记录。

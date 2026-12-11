@@ -25,12 +25,12 @@ import logging
 from typing import Optional
 
 from fastapi import APIRouter, HTTPException, Request
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StrictBool
 
-from app.api.deps import get_oss_uploader, get_redis
+from app.api.deps import get_redis
 from app.schemas.common import TaskResponse, validate_task_id
 from app.services.agent_service import get_agent_service
-from app.services.photo_session import PhotoSessionService
+from app.services.photo_session import PhotoSessionService, PhotoSessionConflict, PhotoTooLarge
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/v1/outfit", tags=["AI随心搭-商品驱动"])
@@ -42,6 +42,7 @@ router = APIRouter(prefix="/api/v1/outfit", tags=["AI随心搭-商品驱动"])
 class PhotoUploadRequest(BaseModel):
     """照片上传请求（两种模式共用）"""
     photo: str = Field(..., description="Base64 编码的用户真人照片")
+    consent: StrictBool = Field(False, description="用户已明确同意本次照片上传及试穿处理")
 
 
 class PhotoUploadResponse(BaseModel):
@@ -100,21 +101,20 @@ async def upload_photo(req: PhotoUploadRequest, request: Request):
     if user_id is None:
         raise HTTPException(status_code=401, detail="无法识别用户身份，请先登录")
 
-    # 照片大小校验
-    # base64 字符串字节数 ≈ 原始图片字节数 × 4/3
-    # 限制 base64 ≤ 10MB（约对应原图 7.5MB），与千问 VTON API 图片上限对齐
-    MAX_PHOTO_BYTES = 10 * 1024 * 1024  # 10MB
-    if len(req.photo.encode("utf-8")) > MAX_PHOTO_BYTES:
-        raise HTTPException(
-            status_code=413,
-            detail="照片过大，请压缩到 10MB 以下后重试",
-        )
+    if not req.consent:
+        raise HTTPException(status_code=400, detail="请先同意上传照片用于本次试穿")
 
-    redis = await get_redis()
-    # v3.1：注入 OssUploader，上传照片时同步持久化到 OSS（或本地降级）
-    oss_uploader = await get_oss_uploader()
-    service = PhotoSessionService(redis, oss_uploader)
-    session_key = await service.upload_photo(user_id, req.photo)
+    try:
+        session_key = await PhotoSessionService(await get_redis()).upload_photo(user_id, req.photo)
+    except PhotoTooLarge as exc:
+        raise HTTPException(status_code=413, detail=str(exc)) from exc
+    except PhotoSessionConflict as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        logger.warning("照片会话上传失败")
+        raise HTTPException(status_code=503, detail="照片会话暂不可用，请重试") from exc
     return PhotoUploadResponse(photoSessionKey=session_key)
 
 
@@ -125,10 +125,24 @@ async def clear_photo(request: Request):
     if user_id is None:
         raise HTTPException(status_code=401, detail="无法识别用户身份，请先登录")
 
-    redis = await get_redis()
-    service = PhotoSessionService(redis)
-    await service.clear_photo(user_id)
+    try:
+        await PhotoSessionService(await get_redis()).clear_photo(user_id)
+    except Exception as exc:
+        logger.warning("照片会话清除失败")
+        raise HTTPException(status_code=503, detail="照片清除未确认，请重试") from exc
     return {"msg": "照片已清除"}
+
+
+async def require_photo_session(user_id: int, session_key: str | None):
+    """Validate a supplied private photo before consuming generation quota."""
+    if session_key is None:
+        return
+    try:
+        photo = await PhotoSessionService(await get_redis()).get_photo(user_id, session_key)
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail="照片会话暂不可用，请重试") from exc
+    if not photo:
+        raise HTTPException(status_code=410, detail="照片会话已过期或不可用，请重新上传")
 
 
 # ============================================================
@@ -158,6 +172,7 @@ async def generate_outfit(req: OutfitGenerateRequest, request: Request):
     if not req.itemIds:
         raise HTTPException(status_code=400, detail="itemIds 不能为空")
 
+    await require_photo_session(user_id, req.photoSessionKey)
     agent_service = await get_agent_service()
     task_id, error_msg = await agent_service.generate_outfit(
         user_id=user_id,

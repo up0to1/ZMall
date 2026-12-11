@@ -13,7 +13,10 @@ LlmClient.react_decision 调用本模块的 DecisionToolExecutor 执行 LLM 自�
 - LLM 根据 Reflection 结果自主决定调用哪些工具
   例：候选池不足时调 re_search；需要价格约束时调 call_price_balance
 """
+import asyncio
 import logging
+from app.tools.recommendation_policy import authoritative_item, category_colors, item_id
+from shared.external_services.inventory_service import batch_query_stock
 
 from app.api.deps import get_embed_client, get_java_client, get_qdrant_searcher
 from shared.qdrant_client.category_mapping import to_en, to_cn
@@ -55,6 +58,11 @@ class DecisionToolExecutor:
         self.user_country = user_country
         self.style_tags = style_tags or []
         self.scene_desc = scene_desc
+        self.observed_items = {}
+        self.allowed_ids = set()
+        self.search_items = {}
+        self.failed_ids = set()
+        self.state = {}
 
     async def execute(self, tool_name: str, action_input: dict) -> dict:
         """执行 Tool
@@ -78,11 +86,11 @@ class DecisionToolExecutor:
             if tool_name == "call_trending_styles":
                 return await self._call_trending_styles(action_input)
             if tool_name == "search_fashion_trend":
-                return await self._search_fashion_trend(action_input)
+                return {"error": "商城推荐仅使用商城商品资料"}
             return {"error": f"未知 Tool: {tool_name}"}
         except Exception as e:
             logger.warning("[DecisionAgent] Tool %s 执行异常: %s", tool_name, e)
-            return {"error": f"Tool {tool_name} 执行失败: {e}"}
+            return {"error": "商城工具暂时不可用"}
 
     # ------------------------------------------------------------------
     # Tool 1: re_search - 重新检索 Qdrant
@@ -93,9 +101,14 @@ class DecisionToolExecutor:
         LLM 在 Reflection 发现所有候选都偏正式，需要休闲风时调用此工具。
         用新的 style_tags 重新编码向量并检索。
         """
-        style_tags = list(action_input.get("style_tags") or [])
+        raw_tags = action_input.get("style_tags")
+        if not isinstance(raw_tags, list) or any(not isinstance(t, str) for t in raw_tags):
+            return {"error": "style_tags 必须是风格列表"}
+        style_tags = [t[:30] for t in raw_tags[:8]]
         category_cn = action_input.get("category")  # 中文品类，可选
-        dislike_colors = list(action_input.get("dislike_colors") or [])
+        dislike_colors = action_input.get("dislike_colors") or []
+        if not isinstance(dislike_colors, list) or any(not isinstance(c, str) for c in dislike_colors):
+            return {"error": "dislike_colors 必须是颜色列表"}
 
         if not style_tags:
             return {"error": "style_tags 为空，无法重新检索"}
@@ -109,21 +122,31 @@ class DecisionToolExecutor:
 
         # 品类中文 → 英文
         category_en = to_en(category_cn) if category_cn else None
+        if category_cn and to_cn(category_cn) not in (self.state.get("category_constraints") or []):
+            return {"error": "仅可检索当前搭配品类"}
+        if not category_en:
+            return {"error": "请指定当前搭配品类"}
 
         # 调 Qdrant 检索
         searcher = await get_qdrant_searcher()
-        results = await searcher.search_complementary_items(
+        colors, strict, excluded = category_colors(self.state, category_cn)
+        results = await asyncio.to_thread(searcher.search_complementary_items,
             query_vector=new_vector,
             shop_ids=self.shop_ids,
             category=category_en,
-            color=None,  # color 由 dislike_colors 反向过滤
+            color=colors,
+            strict_color=strict,
             season=self.season,
-            dislike_colors=dislike_colors or None,
+            dislike_colors=[c for c in dict.fromkeys(dislike_colors + excluded) if not strict or c not in (colors or [])] or None,
             target_gender=self.target_gender,  # 性别与服装匹配
             limit=5,
             score_threshold=0.3,
         )
 
+        blocked = set(self.state.get("dislike_item_ids") or []) | self.failed_ids
+        results = [r for r in results if item_id(r) not in blocked]
+        self.allowed_ids.update(item_id(r) for r in results if item_id(r))
+        self.search_items.update({item_id(r): r for r in results if item_id(r)})
         # 精简返回（避免 token 浪费）
         simplified = []
         for r in results[:5]:
@@ -131,7 +154,7 @@ class DecisionToolExecutor:
                 "itemId": r.get("item_id"),
                 "category": to_cn(r.get("category")) if r.get("category") else None,
                 "color": r.get("color"),
-                "price": r.get("price"),
+                "price": None,  # Search-index price is not authoritative.
                 "shopId": r.get("shop_id"),
                 "score": r.get("score"),
             })
@@ -147,28 +170,36 @@ class DecisionToolExecutor:
 
         LLM 在需要确认商品细节（如具体价格、颜色、图片）时调用。
         """
+        if not isinstance(action_input.get("item_ids"), list):
+            return {"error": "item_ids 必须是列表"}
         item_ids = list(action_input.get("item_ids") or [])
         if not item_ids:
             return {"items": []}
 
         try:
-            item_ids = [int(i) for i in item_ids]
+            item_ids = list(dict.fromkeys(int(i) for i in item_ids))[:20]
         except (ValueError, TypeError):
             return {"error": "item_ids 必须是整数列表"}
 
+        item_ids = [i for i in item_ids if i in self.allowed_ids and i not in self.failed_ids and i not in set(self.state.get("dislike_item_ids") or [])]
+        if not item_ids:
+            return {"items": [], "error": "没有可查询的商城候选"}
+        simplified = [self.observed_items[i] for i in item_ids if i in self.observed_items]
+        item_ids = [i for i in item_ids if i not in self.observed_items]
+        if not item_ids:
+            return {"items": simplified}
         java_client = await get_java_client()
-        details = await java_client.get_items_by_ids(item_ids)
-        simplified = []
+        details, stocks = await asyncio.gather(java_client.get_items_by_ids(item_ids), batch_query_stock(java_client, item_ids))
         for d in details:
-            if d and d.get("id"):
-                simplified.append({
-                    "itemId": d.get("id"),
-                    "name": d.get("name"),
-                    "price": d.get("price"),
-                    "category": d.get("category"),
-                    "color": d.get("color"),
-                    "image": d.get("image"),
-                })
+            iid = item_id(d) if isinstance(d, dict) else None
+            if iid not in item_ids:
+                continue
+            source = self.search_items.get(iid) or {"itemId": iid, "category": d.get("category")}
+            item = authoritative_item(source, d, stocks.get(iid))
+            if item is not None:
+                self.observed_items[iid] = item
+                simplified.append(item)
+        self.failed_ids.update(set(item_ids) - {item_id(it) for it in simplified})
         logger.info("[DecisionAgent] get_item_details: ids=%s → %d items",
                      item_ids, len(simplified))
         return {"items": simplified}
@@ -251,112 +282,3 @@ class DecisionToolExecutor:
         logger.info("[DecisionAgent] call_trending_styles: category=%s → %s",
                     category, result.get("trending_styles"))
         return result
-
-    # ------------------------------------------------------------------
-    # Tool 5: search_fashion_trend - 时尚潮流搜索（AnySearch API）
-    # ------------------------------------------------------------------
-    async def _search_fashion_trend(self, action_input: dict) -> dict:
-        """搜索地区时尚潮流信息（AnySearch API）
-
-        LLM 在 Reflection 发现搭配不够时尚/需要参考当地潮流时调用。
-        使用 social_media.social_media + general.general 两个 tag 并行搜索，
-        根据用户 city/country 自动路由该地区的搜索关键词。
-
-        action_input 可选字段：
-            - query: 自定义搜索关键词（覆盖默认的 scene+style_tags）
-            - scene: 场景描述（覆盖构造函数的 scene_desc）
-            - style_tags: 风格标签列表（覆盖构造函数的 style_tags）
-        """
-        # 延迟导入避免循环依赖
-        from app.core.config import settings
-        from shared.external_services.fashion_trend_service import get_fashion_trends
-
-        if not settings.fashion_trend_tool_enabled:
-            return {"error": "fashion_trend_tool_enabled=False，时尚潮流工具未开启"}
-
-        # 优先用 action_input 传入的参数，兜底用构造函数的上下文
-        custom_query = action_input.get("query", "")
-        scene = action_input.get("scene") or self.scene_desc or ""
-        style_tags = action_input.get("style_tags") or self.style_tags or []
-
-        # 如果 LLM 显式传了 query，则只用 query 不拼地区关键词（LLM 自主决策）
-        # 否则用 scene + style_tags + 地区关键词构造（默认行为）
-        # 两个分支均复用注册表 fashion_trend 工具的统一治理（熔断/超时），
-        # 失败返回 error 回喂 LLM 自主决策
-        fallback = {"merged_results": [], "error": "时尚潮流工具不可用（熔断/超时）", "data_source": "anysearch_api"}
-        if custom_query:
-            # LLM 自定义 query 模式：直接用 LLM 的 query，但仍走地区路由的 language/zone
-            result = await call_with_check(
-                "fashion_trend",
-                self._search_fashion_trend_custom(custom_query),
-                fallback=fallback,
-                timeout=12.0,
-            )
-        else:
-            # 默认模式：用 city/country/scene/style_tags 走标准地区路由
-            result = await call_with_check(
-                "fashion_trend",
-                get_fashion_trends(
-                    city=self.user_city or "",
-                    country=self.user_country or "",
-                    scene=scene,
-                    style_tags=style_tags,
-                    api_key=settings.anysearch_api_key,
-                    api_url=settings.anysearch_api_url,
-                    proxy_url=settings.proxy_url,
-                ),
-                fallback=fallback,
-                timeout=12.0,
-            )
-
-        logger.info("[DecisionAgent] search_fashion_trend: city=%s, country=%s → %d 条结果",
-                    self.user_city, self.user_country, result.get("total", 0))
-        return result
-
-    async def _search_fashion_trend_custom(self, custom_query: str) -> dict:
-        """LLM 自定义 query 模式的具体执行（仍走地区路由的 language/zone）
-
-        从 _search_fashion_trend 提取为独立协程，便于包进 call_with_check 统一治理。
-        """
-        import asyncio
-        from app.core.config import settings
-        from shared.external_services.fashion_trend_service import (
-            infer_country, REGIONAL_FASHION_STRATEGY, _DEFAULT_STRATEGY,
-            _call_anysearch, _merge_results,
-        )
-
-        country_code = infer_country(self.user_city or "", self.user_country or "")
-        strategy = REGIONAL_FASHION_STRATEGY.get(country_code, _DEFAULT_STRATEGY)
-        social_task = _call_anysearch(
-            settings.anysearch_api_url, settings.anysearch_api_key,
-            custom_query, "social_media.social_media",
-            strategy["language"], strategy["zone"],
-            max_results=settings.anysearch_max_results,
-            proxy_url=settings.proxy_url,
-        )
-        general_task = _call_anysearch(
-            settings.anysearch_api_url, settings.anysearch_api_key,
-            custom_query, "general.general",
-            strategy["language"], strategy["zone"],
-            max_results=settings.anysearch_max_results,
-            proxy_url=settings.proxy_url,
-        )
-        social_results, general_results = await asyncio.gather(
-            social_task, general_task, return_exceptions=True,
-        )
-        if isinstance(social_results, Exception):
-            social_results = []
-        if isinstance(general_results, Exception):
-            general_results = []
-        merged = _merge_results(social_results, general_results)
-        return {
-            "city": self.user_city or "",
-            "country": country_code,
-            "region_label": strategy["region_label"],
-            "query_base": custom_query,
-            "social_results": social_results,
-            "general_results": general_results,
-            "merged_results": merged,
-            "total": len(merged),
-            "data_source": "anysearch_api",
-        }

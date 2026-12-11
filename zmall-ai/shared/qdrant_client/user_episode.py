@@ -237,6 +237,33 @@ class UserEpisodeStore:
             )
             return False
 
+    def list_active_episodes(self, user_id: int) -> list[dict]:
+        """Strict, user-scoped listing for memory management (including legacy records)."""
+        rows = {}
+        offset = None
+        while True:
+            points, offset = self.client.scroll(
+                collection_name=COLLECTION_USER_EPISODE,
+                scroll_filter=Filter(must=[FieldCondition(key="user_id", match=MatchValue(value=user_id))]),
+                offset=offset, limit=128, with_payload=True, with_vectors=False,
+            )
+            for point in points:
+                payload = point.payload or {}
+                if payload.get("status", "active") != "active" or not payload.get("task_id"):
+                    continue
+                try:
+                    if float(payload.get("confidence", 1.0)) <= 0:
+                        continue
+                except (TypeError, ValueError):
+                    continue
+                row = {k: payload.get(k) for k in ("task_id", "timestamp", "scene_desc", "style_tags", "accepted_items")}
+                previous = rows.get(row["task_id"])
+                if previous is None or (row["timestamp"] or "") > (previous["timestamp"] or ""):
+                    rows[row["task_id"]] = row
+            if offset is None:
+                break
+        return sorted(rows.values(), key=lambda row: row["timestamp"] or "", reverse=True)
+
     def get_recent_episodes(self, user_id: int, limit: int | None = MAX_EPISODES_TO_READ,
                             scene_desc: str | None = None, candidate_limit: int = 128) -> list[dict]:
         """Read bounded, recent matching history plus a bounded legacy compatibility window."""

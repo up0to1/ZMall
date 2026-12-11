@@ -37,7 +37,7 @@ from app.api.deps import (
 )
 from app.services.generation_recovery import GenerationRecovery, active_run
 from app.services.acceptance_outbox import AcceptanceOutbox, PreferenceOutbox
-from app.services.photo_session import PHOTO_SESSION_URL_PREFIX
+from app.services.photo_session import read_photo
 from app.services.task_checkpoint import (
     build_task_checkpoint,
     hydrate_task_checkpoint,
@@ -71,6 +71,9 @@ from shared.qdrant_client.color_mapping import normalize_color_values
 from shared.distributed_lock import DistributedLock
 
 logger = logging.getLogger(__name__)
+
+
+from app.tools.recommendation_policy import normalize_feedback, retain_feedback_constraints
 
 
 class WorkflowBusyError(Exception):
@@ -414,7 +417,15 @@ class AgentService:
                 initial_state["recent_episodes"] = await self._load_recent_episodes(user_id, scene_desc=scene_desc)
             reader = await get_user_preference_reader()
             preference = await asyncio.to_thread(reader.get_preference, user_id) or {}
+            try:
+                from app.services.profile_service import get_profile_service
+                profile = await (await get_profile_service()).get_or_load_profile(user_id)
+            except Exception:
+                logger.warning("商品搭配首轮画像不可用，仅使用主动偏好")
+                profile = {}
+            initial_state["user_profile"] = {**(profile or {}), "like_styles": preference.get("like_styles") or []}
             initial_state["user_dislike_colors"] = preference.get("dislike_colors") or []
+            initial_state["user_like_colors"] = [c for c in normalize_color_values(preference.get("like_colors")) if c not in normalize_color_values(initial_state["user_dislike_colors"])]
             initial_state["want_style_tags"], initial_state["user_dislike_styles"] = await self._initial_styles(
                 user_id, preference, [], scene_desc,
             )
@@ -448,6 +459,9 @@ class AgentService:
                                        mode="product", stage="vton")
                 # 保存 state 快照供多轮反馈读取（与风格驱动一致）
                 await self._save_state(task_id, final_state)
+                displayed_ids = self._extract_displayed_item_ids(final_state)
+                if displayed_ids:
+                    await self._save_cross_session_seen_items(user_id, displayed_ids, event_at=history_event_at)
                 self._record_workflow_metrics_product(start_time, "SUCCESS")
 
         except WorkflowBusyError as e:
@@ -648,6 +662,7 @@ class AgentService:
         - _build_replace_single_state_product 保留主商品（isMain=True）
         """
         start_time = time.monotonic()
+        history_event_at = datetime.now().isoformat()
         prev_round = new_round - 1
 
         try:
@@ -656,7 +671,7 @@ class AgentService:
             # ----- 1. LLM 解析反馈 -----
             try:
                 llm_client = await get_llm_client()
-                parsed = await llm_client.parse_feedback(feedback)
+                parsed = await llm_client.parse_feedback(" ".join(t for t in (feedback, note) if t))
             except Exception as e:
                 logger.error("[商品驱动] LLM 反馈解析异常: taskId=%s, error=%s", task_id, e)
                 await self._on_failure(task_id, user_id, "反馈解析失败，请稍后重试",
@@ -667,7 +682,7 @@ class AgentService:
             # ----- 2. 前端字段覆盖（优先级 > LLM 解析）-----
             if outfit_index is not None:
                 parsed["outfit_index"] = outfit_index
-                if parsed.get("action") != "accept":
+                if item_index is not None and parsed.get("action") != "accept":
                     parsed["action"] = "replace_single"
             if item_index is not None:
                 parsed["item_index"] = item_index
@@ -678,13 +693,8 @@ class AgentService:
             if retry_vton_item_ids is not None:
                 parsed["retry_vton_item_ids"] = list(retry_vton_item_ids)
 
-            action = parsed.get("action", "regenerate_all")
-            # 商品驱动模式不支持 adjust_style（无 style_tags 概念），降级为 regenerate_all
-            if action in ("adjust_style", "want_style"):
-                logger.info("[商品驱动] action=%s 不支持，降级为 regenerate_all: taskId=%s",
-                             action, task_id)
-                action = "regenerate_all"
-                parsed["action"] = action
+            parsed = normalize_feedback(parsed, feedback, note, prev_state, outfit_index, item_index)
+            action = parsed["action"]
 
             logger.info("[商品驱动] 反馈解析: taskId=%s, round=%d→%d, action=%s, "
                          "outfitIdx=%s, itemIdx=%s, dislikeColors=%s, dislikeItems=%s, "
@@ -761,20 +771,8 @@ class AgentService:
                     merged_dislike_colors=merged_dislike_colors,
                 )
 
-            initial_state["scene_desc"] = prev_state.get("scene_desc")
-            for key in ("color_is_explicit", "wardrobe_item_sources", "user_profile"):
-                if key in prev_state:
-                    initial_state[key] = prev_state[key]
-            initial_state.update(PurchaseBudget.from_state(prev_state).state_fields())
-            requested = (parsed.get("want_style_tags") or []) + (parsed.get("new_style_tags") or [])
-            initial_state["user_dislike_styles"] = list(dict.fromkeys(
-                tag for tag in (prev_state.get("user_dislike_styles") or []) + (parsed.get("dislike_styles") or [])
-                if not excludes_style([tag], requested)
-            ))
-            initial_state["want_style_tags"] = [
-                tag for tag in dict.fromkeys(requested + (prev_state.get("want_style_tags") or []))
-                if not excludes_style([tag], initial_state["user_dislike_styles"])
-            ]
+            retain_feedback_constraints(initial_state, prev_state, parsed)
+            initial_state["feedback_note"] = note
             # 反馈任务使用锁内推进后的 checkpoint 版本，避免异步结果覆盖后续反馈。
             initial_state["checkpoint_version"] = prev_state.get("checkpoint_version", 0)
 
@@ -895,13 +893,13 @@ class AgentService:
         outfit_idx = parsed.get("outfit_index")
         item_idx = parsed.get("item_index")
 
-        if outfit_idx is None or outfit_idx < 0 or outfit_idx >= len(prev_outfits):
+        if type(outfit_idx) is not int or not 0 <= outfit_idx < len(prev_outfits):
             return None, "outfitIndex 越界或不合法"
         outfit = prev_outfits[outfit_idx]
         outfit_items = outfit.get("items", [])
 
         # 商品驱动模式：若 item_idx 指向主商品（isMain=True），拒绝替换
-        if item_idx is not None and 0 <= item_idx < len(outfit_items):
+        if type(item_idx) is int and 0 <= item_idx < len(outfit_items):
             if outfit_items[item_idx].get("isMain"):
                 return None, "主商品不可替换，请选择互补商品"
 
@@ -912,23 +910,27 @@ class AgentService:
                     item_idx = i
                     break
 
-        if item_idx is None or item_idx < 0 or item_idx >= len(outfit_items):
+        if type(item_idx) is not int or not 0 <= item_idx < len(outfit_items):
             return None, "itemIndex 越界或不合法"
 
         target_item = outfit_items[item_idx]
+        if target_item.get("isMain") or target_item.get("isWardrobePicked"):
+            return None, "已选定商品不可替换，请选择推荐商品"
         target_cat = target_item.get("category")
+        parsed["target_category"] = target_cat
+        parsed["dislike_item_ids"] = list(dict.fromkeys((parsed.get("dislike_item_ids") or []) + [target_item.get("itemId")]))
         if not target_cat:
             return None, "待替换单品缺少品类字段"
 
         # 保留除待替换之外的其他单品（主商品 + 其他互补商品）
         keep_items = [it for i, it in enumerate(outfit_items) if i != item_idx]
-        keep_categories = [it.get("category") for it in keep_items if it.get("category")]
+        keep_categories = [it.get("category") for it in keep_items if it.get("category") and not it.get("isMain")]
 
         # 构造 prev_candidates：保留品类只有 1 件"保留单品"（_kept_from_prev=True）
         prev_candidates: dict[str, list[dict]] = {}
         for it in keep_items:
             cat = it.get("category")
-            if cat:
+            if cat and not it.get("isMain"):
                 prev_candidates[cat] = [{
                     "item_id": it.get("itemId") or it.get("item_id"),
                     "category": cat,
@@ -938,6 +940,10 @@ class AgentService:
                     "cross_shop": it.get("crossShop", False),
                     "score": it.get("score", 1.0),
                     "_kept_from_prev": True,
+                    "_wardrobe_picked": bool(it.get("isWardrobePicked")),
+                    "source": it.get("source"),
+                    "style_tags": it.get("styleTags") or [],
+                    "target_gender": it.get("itemGender"),
                 }]
 
         # 从 seen_item_ids 中移除保留单品（不应被去重过滤掉）
@@ -1208,6 +1214,7 @@ class AgentService:
         结构化输入字段透传到 OutfitGraphRunner.run 的 initial_state。
         """
         start_time = time.monotonic()
+        history_event_at = datetime.now().isoformat()
         # ⑥ 用户选定模式：生成中占位记录的 id（失败/超时时清理，避免残留空记录）
         placeholder_record_id: int | None = None
         try:
@@ -1437,6 +1444,7 @@ class AgentService:
                 "error": None,
                 # 用户偏好字段
                 "user_dislike_colors": user_pref_dislike_colors,
+                "user_like_colors": [c for c in normalize_color_values((pref or {}).get("like_colors")) if c not in user_pref_dislike_colors],
                 "user_dislike_styles": user_pref_dislike_styles,  # 不喜欢的风格，节点3 LLM 决策参考
                 "dislike_item_ids": [],
                 "retry_vton_item_ids": [],
@@ -1466,7 +1474,7 @@ class AgentService:
                 # - 节点1 用 style_vector 融合 query_vector（提升召回相关性）
                 # - 节点3 用 top_colors / dislike_colors 跨会话去重（避免重复推荐）
                 # - profile_confidence=0 时节点1/3 自动降级为原逻辑
-                "user_profile": user_profile,
+                "user_profile": {**(user_profile or {}), "like_styles": (pref or {}).get("like_styles") or []},
             }
 
             # 超时控制：整个 LangGraph 工作流
@@ -1625,7 +1633,7 @@ class AgentService:
             displayed_ids = self._extract_displayed_item_ids(final_state)
             if final_seen and displayed_ids:
                 await self._save_cross_session_seen_items(
-                    user_id, final_seen, refresh_item_ids=displayed_ids,
+                    user_id, final_seen, refresh_item_ids=displayed_ids, event_at=history_event_at,
                 )
             self._record_workflow_metrics(start_time, "SUCCESS")
 
@@ -1746,17 +1754,6 @@ class AgentService:
                 ) else "photo"
             model_image_id = vton_state.get("model_image_id") or vton_state.get("system_model_id")
 
-            # 用户原自拍照 URL（仅 model_image_source=photo 时有意义）
-            user_photo_url: str | None = None
-            if model_image_source == "photo" and photo_session_key:
-                try:
-                    user_photo_url = await self.redis.get(
-                        f"{PHOTO_SESSION_URL_PREFIX}{photo_session_key}"
-                    )
-                except Exception as e:
-                    logger.warning("[自动入库] 读取用户原照片 URL 失败: taskId=%s, error=%s",
-                                   task_id, e)
-
             # 三套分别入库（VTON 失败的套 vtonResultUrl=None，前端展示"生成失败"）
             # 使用 OutfitResult / OutfitRecordDTO 模型统一字段名，避免手动对齐 Java DTO
             from app.schemas.outfit import OutfitRecordDTO, OutfitResult
@@ -1775,7 +1772,7 @@ class AgentService:
                     outfitIndex=idx,
                     outfitJson=outfit_json,
                     vtonResultUrl=vton_url,  # None=VTON失败
-                    userPhotoUrl=user_photo_url,
+                    userPhotoUrl=None,
                     modelImageSource=model_image_source,
                     modelImageId=model_image_id,
                     systemModelImageUrl=vton_state.get("system_model_image_url"),  # 用户选定的初始模特图 URL
@@ -1865,6 +1862,15 @@ class AgentService:
         # 去重保序
         selected_indexes = list(dict.fromkeys(selected_outfit_indexes))
 
+        # Validate inherited sessions before charging for stage two.
+        actual_photo_session_key = photo_session_key or parent_state.get("photo_session_key")
+        if actual_photo_session_key:
+            try:
+                if not await read_photo(self.redis, user_id, actual_photo_session_key):
+                    return task_id, "照片会话已过期，请重新上传", "PHOTO_EXPIRED"
+            except Exception:
+                return task_id, "照片会话暂不可用，请重试", "QUOTA_UNAVAILABLE"
+
         # 3. credits 预扣（阶段二 OUTFIT_VTON，5×N credits）
         credits_to_deduct = CREDITS_VTON_PER_OUTFIT * len(selected_indexes)
         # 共享分布式锁：与阶段一/商品驱动同锁，确保同一用户多阶段任务串行化
@@ -1913,9 +1919,6 @@ class AgentService:
         await self.recovery.processing(task_id, status)
 
         # 5. 启动异步 VTON 工作流
-        # 用户照片会话 Key：优先用前端传入，否则回退用阶段一 photo_session_key
-        actual_photo_session_key = photo_session_key or parent_state.get("photo_session_key")
-
         task = asyncio.create_task(self._async_vton(
             task_id=task_id,
             parent_task_id=parent_task_id,
@@ -2343,25 +2346,9 @@ class AgentService:
                 ) else "photo"
             model_image_id = (state.get("model_image_id") if state else None) or (state.get("system_model_id") if state else None)
 
-        # 从 Redis 读取用户原自拍照持久化 URL（accept 入库用）
-        # Redis Key ai:photo:session:url:{sessionKey}，TTL 30min（与照片会话同步）
-        # 场景 A（用户未上传照片）或 Redis 过期 → user_photo_url 为 None
-        # 用 photo_session_key（= "{userId}:{sessionId}"）而非 user_id 构造 Key
-        # DB 兜底场景：Redis 已过期，直接用 DB record 中保存的 userPhotoUrl
-        user_photo_url: str | None = None
-        if db_record_fallback:
-            user_photo_url = db_record_fallback.get("userPhotoUrl")
-        else:
-            try:
-                _psk = state.get("photo_session_key") if state else None
-                if _psk:
-                    user_photo_url = await self.redis.get(f"{PHOTO_SESSION_URL_PREFIX}{_psk}")
-            except Exception as e:
-                logger.warning("读取用户原自拍照 URL 失败（不阻塞 accept）: userId=%s, error=%s",
-                               user_id, e)
-        # 仅 model_image_source=photo 时才有意义传 user_photo_url；场景 A 强制 None
-        if model_image_source != "photo":
-            user_photo_url = None
+        # 接受搭配结果并不等于同意保存原始真人照片。
+        # 只有独立的衣橱照片上传流程才明确保存原图。
+        user_photo_url = None
 
         # 系统默认模特图 URL（用户选定的初始模特图，2026-08-06 新增）
         # 衣橱"模特/原始照片"展示用：真人照片模式无此值，系统模特模式非空
@@ -2668,7 +2655,7 @@ class AgentService:
             if photo_session_key and user_id is not None:
                 try:
                     # 用 photo_session_key 构造 Redis Key（多设备隔离）
-                    photo_base64 = await self.redis.get(f"ai:photo:session:{photo_session_key}")
+                    photo_base64 = await read_photo(self.redis, user_id, photo_session_key)
                     if photo_base64:
                         user_photo = base64.b64decode(photo_base64)
                 except Exception as e:
@@ -2748,6 +2735,10 @@ class AgentService:
                      task_id, outfit_idx, str(refined_url)[:80])
         self._record_workflow_metrics(start_time, "SUCCESS")
 
+    async def _record_terminal_observation(self, task_id, task_type, status, finished_at, error_msg=None):
+        from app.services.platform_stats import record_terminal
+        await record_terminal(self.redis, task_id, task_type, status, finished_at, error_msg=error_msg)
+
     async def _on_success(self, task_id: str, user_id: int, outfits: list[dict],
                           need_deduct: bool = True, mode: str = "agent",
                           stage: str | None = None):
@@ -2806,6 +2797,8 @@ class AgentService:
                 raise asyncio.CancelledError("生成任务已中断")
         else:
             await self.redis.set(f"{TASK_STATUS_PREFIX}{task_id}", task_result.model_dump_json(), ex=TASK_STATUS_TTL)
+
+        await self._record_terminal_observation(task_id, task_type, task_result.status, finished_at)
 
         # 3. WebSocket 推送（WsOutfitMessage 结构化）
         ws_msg = WsOutfitMessage(
@@ -2875,6 +2868,8 @@ class AgentService:
                 raise asyncio.CancelledError("生成任务已中断")
         else:
             await self.redis.set(f"{TASK_STATUS_PREFIX}{task_id}", task_result.model_dump_json(), ex=TASK_STATUS_TTL)
+
+        await self._record_terminal_observation(task_id, task_type, task_result.status, finished_at, error_msg=error_msg)
 
         # 2. WebSocket 推送失败提示（WsOutfitMessage 结构化）
         ws_msg = WsOutfitMessage(
@@ -3296,6 +3291,12 @@ class AgentService:
         反馈轮开始前重新读取画像，既保持个性化，又避免使用过期的画像副本。
         画像服务不可用时按空画像继续，节点会自动走无画像降级路径。
         """
+        from app.services.memory_management import get_personalization_enabled
+        if not await get_personalization_enabled(self.redis, user_id):
+            state["recent_episodes"] = []
+            state["seen_item_ids"] = self._extract_displayed_item_ids(state) | {
+                item_id for round_outfits in state.get("history_outfits") or []
+                for item_id in self._extract_displayed_item_ids({"outfit_candidates": round_outfits})}
         if "user_dislike_styles" not in state:
             reader = await get_user_preference_reader()
             preference = await asyncio.to_thread(reader.get_preference, user_id) or {}
@@ -3305,8 +3306,13 @@ class AgentService:
             state["user_dislike_styles"] = [
                 tag for tag in dict.fromkeys(blocked) if not excludes_style([tag], requested)
             ]
-        if state.get("user_profile"):
-            return state
+        try:
+            reader = await get_user_preference_reader()
+            preference = await asyncio.to_thread(reader.get_preference, user_id) or {}
+            state["user_like_colors"] = [c for c in normalize_color_values(preference.get("like_colors")) if c not in normalize_color_values(state.get("user_dislike_colors"))]
+        except Exception:
+            state["user_like_colors"] = []
+            preference = {}
         try:
             from app.services.profile_service import get_profile_service
 
@@ -3318,6 +3324,8 @@ class AgentService:
                 state.get("task_id"), user_id, e,
             )
             state["user_profile"] = {}
+        if preference.get("like_styles"):
+            state["user_profile"] = {**(state.get("user_profile") or {}), "like_styles": preference["like_styles"]}
         return state
 
     async def _build_fallback_state_from_db(
@@ -3715,6 +3723,9 @@ class AgentService:
             ) as acquired:
                 if not acquired or await redis.exists(f"{ERASED_USER_KEY_PREFIX}{user_id}"):
                     return False
+                from app.services.memory_management import history_event_allowed
+                if not await history_event_allowed(redis, user_id, accepted_at, task_id=task_id):
+                    return True  # receipt remains successful; skip historical ingestion
                 episode_store = await get_user_episode_store()
                 success = await asyncio.to_thread(
                     episode_store.add_episode,
@@ -3748,6 +3759,9 @@ class AgentService:
         if not any((style_tags, scene_desc, categories)):
             return []
         try:
+            from app.services.memory_management import get_personalization_enabled
+            if not await get_personalization_enabled(self.redis, user_id):
+                return []
             episode_store = await get_user_episode_store()
             episodes = await asyncio.to_thread(episode_store.get_recent_episodes, user_id,
                                                limit=128, scene_desc=scene_desc)
@@ -3852,7 +3866,8 @@ class AgentService:
         key = f"{SEEN_ITEMS_PREFIX}{user_id}"
         cutoff = datetime.now().timestamp() - SEEN_ITEMS_TTL
         try:
-            if await self.redis.exists(f"account:erased:{user_id}"):
+            from app.services.memory_management import get_personalization_enabled
+            if not await get_personalization_enabled(self.redis, user_id) or await self.redis.exists(f"account:erased:{user_id}"):
                 return set()
             # 升级兼容：旧版本 key 是 string(JSON)，不能先执行 ZSet 命令，否则会触发 WRONGTYPE。
             key_type = None
@@ -3875,9 +3890,13 @@ class AgentService:
                     except (ValueError, TypeError):
                         continue
                 if migrated:
-                    members = [value for item, score in migrated.items() for value in (score, item)]
-                    await self.redis.eval(_SEEN_WRITE, 2, key, f"account:erased:{user_id}",
-                                          cutoff, 0, SEEN_ITEMS_TTL, legacy_raw, *members)
+                    from shared.distributed_lock import DistributedLock
+                    async with DistributedLock(self.redis, f"lock:user_preference:{user_id}", wait_timeout=10, lease_timeout=30) as acquired:
+                        if not acquired or not await get_personalization_enabled(self.redis, user_id) or await self.redis.get(key) != legacy_raw:
+                            return set()
+                        members = [value for item, score in migrated.items() for value in (score, item)]
+                        await self.redis.eval(_SEEN_WRITE, 2, key, f"account:erased:{user_id}",
+                                              cutoff, 0, SEEN_ITEMS_TTL, legacy_raw, *members)
                 return set() if await self.redis.exists(f"account:erased:{user_id}") else fresh_ids
 
             await self.redis.zremrangebyscore(key, "-inf", cutoff)
@@ -3903,6 +3922,7 @@ class AgentService:
         user_id: int,
         seen_item_ids: set[int],
         refresh_item_ids: set[int] | None = None,
+        event_at: str | None = None,
     ) -> None:
         """以 ZSet 保存跨会话去重记录，只刷新本轮实际展示的商品时间。"""
         key = f"{SEEN_ITEMS_PREFIX}{user_id}"
@@ -3911,9 +3931,15 @@ class AgentService:
             cutoff = now - SEEN_ITEMS_TTL
             refresh_ids = set(refresh_item_ids if refresh_item_ids is not None else seen_item_ids)
             refresh_ids = {int(item_id) for item_id in refresh_ids if item_id is not None}
-            members = [value for item_id in refresh_ids for value in (now, str(item_id))]
-            await self.redis.eval(_SEEN_WRITE, 2, key, f"account:erased:{user_id}",
-                                  cutoff, now, SEEN_ITEMS_TTL, "", *members)
+            from app.services.memory_management import history_event_allowed
+            from shared.distributed_lock import DistributedLock
+            async with DistributedLock(self.redis, f"lock:user_preference:{user_id}", wait_timeout=10, lease_timeout=30) as acquired:
+                if not acquired or not await history_event_allowed(self.redis, user_id, event_at or datetime.fromtimestamp(now).isoformat()):
+                    return
+                refresh_ids = {i for i in refresh_ids if await history_event_allowed(self.redis, user_id, event_at or datetime.fromtimestamp(now).isoformat(), item_id=i)}
+                members = [value for item_id in refresh_ids for value in (now, str(item_id))]
+                await self.redis.eval(_SEEN_WRITE, 2, key, f"account:erased:{user_id}",
+                                      cutoff, now, SEEN_ITEMS_TTL, "", *members)
             logger.info("[O4] 保存跨会话 seen_item_ids(ZSet): userId=%s, refreshed=%d",
                         user_id, len(refresh_ids))
         except Exception as e:
@@ -4118,6 +4144,8 @@ class AgentService:
             total = 0
             for item_id in item_ids:
                 try:
+                    from app.services.memory_management import mark_item_correction
+                    await mark_item_correction(self.redis, user_id, int(item_id))
                     total += await asyncio.to_thread(
                         indexer.supersede_by_item,
                         user_id,
@@ -4172,6 +4200,7 @@ class AgentService:
         - 失败（解析失败/索引越界/工作流异常）通过 task status 反馈，并回滚 credits
         """
         start_time = time.monotonic()
+        history_event_at = datetime.now().isoformat()
         prev_round = new_round - 1
 
         try:
@@ -4186,6 +4215,7 @@ class AgentService:
                         "task_id": task_id,
                         "style_tags": prev_state.get("style_tags", []),
                         "color": prev_state.get("color"),
+                        "scene_desc": prev_state.get("scene_desc"),
                         "categories": prev_state.get("category_constraints", []),
                         "shop_ids": prev_state.get("shop_ids"),
                         "prev_outfits": prev_state.get("outfit_candidates", []),
@@ -4217,7 +4247,7 @@ class AgentService:
                 parsed["outfit_index"] = outfit_index
                 # refine 和 accept 不被 outfit_index 覆盖为 replace_single
                 # refine：用户想精修指定搭配的换装效果，保留 outfit_index 即可
-                if parsed.get("action") not in ("accept", "refine"):
+                if item_index is not None and parsed.get("action") not in ("accept", "refine"):
                     parsed["action"] = "replace_single"
             if item_index is not None:
                 parsed["item_index"] = item_index
@@ -4244,7 +4274,8 @@ class AgentService:
                 self._pending_tasks.add(correction_task)
                 correction_task.add_done_callback(self._pending_tasks.discard)
 
-            action = parsed.get("action", "regenerate_all")
+            parsed = normalize_feedback(parsed, feedback, note, prev_state, outfit_index, item_index)
+            action = parsed["action"]
             logger.info("反馈解析: taskId=%s, round=%d→%d, action=%s, outfitIdx=%s, itemIdx=%s, "
                          "dislikeColors=%s, dislikeItems=%s, retryVtonItems=%s, wantStyleTags=%s, feedback=%s",
                          task_id, prev_round, new_round, action,
@@ -4359,16 +4390,8 @@ class AgentService:
                     "error": None,
                 }
 
-            initial_state["scene_desc"] = prev_state.get("scene_desc")
-            for key in ("color_is_explicit", "wardrobe_item_sources", "user_profile"):
-                if key in prev_state:
-                    initial_state[key] = prev_state[key]
-            initial_state.update(PurchaseBudget.from_state(prev_state).state_fields())
-            requested = (parsed.get("want_style_tags") or []) + (parsed.get("new_style_tags") or [])
-            initial_state["user_dislike_styles"] = list(dict.fromkeys(
-                tag for tag in (prev_state.get("user_dislike_styles") or []) + (parsed.get("dislike_styles") or [])
-                if not excludes_style([tag], requested)
-            ))
+            retain_feedback_constraints(initial_state, prev_state, parsed)
+            initial_state["feedback_note"] = note
             # 反馈任务使用锁内推进后的 checkpoint 版本，避免异步结果覆盖后续反馈。
             initial_state["checkpoint_version"] = prev_state.get("checkpoint_version", 0)
 
@@ -4392,7 +4415,7 @@ class AgentService:
                 displayed_ids = self._extract_displayed_item_ids(final_state)
                 if final_seen and displayed_ids:
                     await self._save_cross_session_seen_items(
-                        user_id, final_seen, refresh_item_ids=displayed_ids,
+                        user_id, final_seen, refresh_item_ids=displayed_ids, event_at=history_event_at,
                     )
                 self._record_workflow_metrics(start_time, "SUCCESS")
 
@@ -4414,6 +4437,9 @@ class AgentService:
 
     async def _run_feedback_workflow(self, initial_state):
         candidate_state = dict(initial_state)
+        if (initial_state.get("feedback_parsed") or {}).get("action") == "replan_scene":
+            candidate_state["recent_episodes"] = await self._load_recent_episodes(
+                initial_state["user_id"], scene_desc=initial_state["scene_desc"])
         candidate_state["stage"] = "recommend"
         async with _workflow_slot():
             recommended = await asyncio.wait_for(
@@ -4462,7 +4488,7 @@ class AgentService:
         outfit_idx = parsed.get("outfit_index")
         item_idx = parsed.get("item_index")
 
-        if outfit_idx is None or outfit_idx < 0 or outfit_idx >= len(prev_outfits):
+        if type(outfit_idx) is not int or not 0 <= outfit_idx < len(prev_outfits):
             return None, "outfitIndex 越界或不合法"
         outfit = prev_outfits[outfit_idx]
         outfit_items = outfit.get("items", [])
@@ -4473,27 +4499,38 @@ class AgentService:
                     item_idx = i
                     break
 
-        if item_idx is None or item_idx < 0 or item_idx >= len(outfit_items):
+        if type(item_idx) is not int or not 0 <= item_idx < len(outfit_items):
             return None, "itemIndex 越界或不合法"
 
         target_item = outfit_items[item_idx]
+        if target_item.get("isMain") or target_item.get("isWardrobePicked"):
+            return None, "已选定商品不可替换，请选择推荐商品"
         target_cat = target_item.get("category")
+        parsed["target_category"] = target_cat
+        parsed["dislike_item_ids"] = list(dict.fromkeys((parsed.get("dislike_item_ids") or []) + [target_item.get("itemId")]))
         if not target_cat:
             return None, "待替换单品缺少品类字段"
 
         keep_items = [it for i, it in enumerate(outfit_items) if i != item_idx]
-        keep_categories = [it.get("category") for it in keep_items if it.get("category")]
+        keep_categories = [it.get("category") for it in keep_items if it.get("category") and not it.get("isMain")]
 
         prev_candidates: dict[str, list[dict]] = {}
         for it in keep_items:
             cat = it.get("category")
-            if cat:
+            if cat and not it.get("isMain"):
                 prev_candidates[cat] = [{
                     "item_id": it.get("itemId") or it.get("item_id"),
                     "category": cat,
                     "price": it.get("price"),
+                    "color": it.get("color"),
+                    "shop_id": it.get("shopId"),
+                    "cross_shop": it.get("crossShop", False),
                     "score": it.get("score", 0),
                     "_kept_from_prev": True,
+                    "_wardrobe_picked": bool(it.get("isWardrobePicked")),
+                    "source": it.get("source"),
+                    "style_tags": it.get("styleTags") or [],
+                    "target_gender": it.get("itemGender"),
                 }]
 
         prev_seen = set(prev_state.get("seen_item_ids", set()))

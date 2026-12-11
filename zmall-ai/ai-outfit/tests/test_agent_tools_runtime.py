@@ -37,6 +37,19 @@ class Redis:
 
 
 class GovernanceTest(unittest.IsolatedAsyncioTestCase):
+    async def test_empty_result_and_reported_usage_only_once(self):
+        tools = self.tools()
+        tools.executor.execute.return_value = {"items": []}
+        for _ in range(2):
+            await tools.execute("get_item_details", {"item_ids": [1]})
+        await tools.after_round(True, .2, {"prompt_tokens": 10, "completion_tokens": 7})
+        await tools.after_round(True, .2, None)
+        counts = [args[1:] for op, args in tools.redis.calls if op == "hincrby"]
+        self.assertEqual(counts.count(("select:get_item_details:empty", 1)), 1)
+        self.assertEqual(counts.count(("tokens", 17)), 1)
+        self.assertEqual(counts.count(("tokenSamples", 1)), 1)
+        self.assertEqual(counts.count(("select:model:success", 1)), 2)
+
     def tools(self, redis=None, user=1, task="task"):
         return GovernedTools(redis or Redis(), AsyncMock(), user, task, "select")
 
@@ -92,6 +105,27 @@ class GovernanceTest(unittest.IsolatedAsyncioTestCase):
 
 
 class LoopResultTest(unittest.IsolatedAsyncioTestCase):
+    async def test_history_influences_actual_request_and_usage_is_recorded(self):
+        from types import SimpleNamespace
+        executor = GovernedTools(Redis(), AsyncMock(), 2, "new-task", "select")
+        from datetime import date
+        async def history(day, fields):
+            counts = {"select:get_item_details:empty": 8, "select:call_price_balance:success": 5}
+            return [counts.get(name) if day.endswith(str(date.today())) else None for name in fields]
+        executor.redis.hmget = history
+        http = AsyncMock()
+        http.__aenter__.return_value = http
+        http.post.return_value = SimpleNamespace(status_code=200, json=lambda: {
+            "choices": [{"message": {"content": '{"choices":[{"outfit_idx":0}]}'}}],
+            "usage": {"total_tokens": 127}})
+        with patch("shared.model_client.llm_client.httpx.AsyncClient", return_value=http):
+            await self.client().react_select_outfits([{"items": []}], {}, executor)
+        payload = http.post.call_args.kwargs["json"]
+        self.assertEqual(payload["tools"][0]["function"]["name"], "call_price_balance")
+        self.assertEqual(payload["tools"][-1]["function"]["name"], "final_answer")
+        self.assertIn("近一周", payload["messages"][0]["content"])
+        self.assertIn(("tokens", 127), [a[1:] for op, a in executor.redis.calls if op == "hincrby"])
+
     def client(self): return LlmClient(api_url="https://example.invalid/v1", api_key="test")
 
     async def test_selector_rejects_invalid_duplicate_and_boolean_indexes(self):

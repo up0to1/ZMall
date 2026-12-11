@@ -99,6 +99,10 @@ class QwenGenClient:
 
         优先走 OssUploader；OSS 未配置时降级用百炼临时存储。
         """
+        if tag in ('person_wear', 'source'):
+            from shared.model_client.image_edit_vton import image_data_url
+            return image_data_url(image_bytes)
+
         # 1. 优先走 OSS
         if self.oss_uploader is not None:
             try:
@@ -342,7 +346,7 @@ class QwenGenClient:
         }
         resp = await self._client.post(url, headers=self._build_headers(), json=payload)
         if resp.status_code != 200:
-            logger.error("创建图生图任务失败: status=%s, body=%s", resp.status_code, resp.text[:300])
+            logger.error("创建图生图任务失败: status=%s", resp.status_code)
             return None
         data = resp.json()
         output = data.get("output", {})

@@ -168,6 +168,7 @@ USER_PHOTO_ANALYSIS_PROMPT = """你是一个专业的时尚顾问，需要分析
 
 # 反馈解析 system prompt（强制 JSON 输出）
 FEEDBACK_PARSE_PROMPT = """你是一个穿搭推荐系统的反馈解析器。
+用户明确改变场景时 action=replan_scene，new_scene_desc 摘录用户原文的新场景；仅换某件商品时输出目标品类，不改变场景。
 用户对当前推荐的搭配给出了反馈，请将其解析为结构化指令。
 
 可选 action：
@@ -182,11 +183,12 @@ FEEDBACK_PARSE_PROMPT = """你是一个穿搭推荐系统的反馈解析器。
 
 输出 JSON 格式（必须严格符合）：
 {
-  "action": "replace_single|replace|regenerate_all|adjust_style|refine|accept",
+  "action": "replace_single|replace|regenerate_all|adjust_style|refine|accept|replan_scene",
   "target_category": "上衣|下装|全身套装|鞋|帽子|包|配饰|null",
   "outfit_index": int | null,        // action=replace_single 或 refine 时有值，0-based
   "item_index": int | null,          // 仅 action=replace_single 时有值，0-based
   "reason": "用户反馈原因简述",
+  "new_scene_desc": "用户明确新场景原文" | null,
   "new_style_tags": ["风格1", "风格2"] | null,  // 仅 action=adjust_style 时有值
   "dislike_colors": ["red", "pink"] | null,     // 用户明确表示不喜欢的颜色（英文），无则 null
   "dislike_styles": ["复古", "街头"] | null,     // 用户明确表示不喜欢的风格（中文），无则 null
@@ -197,7 +199,7 @@ FEEDBACK_PARSE_PROMPT = """你是一个穿搭推荐系统的反馈解析器。
 
 品类只能从以下选择：上衣、下装、全身套装、鞋、帽子、包、配饰
 （"全身套装"=成套衣服/连衣裙/连体衣/旗袍等成套衣物；半身裙归为"下装"）
-如果用户未明确指定品类，target_category 返回 null，action 用 regenerate_all。
+如果用户未明确指定品类，target_category 返回 null；明确切换场景用 replan_scene，其他用 regenerate_all。
 outfit_index：action=replace_single 或 refine 时可指定精修哪套搭配（0-based），其他 action 返回 null。
 item_index 仅在 action=replace_single 时有值，其他 action 返回 null。
 dislike_colors：识别"不喜欢红色""不要粉色"等否定颜色表述，转英文（red/black/white/blue/gray/khaki/brown/green/yellow/pink）。
@@ -339,7 +341,8 @@ REACT_FEEDBACK_PROMPT = """你是一个穿搭推荐系统的反馈处理 Agent�
 - 完成工具调用后调用 final_answer 工具输出最终结果
 
 final_answer 工具参数结构（供后续 LangGraph 节点使用）：
-- action: 反馈动作，枚举值 accept/regenerate_all/regenerate_outfit/regenerate_item
+- action: 反馈动作，枚举值 accept/regenerate_all/regenerate_outfit/regenerate_item/replan_scene/refine
+- new_scene_desc: 仅当用户明确改变穿搭场景时，摘录用户原文中的新场景；此时用 replan_scene，不丢失预算、颜色和锁定商品。
 - target_category: 目标品类（regenerate_item 时有效，中文：上衣/下装/全身套装/鞋/帽子/包/配饰）
 - outfit_index: 目标搭配索引（regenerate_outfit/item 时有效）
 - item_index: 目标单品索引（regenerate_item 时有效）
@@ -769,8 +772,9 @@ FEEDBACK_TOOLS_SCHEMA: list[dict] = [
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "action": {"type": "string", "enum": ["accept", "regenerate_all", "regenerate_outfit", "regenerate_item"], "description": "反馈动作"},
+                    "action": {"type": "string", "enum": ["accept", "regenerate_all", "regenerate_outfit", "regenerate_item", "replan_scene", "refine"], "description": "反馈动作"},
                     "target_category": {"type": "string", "description": "目标品类（regenerate_item 时有效）"},
+                    "new_scene_desc": {"type": "string", "description": "明确变更后的场景，摘录用户原文"},
                     "outfit_index": {"type": "integer", "description": "目标搭配索引（regenerate_outfit/item 时有效）"},
                     "item_index": {"type": "integer", "description": "目标单品索引（regenerate_item 时有效）"},
                     "reason": {"type": "string", "description": "解析原因"},
@@ -1374,6 +1378,17 @@ class LlmClient:
         Returns:
             LLM 通过 final_answer 工具返回的结果 dict，或降级返回 fallback_result
         """
+        if hasattr(tool_executor, "tool_priority"):
+            names = [schema["function"]["name"] for schema in tools_schema]
+            priority = await tool_executor.tool_priority(names)
+            if isinstance(priority, list) and priority:
+                # Retain final_answer and any unrelated tools in their original slots.
+                ranked = {schema["function"]["name"]: schema for schema in tools_schema}
+                ordered = iter(ranked[name] for name in priority)
+                tools_schema = [next(ordered) if name in priority else schema
+                                for name, schema in zip(names, tools_schema)]
+                system_prompt += ("\n仅当多种工具都能解决当前问题时，按近一周有效返回与耗时优先选择："
+                                  + "、".join(priority) + "。不得跳过必要核验或为此额外调用。")
         messages = [
             {"role": "system", "content": system_prompt},
             {"role": "user", "content": user_msg},
@@ -1399,17 +1414,25 @@ class LlmClient:
                         if round_num == max_rounds:
                             payload["tool_choice"] = {
                                 "type": "function", "function": {"name": "final_answer"}}
-                    resp = await client.post(
-                        self.api_url,
-                        headers={
-                            "Authorization": f"Bearer {self.api_key}",
-                            "Content-Type": "application/json",
-                        },
-                        json=payload,
-                    )
-                    if tool_executor is not None and hasattr(tool_executor, "after_round"):
-                        await tool_executor.after_round(resp.status_code == 200,
-                                                        time.monotonic() - round_start)
+                    data = {}
+                    valid = False
+                    try:
+                        resp = await client.post(
+                            self.api_url,
+                            headers={
+                                "Authorization": f"Bearer {self.api_key}",
+                                "Content-Type": "application/json",
+                            },
+                            json=payload,
+                        )
+                        if resp.status_code == 200:
+                            data = resp.json()
+                            message = data["choices"][0]["message"]
+                            valid = isinstance(message, dict)
+                    finally:
+                        if tool_executor is not None and hasattr(tool_executor, "after_round"):
+                            await tool_executor.after_round(valid, time.monotonic() - round_start,
+                                usage=data.get("usage") if isinstance(data, dict) else None)
                     if resp.status_code != 200:
                         logger.error("[%s] LLM API 失败(轮%d): status=%s, body=%s",
                                       agent_name, round_num, resp.status_code, resp.text[:200])
@@ -1417,8 +1440,6 @@ class LlmClient:
                                         duration_seconds=time.monotonic() - _start)
                         return fallback_result
 
-                    data = resp.json()
-                    message = data["choices"][0]["message"]
                     tool_calls = message.get("tool_calls") or []
 
                     # 无 tool_calls → finish_reason="stop"，尝试解析 content 为 final_answer（兼容降级）
@@ -1668,15 +1689,17 @@ class LlmClient:
             context_lines.append(f"当前颜色: {prev_state_summary['color']}")
         if prev_state_summary.get("categories"):
             context_lines.append(f"当前品类: {', '.join(prev_state_summary['categories'])}")
-        if prev_state_summary.get("shop_id"):
-            context_lines.append(f"当前店铺 ID: {prev_state_summary['shop_id']}")
+        if prev_state_summary.get("shop_ids"):
+            context_lines.append(f"当前店铺 ID: {prev_state_summary['shop_ids']}")
+        if prev_state_summary.get("scene_desc"):
+            context_lines.append(f"当前场景: {prev_state_summary['scene_desc']}")
         # 上一轮推荐的商品 ID 列表（供 LLM 决定是否调 get_item_details）
         prev_items = []
-        for outfit in (prev_state_summary.get("prev_outfits") or [])[:1]:
+        for index, outfit in enumerate((prev_state_summary.get("prev_outfits") or [])[:3]):
             for it in outfit.get("items", []):
                 iid = it.get("itemId") or it.get("item_id")
                 if iid:
-                    prev_items.append({"itemId": iid, "category": it.get("category"), "name": it.get("name")})
+                    prev_items.append({"outfit_index": index, "itemId": iid, "category": it.get("category"), "name": it.get("name")})
         if prev_items:
             context_lines.append(f"上一轮推荐商品: {prev_items}")
 
@@ -1907,7 +1930,7 @@ class LlmClient:
         schemas = [s for s in DECISION_TOOLS_SCHEMA
                    if s.get("function", {}).get("name") in {
                        "get_item_details", "call_price_balance", "call_trending_styles",
-                       "search_fashion_trend"}]
+                       }]
         schemas.append({"type": "function", "function": {"name": "final_answer",
                         "description": "输出最终结果", "parameters": {
                         "type": "object", "properties": properties, "required": list(properties)}}})
@@ -1988,7 +2011,7 @@ class LlmClient:
         result = await self._react_loop_with_tools(
             system_prompt=system_prompt,
             user_msg=user_msg,
-            tools_schema=DECISION_TOOLS_SCHEMA,
+            tools_schema=[t for t in DECISION_TOOLS_SCHEMA if t["function"]["name"] != "search_fashion_trend"],
             tool_executor=tool_executor,
             max_rounds=max_rounds,
             fallback_result=self._fallback_decision_result(len(outfits)),
@@ -2060,7 +2083,7 @@ class LlmClient:
                 want_style_tags.append(tag)
 
         # 满意信号
-        if re.search(r"就这样|可以了|挺好的|不错|满意|ok|OK|可以", text):
+        if re.search(r"就这样|可以了|挺好的|不错|满意|ok|OK|可以", text) and not re.search(r"不满意|换|改|调整|不要|但是|不过", text):
             result = _empty()
             result["action"] = "accept"
             result["reason"] = "满意"
@@ -2100,7 +2123,7 @@ class LlmClient:
                 target_cat = category
                 break
 
-        if outfit_match or item_match:
+        if item_match or (outfit_match and target_cat):
             outfit_idx = cn_num_map.get(outfit_match.group(1)) - 1 if outfit_match else None
             item_idx = cn_num_map.get(item_match.group(1)) - 1 if item_match else None
             return {

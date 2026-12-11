@@ -50,6 +50,22 @@ class OutfitItem(BaseModel):
     itemGender: Optional[str] = None
 
 
+class RecommendationExplanation(BaseModel):
+    action: str
+    scene: Optional[str] = None
+    colors: list[str] = Field(default_factory=list)
+    categories: list[str] = Field(default_factory=list)
+    purchaseTotal: Optional[float] = None
+    budgetMin: Optional[float] = None
+    budgetMax: Optional[float] = None
+    budgetTarget: Optional[float] = None
+    inventoryStatus: str
+    keptCategories: list[str] = Field(default_factory=list)
+    preferenceMatches: list[str] = Field(default_factory=list)
+    behaviorMatches: list[str] = Field(default_factory=list)
+    fallback: bool = False
+
+
 class OutfitResult(BaseModel):
     """单套搭配结果（含 VTON 效果图）
 
@@ -62,6 +78,7 @@ class OutfitResult(BaseModel):
     items: list[OutfitItem] = Field(default_factory=list)
     resultUrl: Optional[str] = None    # None=VTON 失败，前端展示"生成失败"
     reason: str = ""
+    recommendationExplanation: Optional[RecommendationExplanation] = None
     score: float = 0.0
     isVtonGenerated: bool = False      # True=VTON 生成，False=商品图兜底/失败
     isSelected: bool = True            # 阶段二未选定的搭配为 False

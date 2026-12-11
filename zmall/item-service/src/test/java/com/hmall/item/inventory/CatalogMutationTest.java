@@ -68,7 +68,7 @@ class CatalogMutationTest {
         configuration.addMapper(SpuAttrValueMapper.class);
         var factory = new MybatisSqlSessionFactoryBean(); factory.setConfiguration(configuration); factory.setDataSource(source);
         var session = new SqlSessionTemplate(factory.getObject());
-        target = new ItemServiceImpl(mock(RabbitMqHelper.class), session.getMapper(SpuAttrValueMapper.class),
+        target = new ItemServiceImpl(session.getMapper(SpuAttrValueMapper.class),
                 mock(AttributeValueMapper.class), mock(TradeClient.class), mock(StringRedisTemplate.class));
         ReflectionTestUtils.setField(target, "baseMapper", session.getMapper(ItemMapper.class));
         ReflectionTestUtils.setField(target, "entityClass", Item.class);
@@ -79,6 +79,21 @@ class CatalogMutationTest {
     }
 
     @AfterEach void cleanup() throws Exception { UserContext.removeUser(); if (fixture != null) fixture.close(); }
+
+    @Test void categoryExitFreezeRelistAndDeletionEachRecordAnInvalidation() throws Exception {
+        fixture.execute("UPDATE item SET category='上衣' WHERE id=1");
+        assertTrue(items.updateById(new Item().setId(1L).setCategory("非穿搭测试")));
+        assertTrue(items.updateById(new Item().setId(1L).setCategory("上衣")));
+        new TransactionTemplate(manager).execute(s -> {
+            new com.hmall.item.controller.MerchantReferenceController(jdbc, items).unlist(7L);
+            return null;
+        });
+        assertEquals(2, fixture.scalar("SELECT status FROM item WHERE id=1"));
+        assertTrue(items.updateById(new Item().setId(1L).setStatus(1)));
+        assertTrue(items.removeById(1L));
+        assertEquals(5, fixture.scalar("SELECT COUNT(*) FROM item_sync_event WHERE item_id=1"));
+        assertEquals(5, fixture.scalar("SELECT COUNT(DISTINCT event_seq) FROM item_sync_event"));
+    }
 
     @Test void normalProductDeletionKeepsOriginalSkuAndProductIdentity() throws Exception {
         assertTrue(items.removeById(1L));

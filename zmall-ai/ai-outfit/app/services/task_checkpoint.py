@@ -39,6 +39,7 @@ _CHECKPOINT_FIELDS = (
     "shop_ids",
     "color",
     "color_is_explicit",
+    "category_colors",
     "categories",
     "note",
     "budget_min",

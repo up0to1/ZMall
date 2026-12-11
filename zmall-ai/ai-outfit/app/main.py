@@ -24,6 +24,8 @@ from app.api.outfit_product import router as outfit_product_router
 from app.api.outfit_agent import router as outfit_agent_router
 from app.api.ws import router as ws_router
 from app.api.internal_account import router as internal_account_router
+from app.api.memory_management import router as memory_management_router
+from app.api.platform_stats import router as platform_stats_router
 from app.mq.item_sync_consumer import ItemSyncMqConsumer
 from app.mq.item_sync_dlq_consumer import ItemSyncDlqConsumer
 from app.mq.user_behavior_consumer import UserBehaviorMqConsumer
@@ -143,6 +145,9 @@ async def lifespan(app: FastAPI):
     workers = [asyncio.create_task(run_acceptance_worker()),
                asyncio.create_task(run_recovery_worker()),
                asyncio.create_task(run_recovery_worker(renew_only=True))]
+    if settings.item_sync_reconcile_enabled:
+        from scripts.reconcile_mysql_qdrant import run_periodic_reconcile
+        workers.append(asyncio.create_task(run_periodic_reconcile()))
     try:
         yield
     finally:
@@ -194,6 +199,8 @@ app.include_router(outfit_product_router)
 app.include_router(outfit_agent_router)
 app.include_router(ws_router)
 app.include_router(internal_account_router)
+app.include_router(memory_management_router)
+app.include_router(platform_stats_router)
 
 
 @app.get("/health", summary="健康检查")

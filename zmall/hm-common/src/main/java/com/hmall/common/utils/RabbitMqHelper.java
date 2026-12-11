@@ -52,6 +52,26 @@ public class RabbitMqHelper {
         }
     }
 
+    /** Durable outbox relay: a broker ACK alone does not prove a route exists. */
+    public void sendConfirmed(String exchange, String key, Object payload) {
+        CorrelationData receipt = new CorrelationData(UUID.randomUUID().toString(true));
+        rabbitTemplate.convertAndSend(exchange, key, payload, message -> {
+            message.getMessageProperties().setDeliveryMode(org.springframework.amqp.core.MessageDeliveryMode.PERSISTENT);
+            return message;
+        }, receipt);
+        try {
+            if (!receipt.getFuture().get(5, java.util.concurrent.TimeUnit.SECONDS).isAck()
+                    || receipt.getReturned() != null) {
+                throw new IllegalStateException("RabbitMQ 消息未确认路由");
+            }
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("等待商品消息确认被中断", interrupted);
+        } catch (java.util.concurrent.ExecutionException | java.util.concurrent.TimeoutException uncertain) {
+            throw new IllegalStateException("商品消息尚未确认", uncertain);
+        }
+    }
+
     private void doSendWithConfirm(String exchange, String routingKey, Object msg, Integer delay, int maxRetries, int retryCount) {
         String msgId = UUID.randomUUID().toString(true);
         log.debug("准备发送消息，exchange:{}, routingKey:{}, msgId:{}, msg:{}", exchange, routingKey, msgId, msg);

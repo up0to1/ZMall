@@ -32,6 +32,10 @@ MAX_RETRIES = 5
 RETRY_BASE_DELAY = 5  # 首次重试等待 5 秒，后续指数退避：5, 10, 20, 40, 60
 
 
+class EmbeddingAccountError(RuntimeError):
+    """A batch cannot proceed until the configured provider account is restored."""
+
+
 class EmbedClient:
     """文本向量编码客户端（通义 text-embedding-v4）"""
 
@@ -97,7 +101,7 @@ class EmbedClient:
         logger.error("Embedding API 限流 429，重试 %d 次后仍失败", MAX_RETRIES)
         return None
 
-    async def encode_text(self, text: str) -> list[float] | None:
+    async def encode_text(self, text: str, *, fail_on_account_error: bool = False) -> list[float] | None:
         """将文本编码为向量
 
         用于：
@@ -111,6 +115,8 @@ class EmbedClient:
             向量列表（默认 1024 维），失败返回 None
         """
         if not self._is_configured():
+            if fail_on_account_error:
+                raise EmbeddingAccountError("missing_credentials")
             logger.warning("向量编码 API 未配置（需配置 EMBED_API_KEY），返回 None")
             return None
         if not text:
@@ -125,6 +131,9 @@ class EmbedClient:
             }
             resp = await self._post_with_retry(payload)
             if resp is None or resp.status_code != 200:
+                if fail_on_account_error and resp is not None:
+                    if resp.status_code in (401, 403) or "Arrearage" in resp.text:
+                        raise EmbeddingAccountError("Arrearage" if "Arrearage" in resp.text else "access_denied")
                 status = resp.status_code if resp else "限流重试耗尽"
                 body = resp.text[:300] if resp else ""
                 logger.error("文本向量编码失败: status=%s, body=%s", status, body)
@@ -141,6 +150,8 @@ class EmbedClient:
                              self.vector_dim, len(vector) if vector else 0)
                 return None
             return vector
+        except EmbeddingAccountError:
+            raise
         except Exception as e:
             logger.error("文本向量编码 API 异常: %s", e)
             return None

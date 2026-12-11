@@ -23,6 +23,11 @@ class QdrantIndexer:
     def __init__(self, client_wrapper: QdrantClientWrapper):
         self.client = client_wrapper.get_client()
 
+    def get_payload(self, item_id: int) -> dict | None:
+        rows = self.client.retrieve(collection_name=COLLECTION_ITEM_STYLE, ids=[item_id],
+                                    with_payload=True, with_vectors=False)
+        return (rows[0].payload or {}) if rows else None
+
     def upsert_item(
         self,
         item_id: int,
@@ -36,6 +41,8 @@ class QdrantIndexer:
         stock: int = 0,
         is_active: bool = True,
         target_gender: str | None = None,
+        text_fingerprint: str | None = None,
+        revision: int | None = None,
     ):
         """插入/更新商品向量（图片变更时调用，完整 upsert）
 
@@ -59,12 +66,12 @@ class QdrantIndexer:
             "stock": stock,
             "is_active": is_active,
         }
-        if color is not None:
-            payload["color"] = color
-        if season is not None:
-            payload["season"] = season
-        if target_gender is not None:
-            payload["target_gender"] = target_gender
+        # Include nulls: an explicitly cleared EAV field must not retain its old payload value.
+        payload.update(color=color, season=season, target_gender=target_gender)
+        if text_fingerprint is not None:
+            payload["text_fingerprint"] = text_fingerprint
+        if revision is not None:
+            payload["sync_revision"] = revision
         self.client.upsert(
             collection_name=COLLECTION_ITEM_STYLE,
             points=[
@@ -74,6 +81,7 @@ class QdrantIndexer:
                     payload=payload,
                 )
             ],
+            wait=True,
         )
         logger.info("商品向量已索引: itemId=%s, color=%s, season=%s, stock=%s, target_gender=%s",
                      item_id, color, season, stock, target_gender)
@@ -90,6 +98,8 @@ class QdrantIndexer:
         stock: int = 0,
         is_active: bool = True,
         target_gender: str | None = None,
+        text_fingerprint: str | None = None,
+        revision: int | None = None,
     ):
         """P1 优化：仅更新 payload，保留原向量（图片未变更时调用，省 encode API）
 
@@ -105,25 +115,35 @@ class QdrantIndexer:
             "stock": stock,
             "is_active": is_active,
         }
-        if color is not None:
-            payload["color"] = color
-        if season is not None:
-            payload["season"] = season
-        if target_gender is not None:
-            payload["target_gender"] = target_gender
+        # Include nulls: an explicitly cleared EAV field must not retain its old payload value.
+        payload.update(color=color, season=season, target_gender=target_gender)
+        if text_fingerprint is not None:
+            payload["text_fingerprint"] = text_fingerprint
+        if revision is not None:
+            payload["sync_revision"] = revision
+        if self.get_payload(item_id) is None:
+            raise LookupError(f"Missing item_style point {item_id}")
         self.client.set_payload(
             collection_name=COLLECTION_ITEM_STYLE,
             payload=payload,
             points=[item_id],
+            wait=True,
         )
         logger.info("商品 payload 已更新（向量保留）: itemId=%s, color=%s, season=%s, stock=%s, target_gender=%s",
                      item_id, color, season, stock, target_gender)
+
+    def patch_payload(self, item_id: int, payload: dict):
+        if self.get_payload(item_id) is None:
+            raise LookupError(f"Missing item_style point {item_id}")
+        self.client.set_payload(collection_name=COLLECTION_ITEM_STYLE, payload=payload,
+                                points=[item_id], wait=True)
 
     def delete_item(self, item_id: int):
         """从 Qdrant 删除商品（商品下架时调用）"""
         self.client.delete(
             collection_name=COLLECTION_ITEM_STYLE,
             points_selector=[item_id],
+            wait=True,
         )
         logger.info("商品向量已删除: itemId=%s", item_id)
 
@@ -133,5 +153,6 @@ class QdrantIndexer:
             collection_name=COLLECTION_ITEM_STYLE,
             payload={"is_active": False},
             points=[item_id],
+            wait=True,
         )
         logger.info("商品已置为下架: itemId=%s", item_id)

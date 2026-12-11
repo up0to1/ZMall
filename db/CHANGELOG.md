@@ -1,5 +1,9 @@
 # ZMall 数据库迭代记录
 
+## 2026-12-11 商品同步与购买评价 v6
+
+追加 `034_item_sync_outbox.sql` 商品向量同步事件和 `035_review_lifecycle.sql` 独立评价约束。既有评价保留，历史 SKU 和订单明细允许为空。
+
 ## 2026-12-07 采纳搭配的幂等加购 v5
 
 追加 `033_outfit_cart_receipts.sql`，账本键为 `hm-cart:20261207_01_outfit_cart_receipts`。

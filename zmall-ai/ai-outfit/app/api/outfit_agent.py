@@ -21,6 +21,7 @@ from fastapi import APIRouter, HTTPException, Request, Query
 from pydantic import BaseModel, Field
 
 from app.api.deps import get_java_client
+from app.api.outfit_product import require_photo_session
 from app.schemas.common import TaskResponse, validate_task_id
 from app.schemas.outfit import TaskResultResponse
 from app.services.agent_service import get_agent_service
@@ -157,6 +158,7 @@ async def recommend(req: AgentRecommendRequest, request: Request):
         except CategoryConflictError as e:
             raise HTTPException(status_code=400, detail=e.details)
 
+    await require_photo_session(user_id, req.photoSessionKey)
     # 调用 AgentService：配额预扣 → 写任务状态 → 启动异步 LangGraph 工作流
     agent_service = await get_agent_service()
     task_id, error_msg, error_code = await agent_service.recommend(
@@ -425,6 +427,7 @@ async def select(req: AgentSelectRequest, request: Request):
         raise HTTPException(status_code=400, detail="请至少选定一套搭配")
 
     validate_task_id(req.parentTaskId)  # H8: UUID 格式校验
+    await require_photo_session(user_id, req.photoSessionKey)
     agent_service = await get_agent_service()
     task_id, error_msg, error_code = await agent_service.select(
         parent_task_id=req.parentTaskId,
@@ -445,6 +448,7 @@ async def select(req: AgentSelectRequest, request: Request):
             "NOT_FOUND": 404,
             "NOT_FINISHED": 409,
             "BAD_INDEX": 400,
+            "PHOTO_EXPIRED": 410,
             "CONCURRENT": 429,
             "INSUFFICIENT_CREDITS": 403,
             "QUOTA_UNAVAILABLE": 503,

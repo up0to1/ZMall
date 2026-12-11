@@ -14,11 +14,14 @@ class Redis:
     async def exists(self, key):
         return int(key in self.values)
 
-    async def eval(self, script, count, cache, tombstone, *args):
+    async def get(self, key):
+        return self.values.get(key)
+
+    async def eval(self, script, count, cache, tombstone, policy, *args):
         if script == _READ_PROFILE:
-            return _ERASED_CACHE if tombstone in self.values else self.values.get(cache)
+            return _ERASED_CACHE if tombstone in self.values or (self.values.get(policy) or "") != args[1] else self.values.get(cache)
         if script == _WRITE_PROFILE:
-            if tombstone in self.values:
+            if tombstone in self.values or (self.values.get(policy) or "") != args[2]:
                 return 0
             self.values[cache] = args[0]
             return 1
@@ -30,7 +33,7 @@ class ProfileErasureRaceTest(unittest.IsolatedAsyncioTestCase):
         self.redis = Redis()
         self.service = ProfileService.__new__(ProfileService)
         self.service._redis = self.redis
-        self.profile = {"profile_confidence": 1, "top_styles": ["commute"]}
+        self.profile = {"profile_confidence": 1, "top_styles": ["commute"], "sources": {"style": {}}}
         self.cache = "ai:profile:user:42"
         self.tombstone = "account:erased:42"
 
@@ -57,10 +60,24 @@ class ProfileErasureRaceTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result, self.service._empty_profile())
         aggregate.assert_not_awaited()
 
+    async def test_legacy_inferences_are_rebuilt_on_next_read(self):
+        self.redis.values[self.cache] = json.dumps({"profile_confidence": 1, "top_styles": ["commute"]})
+        self.assertIsNone(await self.service._read_cached_profile(self.cache, 42))
+
     async def test_active_identity_still_caches_and_reuses_profile(self):
         self.service._aggregate_profile = Mock(return_value=self.profile)
         self.assertEqual(await self.service._aggregate_and_cache(self.cache, 42), self.profile)
         self.assertEqual(await self.service._read_cached_profile(self.cache, 42), self.profile)
+
+    async def test_personalization_mutation_during_aggregation_discards_stale_cache(self):
+        from app.services.memory_management import policy_key
+        async def disabled_during_read(*args):
+            self.redis.values[policy_key(42)] = json.dumps({"enabled":False})
+            return self.profile
+        self.service._aggregate_profile = Mock()
+        with patch("app.services.profile_service.asyncio.to_thread", side_effect=disabled_during_read):
+            self.assertEqual(await self.service._aggregate_and_cache(self.cache, 42), self.service._empty_profile())
+        self.assertNotIn(self.cache, self.redis.values)
 
     async def test_unavailable_identity_store_returns_empty_profile(self):
         self.service._redis = AsyncMock()
@@ -73,6 +90,7 @@ class ProfileErasureRaceTest(unittest.IsolatedAsyncioTestCase):
     async def test_write_failure_does_not_return_unverified_personal_profile(self):
         self.service._redis = AsyncMock()
         self.service._redis.exists.return_value = False
+        self.service._redis.get.return_value = None
         self.service._redis.eval.side_effect = ConnectionError("unavailable")
         self.service._aggregate_profile = Mock(return_value=self.profile)
         with self.assertLogs("app.services.profile_service", level="WARNING"):

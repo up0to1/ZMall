@@ -213,7 +213,8 @@ class IntentToolExecutor:
             import base64
             redis = await get_redis()
             # 用 photo_session_key（= "{userId}:{sessionId}"）构造 Redis Key
-            photo_b64 = await redis.get(f"ai:photo:session:{self.photo_session_key}")
+            from app.services.photo_session import read_photo
+            photo_b64 = await read_photo(redis, self.user_id, self.photo_session_key)
             if not photo_b64:
                 return None
             self._cached_photo = base64.b64decode(photo_b64)

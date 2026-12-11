@@ -192,9 +192,12 @@ hm:
     - path-pattern: /api/v1/outfit/agent/result/**
       limit: 12000
       window-seconds: 3600
-    - path-pattern: /api/v1/outfit/**
-      limit: 10
-      window-seconds: 3600
+    - path-pattern: /api/v1/outfit/agent/memory-settings/**
+      limit: 120
+      window-seconds: 60
+    - path-pattern: /api/v1/outfit/agent/platform-stats/**
+      limit: 60
+      window-seconds: 60
     - path-pattern: /items/admin/ai-model/generate
       limit: 10
       window-seconds: 3600

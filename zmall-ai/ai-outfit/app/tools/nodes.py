@@ -23,6 +23,8 @@ from app.api.deps import (
 )
 from app.core.config import settings
 from app.schemas.agent_state import AgentState
+from app.tools.recommendation_policy import authoritative_item, category_colors, explain, item_id, item_ids, meets_constraints, owned
+from app.services.photo_session import read_photo
 from shared.metrics import record_agent_workflow_node, record_rag_guard
 from shared.qdrant_client.category_mapping import (
     DEFAULT_CATEGORIES_CN, to_cn, to_en,
@@ -130,16 +132,18 @@ _SEASON_DEFAULT_STYLE: dict[str, list[str]] = {
 }
 
 
-def _outfit_matches_explicit_colors(outfit: dict, explicit_colors: list[str]) -> bool:
+def _outfit_matches_explicit_colors(outfit: dict, explicit_colors: list[str], overrides=None) -> bool:
     """确定需推荐的商品均有可匹配的颜色。"""
     expected = {color.casefold() for color in normalize_color_values(explicit_colors)}
-    if not expected:
+    if not expected and not overrides:
         return True
     for item in outfit.get("items", []):
         if item.get("_wardrobe_picked") or item.get("isMain"):
             continue
         actual = {color.casefold() for color in normalize_color_values(item.get("color"))}
-        if not actual.intersection(expected):
+        override = (overrides or {}).get(to_cn(item.get("category")))
+        allowed = {override} if override else expected
+        if allowed and not actual.intersection(allowed):
             return False
     return True
 
@@ -150,25 +154,22 @@ def _enforce_explicit_color_selection(
     explicit_colors: list[str] | None,
 ) -> list[dict]:
     """从候选池补入颜色符合要求的搭配。"""
-    if not explicit_colors:
-        return selected
-
     valid: list[dict] = []
     used_indexes: set[int] = set()
     for selection in selected:
         idx = selection.get("outfit_idx")
-        if not isinstance(idx, int) or idx < 0 or idx >= len(candidates) or idx in used_indexes:
+        if type(idx) is not int or idx < 0 or idx >= len(candidates) or idx in used_indexes:
             continue
         used_indexes.add(idx)
-        if _outfit_matches_explicit_colors(candidates[idx], explicit_colors):
+        if not explicit_colors or _outfit_matches_explicit_colors(candidates[idx], explicit_colors):
             valid.append(selection)
 
     # 从原始候选池中补入颜色满足的搭配，避免完全依赖 LLM 的选择。
     for idx, candidate in enumerate(candidates):
         if len(valid) >= 3 or idx in used_indexes:
             continue
-        if _outfit_matches_explicit_colors(candidate, explicit_colors):
-            valid.append({"outfit_idx": idx, "reason": "满足用户明确颜色偏好"})
+        if not explicit_colors or _outfit_matches_explicit_colors(candidate, explicit_colors):
+            valid.append({"outfit_idx": idx, "reason": "满足用户明确颜色偏好" if explicit_colors else "按商品匹配度补选"})
             used_indexes.add(idx)
 
     return valid[:3]
@@ -292,7 +293,7 @@ async def intent_understanding(state: AgentState) -> dict:
 
     # ===== U1 统一架构：商品驱动分支 =====
     # main_item_ids 非空 → 商品驱动模式：拉主商品 + encode_text + 推导互补品类
-    # 商品驱动模式不支持多轮反馈，无需处理 feedback_parsed/season 等风格驱动专属逻辑
+    # 商品驱动的反馈轮保留主商品，按最新场景与风格重新检索互补品。
     main_item_ids = state.get("main_item_ids") or []
     if main_item_ids:
         result = await _intent_understanding_product(state, main_item_ids)
@@ -314,7 +315,8 @@ async def intent_understanding(state: AgentState) -> dict:
     style_tags = list(state.get("style_tags", []))
     scene_desc = state.get("scene_desc")
     color = state.get("color")
-    categories = state.get("categories") or []
+    categories = state.get("category_constraints") if state.get("round", 1) > 1 else state.get("categories")
+    categories = [to_cn(c) for c in (categories or [])]
     shop_ids = state.get("shop_ids")
     note = state.get("note")
     photo_session_key = state.get("photo_session_key")
@@ -470,12 +472,14 @@ async def intent_understanding(state: AgentState) -> dict:
     if user_photo is None and photo_session_key and user_id is not None:
         try:
             redis = await get_redis()
-            photo_base64 = await redis.get(f"ai:photo:session:{photo_session_key}")
+            photo_base64 = await read_photo(redis, user_id, photo_session_key)
             if photo_base64:
                 user_photo = base64.b64decode(photo_base64)
                 logger.info("[节点1] 已加载用户自拍照片: userId=%s, bytes=%d", user_id, len(user_photo))
-        except Exception as e:
-            logger.warning("[节点1] 加载用户自拍照片失败: %s", e)
+        except Exception as exc:
+            raise ValueError("照片会话暂不可用，请重新上传") from exc
+        if not user_photo:
+            raise ValueError("照片会话已过期，请重新上传")
 
     # ----- 场景 B：用户照片 LLM 图像理解（提取视觉特征供节点3 搭配决策参考）-----
     # 场景 A（无照片）：跳过 LLM 分析，节点4 用 default_model_image_url 兜底 VTON
@@ -531,7 +535,10 @@ async def intent_understanding(state: AgentState) -> dict:
     # ----- 季节感知注入（天气工具拓展）-----
     # 优先调用天气工具获取实时季节（基于温度），降级走月份推断
     weather_info = None
-    if settings.weather_tool_enabled:
+    season_hint = _extract_season_hint(scene_desc, note)
+    if season_hint or (round_num > 1 and state.get("season")):
+        current_season = season_hint or state["season"]
+    elif settings.weather_tool_enabled:
         try:
             redis_client = await get_redis()
             weather_info = await call_with_check(
@@ -582,7 +589,7 @@ async def intent_understanding(state: AgentState) -> dict:
     if style_changed and prev_query_vector is not None and round_num > 1:
         # 反馈轮 adjust_style 已处理，这里跳过
         pass
-    elif style_changed and round_num == 1:
+    elif style_changed and (round_num == 1 or prev_query_vector is None):
         # 首轮因季节注入导致 style_changed，需重新编码
         try:
             embed_client = await get_embed_client()
@@ -709,7 +716,7 @@ async def _intent_understanding_product(state: AgentState, main_item_ids: list[i
     与风格驱动的差异：
     - 跳过 note LLM 解析（商品驱动输入是确定的 itemId，无自然语言备注）
     - 跳过季节注入（主商品本身已携带季节信息，无需额外注入默认风格）
-    - 跳过 feedback_parsed 处理（商品驱动不支持多轮反馈）
+    - 根据反馈更新查询意图，保留主商品
     - mode 字段透传 "product" 供下游节点分支判断
 
     商品驱动模式接入多轮反馈。
@@ -738,7 +745,12 @@ async def _intent_understanding_product(state: AgentState, main_item_ids: list[i
             shop_id_raw = main_item_info.get("creater")
             shop_ids = [shop_id_raw] if shop_id_raw is not None else None
             main_category_cn = to_cn(main_item_info.get("category"))
-            query_vector = state.get("query_vector")  # 复用首轮编码的向量
+            query_vector = state.get("query_vector")
+            if not query_vector or (state.get("feedback_parsed") or {}).get("action") == "adjust_style" or state.get("want_style_tags"):
+                product_styles = (state.get("feedback_parsed") or {}).get("new_style_tags") or state.get("style_tags") or []
+                query_text = " ".join([_build_main_item_text(main_item_info, main_category_cn), state.get("scene_desc") or "", *product_styles, *(state.get("want_style_tags") or [])])
+                embed_client = await get_embed_client()
+                query_vector = await _retry_async(lambda: embed_client.encode_text(query_text))
             category_constraints = state.get("category_constraints") or []
 
             logger.info("[节点1-商品驱动][反馈轮] 复用主商品信息: taskId=%s, mainId=%s, "
@@ -834,13 +846,15 @@ async def _intent_understanding_product(state: AgentState, main_item_ids: list[i
     if user_photo is None and photo_session_key and user_id is not None:
         try:
             redis = await get_redis()
-            photo_base64 = await redis.get(f"ai:photo:session:{photo_session_key}")
+            photo_base64 = await read_photo(redis, user_id, photo_session_key)
             if photo_base64:
                 user_photo = base64.b64decode(photo_base64)
                 logger.info("[节点1-商品驱动] 已加载用户自拍照片: userId=%s, bytes=%d",
                              user_id, len(user_photo))
-        except Exception as e:
-            logger.warning("[节点1-商品驱动] 加载用户自拍照片失败: %s", e)
+        except Exception as exc:
+            raise ValueError("照片会话暂不可用，请重新上传") from exc
+        if not user_photo:
+            raise ValueError("照片会话已过期，请重新上传")
 
     # 6. 场景 B：用户照片 LLM 图像理解（与风格驱动共用 LlmClient.analyze_user_photo）
     # 系统模特图场景跳过 LLM 分析（系统模特已带 gender/skinTone 等元数据）
@@ -890,10 +904,10 @@ async def _intent_understanding_product(state: AgentState, main_item_ids: list[i
         "mode": "product",
         "query_vector": query_vector,
         "query_text": f"商品驱动:mainItemId={main_item_id}",  # 仅用于日志/调试
-        "style_tags": [],                  # 商品驱动不依赖 style_tags
-        "color": None,                     # 商品驱动不做颜色过滤（主商品已是用户选定）
+        "style_tags": list(dict.fromkeys(((state.get("feedback_parsed") or {}).get("new_style_tags") or state.get("style_tags") or []) + (state.get("want_style_tags") or []))),
+        "color": state.get("color"),
         "shop_ids": shop_ids,              # 同店优先检索，节点2 缺货时自动跨店降级
-        "season": None,                    # 商品驱动不做季节过滤
+        "season": _extract_season_hint(state.get("scene_desc"), None) or state.get("season"),
         "category_constraints": category_constraints,  # 排除主商品品类
         "user_photo": user_photo,
         "user_visual_profile": user_visual_profile,  # 场景 B：LLM 分析的用户视觉特征
@@ -1057,12 +1071,14 @@ async def _run_intent_agent(state: AgentState) -> dict | None:
     if user_photo is None and photo_session_key and user_id is not None:
         try:
             redis = await get_redis()
-            photo_b64 = await redis.get(f"ai:photo:session:{photo_session_key}")
+            photo_b64 = await read_photo(redis, user_id, photo_session_key)
             if photo_b64:
                 user_photo = base64.b64decode(photo_b64)
                 use_default_model = False
-        except Exception as e:
-            logger.warning("[意图Agent] 加载用户照片失败: %s", e)
+        except Exception as exc:
+            raise ValueError("照片会话暂不可用，请重新上传") from exc
+        if not user_photo:
+            raise ValueError("照片会话已过期，请重新上传")
 
     # 5.3 确定 target_gender（系统模特性别优先级最高）
     target_gender = None
@@ -1173,62 +1189,38 @@ async def _run_decision_agent(
     if not result:
         return None
 
-    # ===== 处理子 Agent 返回结果 =====
-    accept = bool(result.get("accept", True))
-    new_items_by_outfit = result.get("new_items_by_outfit") or {}
-    reason = result.get("reason", "")
-
-    if accept:
-        # 接受原结果，不更新 state
-        logger.info("[决策Agent] 接受原结果: taskId=%s, reason=%s", task_id, reason)
-        return {}
-
-    # 有替换项 → 应用替换
-    if not new_items_by_outfit:
-        logger.info("[决策Agent] accept=false 但无替换项，保留原结果: taskId=%s", task_id)
-        return {}
-
+    # A model can suggest ids, not create product facts. Keep canonical pool items;
+    # all proposed outfits are checked by the final verification node.
+    if result.get("accept"):
+        return None
+    proposed = result.get("new_items_by_outfit") or {}
+    known = {item_id(it): it for outfit in outfit_candidates + (state.get("top_candidates_pool") or [])
+             for it in outfit.get("items", [])}
+    # Executor records only verified catalog observations from actual read tools.
+    for iid, item in getattr(tool_executor.executor, "observed_items", {}).items():
+        known.setdefault(iid, item)
     new_outfits = list(outfit_candidates)
-    is_product_mode = state.get("mode") == "product"
     replaced = 0
-
-    for idx_str, new_items in new_items_by_outfit.items():
+    for idx_str, items in proposed.items():
         try:
             idx = int(idx_str)
-        except (ValueError, TypeError):
+        except (TypeError, ValueError):
             continue
-        if idx < 0 or idx >= len(new_outfits):
+        if idx not in failed_indices or not 0 <= idx < len(new_outfits) or not isinstance(items, list):
             continue
-        if not new_items:
+        ids = [item_id(it) for it in items if isinstance(it, dict)]
+        if len(ids) != len(items) or any(i not in known for i in ids):
             continue
-
-        if is_product_mode:
-            # 商品驱动模式保留主商品（isMain=True），只替换互补商品
-            old_main = next((it for it in new_outfits[idx].get("items", [])
-                              if it.get("isMain")), None)
-            # new_items 中排除 isMain（LLM 可能返回了新主商品，但商品驱动主商品不可替换）
-            filtered_items = [it for it in new_items if not it.get("isMain")]
-            if old_main:
-                final_items = [old_main] + filtered_items
-            else:
-                final_items = filtered_items
-        else:
-            final_items = new_items
-
-        new_outfits[idx] = {
-            "items": final_items,
-            "score": new_outfits[idx].get("score", 0),
-            "reason": f"决策 Agent 替换：{reason[:30]}",
-        }
+        locked = [it for it in new_outfits[idx].get("items", [])
+                  if it.get("isMain") or it.get("isWardrobePicked") or it.get("category") in (state.get("keep_categories") or [])]
+        locked_ids = set(item_ids(locked))
+        final_items = locked + [known[i] for i in ids if i not in locked_ids]
+        if not meets_constraints(final_items, state):
+            continue
+        new_outfits[idx] = {"items": final_items, "score": new_outfits[idx].get("score", 0),
+                            "reason": "根据搭配自检调整商品", "decisionSource": "repair"}
         replaced += 1
-
-    logger.info("[决策Agent] 完成: taskId=%s, replaced=%d/%d, reason=%s",
-                 task_id, replaced, len(new_items_by_outfit), reason)
-
-    if replaced == 0:
-        return {}
-
-    return {"outfit_candidates": new_outfits}
+    return {"outfit_candidates": new_outfits} if replaced else None
 
 
 async def _intent_understanding_user_picked(
@@ -1276,13 +1268,15 @@ async def _intent_understanding_user_picked(
     if not user_photo and photo_session_key and user_id is not None:
         try:
             redis = await get_redis()
-            photo_base64 = await redis.get(f"ai:photo:session:{photo_session_key}")
+            photo_base64 = await read_photo(redis, user_id, photo_session_key)
             if photo_base64:
                 user_photo = base64.b64decode(photo_base64)
                 logger.info("[节点1-用户选定] 已加载用户照片: userId=%s, bytes=%d",
                              user_id, len(user_photo))
-        except Exception as e:
-            logger.warning("[节点1-用户选定] 加载用户照片失败: %s", e)
+        except Exception as exc:
+            raise ValueError("照片会话暂不可用，请重新上传") from exc
+        if not user_photo:
+            raise ValueError("照片会话已过期，请重新上传")
 
     # 确定 target_gender（系统模特性别优先级最高，与风格驱动一致）
     target_gender = system_model_gender or None
@@ -1436,6 +1430,8 @@ async def qdrant_search(state: AgentState) -> dict:
     - 衣橱商品不受 dislike_item_ids 过滤（用户本轮明确选定）
     - 节点3 通过 _wardrobe_picked 标记强制保留这些商品（不参与 seen_item_ids 过滤）
     """
+    if state.get("error"):
+        return {"candidate_items_by_category": {}}
     query_vector = state.get("query_vector")
     categories = state.get("category_constraints") or DEFAULT_CATEGORIES
     keep_categories = state.get("keep_categories") or []
@@ -1556,10 +1552,12 @@ async def qdrant_search(state: AgentState) -> dict:
     for category in search_categories:
         # 品类中→英转码（Qdrant payload.category 存英文）
         category_en = to_en(category)
+        cat_color, cat_strict, cat_exclusions = category_colors(state, category)
         results = await _search_with_fallback(
-            searcher, query_vector, category_en, color, season,
-            user_dislike_colors, target_gender, shop_ids, task_id,
-            strict_color=bool(color_is_explicit),
+            searcher, query_vector, category_en, cat_color, season,
+            cat_exclusions, target_gender, shop_ids, task_id,
+            strict_color=cat_strict,
+            excluded_ids=dislike_item_ids | (set(state.get("seen_item_ids") or ()) if (state.get("feedback_parsed") or {}).get("action") == "replace_single" else set()),
         )
         # 后置过滤：排除用户不喜欢的商品 ID（dislike_item_ids）
         if dislike_item_ids:
@@ -1581,6 +1579,9 @@ async def qdrant_search(state: AgentState) -> dict:
                     affinity = min(price, typical_price) / max(price, typical_price)
                 return (item.get("score") or 0) + 0.05 * affinity
             results.sort(key=ranking_score, reverse=True)
+        liked = set(normalize_color_values(state.get("user_like_colors")))
+        if liked and not cat_strict:
+            results.sort(key=lambda it: (it.get("score") or 0) + 0.05 * bool(liked.intersection(normalize_color_values(it.get("color")))), reverse=True)
         candidate_items_by_category[category] = results
         logger.info("[节点2] 品类 %s 最终候选: %d 件（targetGender=%s）",
                      category, len(results), target_gender)
@@ -1599,8 +1600,8 @@ async def qdrant_search(state: AgentState) -> dict:
             item for item in candidates if item.get("_wardrobe_picked")
             or not excludes_style(item.get("style_tags"), blocked_styles)
         ]
-    if color_is_explicit and any(not candidate_items_by_category.get(cat) for cat in search_categories):
-        return {"candidate_items_by_category": {}, "error": "没有符合所选颜色的搭配，可调整颜色后重试"}
+    if any(not candidate_items_by_category.get(cat) for cat in categories):
+        return {"candidate_items_by_category": {}, "error": "暂无满足指定品类和约束的商品，可调整条件后重试"}
     return {"candidate_items_by_category": candidate_items_by_category}
 
 
@@ -1718,6 +1719,7 @@ async def _search_with_fallback(
     shop_ids: list[int] | None,
     task_id: str,
     strict_color: bool = False,
+    excluded_ids=None,
 ) -> list[dict]:
     """单品类检索 + 缺货跨店降级补全 + 稀缺品类放宽兜底
 
@@ -1743,7 +1745,7 @@ async def _search_with_fallback(
         shop_ids_: list[int] | None, ssn: str | None, thr: float,
         strict_color_: bool,
     ) -> list[dict]:
-        return await asyncio.to_thread(
+        found = await asyncio.to_thread(
             searcher.search_complementary_items,
             query_vector=query_vector,
             shop_ids=shop_ids_,
@@ -1752,10 +1754,11 @@ async def _search_with_fallback(
             season=ssn,
             dislike_colors=dislike_colors,
             target_gender=target_gender,
-            limit=SEARCH_LIMIT_PER_CATEGORY,
+            limit=min(40, SEARCH_LIMIT_PER_CATEGORY + len(excluded_ids or ())),
             score_threshold=thr,
             strict_color=strict_color_,
         )
+        return [r for r in found if item_id(r) not in (excluded_ids or ())][:SEARCH_LIMIT_PER_CATEGORY]
 
     try:
         # ① 指定店铺内检索（shop_ids 非空时）
@@ -1867,6 +1870,8 @@ async def outfit_combination(state: AgentState) -> dict:
     - 不参与反馈替换（即使 action=replace_single 也保留）
     - 输出 front_items 时打标 isWardrobePicked=true 供前端展示
     """
+    if state.get("error"):
+        return {"outfit_candidates": []}
     # ===== U1 统一架构：商品驱动分支 =====
     if state.get("mode") == "product":
         return await _outfit_combination_product(state)
@@ -1928,7 +1933,7 @@ async def outfit_combination(state: AgentState) -> dict:
 
     def with_price(item):
         detail = item_details.get(item.get("item_id"), {})
-        return {**item, "price": detail.get("price", item.get("price"))}
+        return {**item, "price": detail.get("price", item.get("price")), "inventory_unknown": item.get("inventory_unknown", True)}
 
     wardrobe_picked_items = [with_price(it) for it in wardrobe_picked_items]
     if cat_lists:
@@ -1938,7 +1943,8 @@ async def outfit_combination(state: AgentState) -> dict:
         # Phase 2.5 个性化推荐画像：提取 top_colors 用于颜色偏好加权
         # 业务价值：用户历史偏好颜色的组合评分提升，更易进入 Top10 喂给 LLM 决策
         user_profile = state.get("user_profile") or {}
-        profile_top_colors = set(user_profile.get("top_colors") or [])
+        profile_top_colors = set(normalize_color_values(user_profile.get("top_colors")))
+        liked_colors = set(normalize_color_values(state.get("user_like_colors")))
         profile_confidence = user_profile.get("profile_confidence", 0)
         scored = []
         for combo in combos:
@@ -1951,7 +1957,8 @@ async def outfit_combination(state: AgentState) -> dict:
             if profile_top_colors and profile_confidence > 0 and items:
                 matched = sum(1 for it in items if it.get("color") in profile_top_colors)
                 color_bonus = (matched / len(items)) * 0.1 * profile_confidence
-            score = base_score + color_bonus
+            liked_bonus = 0.05 * sum(bool(liked_colors.intersection(normalize_color_values(it.get("color")))) for it in items) / len(items) if items else 0
+            score = base_score + color_bonus + liked_bonus
             scored.append((items, score))
     elif wardrobe_picked_items:
         # 无常规候选但有衣橱商品 → 单套搭配（仅衣橱商品）
@@ -1995,6 +2002,8 @@ async def outfit_combination(state: AgentState) -> dict:
         if is_fresh:
             fresh_scored.append((items, score))
 
+    if is_replace_single and not fresh_scored:
+        return {"outfit_candidates": [], "error": "暂无新的符合约束的替换商品，原搭配保持不变"}
     if fresh_scored:
         top_candidates = fresh_scored if has_budget else fresh_scored[:10]  # 取 Top10 喂给 LLM
     else:
@@ -2014,6 +2023,9 @@ async def outfit_combination(state: AgentState) -> dict:
                 "name": detail.get("name"),
                 "image": detail.get("image"),
                 "price": detail.get("price", it.get("price")),
+                "inventory_unknown": it.get("inventory_unknown", True),
+                "target_gender": it.get("target_gender"),
+                "_kept_from_prev": it.get("_kept_from_prev", False),
                 "style_tags": it.get("style_tags") or [],
                 "category": it.get("category"),
                 "color": it.get("color"),
@@ -2027,8 +2039,9 @@ async def outfit_combination(state: AgentState) -> dict:
             continue
         llm_candidates.append({"items": enriched_items, "score": round(score, 4)})
 
-    if state.get("color_is_explicit"):
-        llm_candidates = [c for c in llm_candidates if _outfit_matches_explicit_colors(c, state.get("color") or [])]
+    if state.get("color_is_explicit") or state.get("category_colors"):
+        global_colors = state.get("color") if state.get("color_is_explicit") else []
+        llm_candidates = [c for c in llm_candidates if _outfit_matches_explicit_colors(c, global_colors, state.get("category_colors"))]
         if not llm_candidates and not has_budget:
             return {"outfit_candidates": [], "error": "没有符合所选颜色的搭配，可调整颜色后重试"}
     if not llm_candidates:
@@ -2096,41 +2109,6 @@ async def outfit_combination(state: AgentState) -> dict:
         except Exception as e:
             logger.warning("[节点3] 价格平衡工具调用失败: %s", e)
 
-    # 3. 时尚潮流 hint（HTTP 调 AnySearch API，社媒+通用搜索）
-    # 数据源：social_media.social_media + general.general 两个 tag 并行搜索
-    # 根据用户 city/country 路由不同地区的搜索关键词（中国搜小红书、日本搜原宿風等）
-    if settings.fashion_trend_tool_enabled:
-        try:
-            # 从 state 读取用户所在地信息（前端 IP 定位获取，节点1 透传）
-            user_city = state.get("user_city", "") or settings.weather_default_city
-            user_country = state.get("user_country", "") or ""
-            # scene_desc 和 style_tags 用于构造搜索 query
-            scene_desc = state.get("scene_desc") or ""
-            style_tags_for_trend = list(state.get("style_tags", []))
-
-            fashion_trend_data = await call_with_check(
-                "fashion_trend",
-                get_fashion_trends(
-                    city=user_city,
-                    country=user_country,
-                    scene=scene_desc,
-                    style_tags=style_tags_for_trend,
-                    api_key=settings.anysearch_api_key,
-                    api_url=settings.anysearch_api_url,
-                    proxy_url=settings.proxy_url,
-                ),
-                fallback={"merged_results": [], "error": "disabled", "data_source": "anysearch_api"},
-                timeout=12.0,
-            )
-            fashion_trend_hint = format_fashion_trend_hint_for_llm(fashion_trend_data)
-            if fashion_trend_hint:
-                extra_hints.append(fashion_trend_hint)
-                logger.info("[节点3] 时尚潮流工具: %s 地区, 合并 %d 条结果",
-                            fashion_trend_data.get("region_label", "全球"),
-                            fashion_trend_data.get("total", 0))
-        except Exception as e:
-            logger.warning("[节点3] 时尚潮流工具调用失败: %s", e)
-
     # 3.1 旧版流行趋势 hint（基于平台销量，默认关闭，保留向后兼容）
     # trend_tool_enabled=False 时跳过；若需启用旧版平台销量趋势，可设 trend_tool_enabled=true
     # 但不建议同时开启 fashion_trend 和 trending_styles（重复 hint 增加 LLM 上下文成本）
@@ -2173,6 +2151,7 @@ async def outfit_combination(state: AgentState) -> dict:
         logger.info("[节点3] 季节+性别品类偏好 hint: season=%s, gender=%s",
                      state.get("season"), state.get("target_gender"))
 
+    selection_fallback = False
     try:
         llm_client = await get_llm_client()
         from app.services.agent_tool_runtime import governed_tools
@@ -2187,6 +2166,7 @@ async def outfit_combination(state: AgentState) -> dict:
             dislike_styles=dislike_styles,
         )
     except Exception as e:
+        selection_fallback = True
         logger.warning("[节点3] LLM 搭配选择调用失败，降级取前3: %s", e)
         selected = [
             {"outfit_idx": i, "reason": ""}
@@ -2196,7 +2176,7 @@ async def outfit_combination(state: AgentState) -> dict:
     # LLM 只能在候选池中做语义决策，不能绕过用户表单的硬约束。
     # 对模型选出的候选做确定性校验和补位。
     selected = _enforce_explicit_color_selection(
-        selected, llm_candidates, state.get("color") if state.get("color_is_explicit") else None,
+        selected or [], llm_candidates, None,  # 候选池已逐品类校验，不能再对换色单品套用整套颜色。
     )
 
     if state.get("color_is_explicit") and not selected:
@@ -2252,6 +2232,8 @@ async def outfit_combination(state: AgentState) -> dict:
                 "colorConstraintRelaxed": it.get("color_constraint_relaxed", False),
                 "inventoryUnknown": it.get("inventory_unknown", False),
                 "score": it.get("score"),
+                "styleTags": it.get("style_tags") or [],
+                "itemGender": it.get("target_gender"),
                 "isWardrobePicked": it.get("_wardrobe_picked", False),
                 "source": (it.get("source") or "wardrobe" if it.get("_wardrobe_picked")
                            else ("shop" if shop_ids else "platform")),
@@ -2262,7 +2244,8 @@ async def outfit_combination(state: AgentState) -> dict:
         outfit_candidates.append({
             "items": front_items,
             "score": outfit["score"],
-            "reason": sel.get("reason", ""),  # 可解释性
+            "reason": sel.get("reason", ""),
+            "decisionSource": "fallback" if selection_fallback or not sel.get("reason") else "model",
         })
 
     # 兜底：LLM 全部越界导致 outfit_candidates 为空 → 取前 3 个
@@ -2317,6 +2300,8 @@ async def outfit_combination(state: AgentState) -> dict:
                 "colorConstraintRelaxed": it.get("color_constraint_relaxed", False),
                 "inventoryUnknown": it.get("inventory_unknown", False),
                 "score": it.get("score"),
+                "styleTags": it.get("style_tags") or [],
+                "itemGender": it.get("target_gender"),
                 "isWardrobePicked": it.get("_wardrobe_picked", False),
                 "source": (it.get("source") or "wardrobe" if it.get("_wardrobe_picked")
                            else ("shop" if shop_ids else "platform")),
@@ -2409,6 +2394,8 @@ async def _outfit_combination_product(state: AgentState) -> dict:
                 "name": None,
                 "image": None,
                 "price": c.get("price"),
+                "inventoryUnknown": c.get("inventory_unknown", True),
+                "itemGender": c.get("target_gender"),
                 "styleTags": c.get("style_tags") or [],
                 "category": cat,
                 "color": c.get("color"),
@@ -2436,7 +2423,8 @@ async def _outfit_combination_product(state: AgentState) -> dict:
 
     # 限制组合数上限（与风格驱动一致，上限 15）
     comp_items = [it for group in cat_lists for it in group]
-    details = await _combination_details({it["itemId"] for it in comp_items if it.get("itemId")})
+    details = await _combination_details({it["itemId"] for it in comp_items if it.get("itemId")} | {main_item_id_int})
+    main_item_dict["price"] = details.get(main_item_id_int, {}).get("price", main_item_dict["price"])
     for item in comp_items:
         detail = details.get(item["itemId"], {})
         item.update(name=detail.get("name"), image=detail.get("image"), price=detail.get("price", item["price"]))
@@ -2492,6 +2480,8 @@ async def _outfit_combination_product(state: AgentState) -> dict:
             all_candidates = fresh_candidates
             logger.info("[节点3-商品驱动][反馈轮] seen_item_ids 过滤后剩余 %d 套",
                          len(all_candidates))
+        elif is_replace_single:
+            return {"outfit_candidates": [], "error": "暂无新的符合约束的替换商品，原搭配保持不变"}
         else:
             logger.warning("[节点3-商品驱动][反馈轮] 所有组合均已推荐过，降级为不去重")
 
@@ -2507,7 +2497,7 @@ async def _outfit_combination_product(state: AgentState) -> dict:
         llm_client = await get_llm_client()
         user_intent = {
             "scene_desc": state.get("scene_desc"),
-            "style_tags": state.get("want_style_tags") or [],
+            "style_tags": state.get("style_tags") or state.get("want_style_tags") or [],
             "budget_target_cents": budget.target,
             "main_item": {
                 "name": main_item_info.get("name"),
@@ -2536,19 +2526,22 @@ async def _outfit_combination_product(state: AgentState) -> dict:
             outfit_candidates = []
             for sel in top3_with_reason:
                 idx = sel.get("outfit_idx")
-                if idx is None or idx >= len(top10):
+                if type(idx) is not int or not 0 <= idx < len(top10):
                     continue
                 cand = top10[idx]
                 cand["reason"] = sel.get("reason") or cand.get("reason")
                 outfit_candidates.append(cand)
             # LLM 返回不足 3 套时用原 Top3 补
-            while len(outfit_candidates) < 3 and len(outfit_candidates) < len(top10):
-                outfit_candidates.append(top10[len(outfit_candidates)])
+            for candidate in top10:
+                if len(outfit_candidates) >= 3:
+                    break
+                if candidate not in outfit_candidates:
+                    outfit_candidates.append(candidate)
         else:
             outfit_candidates = top10[:3]
     except Exception as e:
         logger.warning("[节点3-商品驱动] LLM Top3 决策失败，降级取前 3 套: %s", e)
-        outfit_candidates = top10[:3]
+        outfit_candidates = [{**candidate, "decisionSource": "fallback"} for candidate in top10[:3]]
 
     logger.info("[节点3-商品驱动] 已生成 %d 套搭配: taskId=%s",
                  len(outfit_candidates), task_id)
@@ -2570,7 +2563,8 @@ async def _outfit_combination_product(state: AgentState) -> dict:
                             "image": it.get("image"), "price": it.get("price"),
                             "category": it.get("category"), "color": it.get("color"),
                             "shopId": it.get("shopId"), "crossShop": it.get("crossShop"),
-                            "score": it.get("score"), "isMain": it.get("isMain")}
+                            "score": it.get("score"), "isMain": it.get("isMain"),
+                            "styleTags": it.get("styleTags") or [], "itemGender": it.get("itemGender")}
                            for it in cand["items"]],
                 "score": cand["score"],
                 "reason": cand.get("reason"),
@@ -2666,66 +2660,110 @@ async def reflection_check(state: AgentState) -> dict:
     # 策略：把不合格搭配的 reason 喂给 LLM，让它从 pool 中重新选
     # 简化：直接从 pool 中按分数排序，选未在当前 outfit_candidates 中出现的候选替换
     # pool 已是 camelCase，无需再转字段名
-    current_item_ids = {
-        it.get("itemId")
-        for outfit in outfit_candidates
-        for it in outfit.get("items", [])
-        if it.get("itemId") is not None
-    }
-
-    # 从 pool 中找未使用的候选（按 score 降序）
-    # 商品驱动模式保留主商品（isMain=True），只替换互补商品
-    is_product_mode = state.get("mode") == "product"
-    unused_pool = [
-        c for c in top_pool
-        if not any(
-            it.get("itemId") in current_item_ids
-            for it in c.get("items", [])
-            if it.get("itemId") is not None
-        )
-    ]
-    # pool 中的 score 字段已是数值
-    unused_pool.sort(key=lambda x: x.get("score", 0), reverse=True)
-
-    if not unused_pool:
-        logger.warning("[节点3.5] 无可替换候选（pool 已用尽），保留原结果: taskId=%s", task_id)
-        return {}
-
-    # 替换不合格的搭配（按 unused_pool 顺序填）
-    # pool 中的 items 已是 camelCase 格式，直接使用
+    current_signatures = {item_ids(c.get("items", [])) for c in outfit_candidates}
+    pool = sorted((c for c in top_pool if item_ids(c.get("items", [])) not in current_signatures),
+                  key=lambda c: c.get("score", 0), reverse=True)
     new_outfits = list(outfit_candidates)
     replaced = 0
-    pool_iter = iter(unused_pool)
     for idx in failed_indices:
-        try:
-            replacement = next(pool_iter)
-        except StopIteration:
-            logger.warning("[节点3.5] 候选池不足以替换所有不合格搭配，剩余保留原结果", )
-            break
-        if is_product_mode:
-            # 商品驱动模式保留主商品（isMain=True），只替换互补商品
-            old_main = next((it for it in new_outfits[idx].get("items", [])
-                              if it.get("isMain")), None)
-            new_items = [it for it in replacement.get("items", [])
-                         if not it.get("isMain")]
-            if old_main:
-                new_items = [old_main] + new_items
-            new_outfits[idx] = {
-                "items": new_items,
-                "score": replacement.get("score", 0),
-                "reason": replacement.get("reason") or "Reflection 替换后的搭配",
-            }
-        else:
-            new_outfits[idx] = {
-                "items": replacement.get("items", []),
-            "score": replacement.get("score", 0),
-            "reason": f"Reflection 修正：原搭配质检不合格已替换",
-        }
-        replaced += 1
-
+        if type(idx) is not int or not 0 <= idx < len(new_outfits):
+            continue
+        replacement = next((c for c in pool if meets_constraints(c.get("items", []), state)), None)
+        if replacement:
+            pool.remove(replacement)
+            new_outfits[idx] = {**replacement, "reason": "从符合条件的候选中重新选择", "decisionSource": "fallback"}
+            replaced += 1
     logger.info("[节点3.5] Reflection 修正完成: taskId=%s, replaced=%d/%d",
                  task_id, replaced, len(failed_indices))
     return {"outfit_candidates": new_outfits}
+
+
+@_trace_node("verify_recommendation")
+async def verify_recommendation(state: AgentState) -> dict:
+    """Final commercial-fact gate shared by both recommendation modes.
+
+    Query unique ids once per verification; rank the hard-valid fallback pool if
+    a chosen item is no longer available. Unknown inventory is labeled, never
+    treated as confirmed. Missing current catalog details fail closed.
+    """
+    if state.get("error"):
+        return {"outfit_candidates": []}
+    selected = state.get("outfit_candidates") or []
+    pool = state.get("top_candidates_pool") or []
+    ids = {i for o in selected + pool for i in item_ids(o.get("items", []))}
+    if not ids:
+        return {"outfit_candidates": [], "error": "暂无符合条件的搭配"}
+    try:
+        java = await get_java_client()
+        details, stocks = await asyncio.gather(
+            asyncio.wait_for(java.get_items_by_ids(sorted(ids)), timeout=5),
+            asyncio.wait_for(batch_query_stock(java, sorted(ids), redis=None), timeout=4),
+            return_exceptions=True,
+        )
+    except Exception:
+        details, stocks = [], {}
+    detail_map = {item_id(d): d for d in details if isinstance(d, dict)} if isinstance(details, list) else {}
+    stocks = stocks if isinstance(stocks, dict) else {}
+    result, signatures = [], set()
+    image_checks = {}
+    image_slots = asyncio.Semaphore(6)
+
+    async def image_available(url):
+        if not isinstance(url, str) or not url:
+            return False
+        if url not in image_checks:
+            async def check():
+                async with image_slots:
+                    try:
+                        data = await asyncio.wait_for(_download_image(url), timeout=8)
+                        if not data:
+                            return False
+                        from PIL import Image
+                        import io
+                        with Image.open(io.BytesIO(data)) as image:
+                            image.verify()
+                        return True
+                    except Exception:
+                        return False
+            image_checks[url] = asyncio.create_task(check())
+        return await image_checks[url]
+
+    for index, outfit in enumerate(selected + pool):
+        items = []
+        for old in outfit.get("items", []):
+            iid = item_id(old)
+            item = authoritative_item(old, detail_map.get(iid), stocks.get(iid))
+            if item is None:
+                break
+            if state.get("shop_ids") and not owned(item) and not item.get("isMain"):
+                item["crossShop"] = item.get("shopId") not in state["shop_ids"]
+            items.append(item)
+        if len(items) != len(outfit.get("items", [])) or not meets_constraints(items, state):
+            continue
+        image_results = await asyncio.gather(*(image_available(it.get("image")) for it in items))
+        if not all(image_results):
+            logger.info("Skipping outfit candidate with unavailable catalog image")
+            continue
+        signature = item_ids(items)
+        if signature in signatures:
+            continue
+        signatures.add(signature)
+        fallback = index >= len(selected) or outfit.get("decisionSource") == "fallback"
+        reason = "从符合条件的商品候选中补选" if fallback else "按当前穿搭条件和商品匹配度选择"
+        if (state.get("feedback_parsed") or {}).get("action") == "replace_single":
+            reason = "保留其余单品，仅替换指定品类"
+        elif state.get("mode") == "product":
+            reason += "，保留您选择的主商品"
+        result.append({**outfit, "items": items, "reason": reason,
+                       "recommendationExplanation": explain(items, state, fallback)})
+    if not result:
+        return {"outfit_candidates": [], "error": "当前商品或价格库存已变化，暂无可核验的搭配，请调整条件重试"}
+    # Prefer confirmed stock, but preserve selected model ordering within the same status.
+    result.sort(key=lambda o: o["recommendationExplanation"]["inventoryStatus"] != "verified")
+    result = result[:max(1, len(selected))]
+    seen = set(state.get("seen_item_ids") or ())
+    seen.update(i for outfit in result for i in item_ids(outfit["items"]))
+    return {"outfit_candidates": result, "seen_item_ids": seen}
 
 
 # ============================================================
@@ -3582,6 +3620,14 @@ async def vton_generation(state: AgentState) -> dict:
     if not outfit_candidates:
         return {"generated_images": []}
 
+    # Reload the temporary owner-scoped original even if an earlier node still
+    # holds bytes; expired/cleared sessions must not silently generate a result.
+    if state.get("photo_session_key") and not state.get("system_model_image_url"):
+        photo_b64 = await read_photo(await get_redis(), state.get("user_id"), state["photo_session_key"])
+        if not photo_b64:
+            raise ValueError("照片会话已过期，请重新上传")
+        user_photo = base64.b64decode(photo_b64)
+
     # ===== 阶段二：仅对 selected_outfit_indexes 执行 VTON =====
     # 未选定的搭配 generated_image 为 None，oss_upload 节点用商品图兜底
     if stage == "vton" and selected_indexes:
@@ -3869,6 +3915,7 @@ async def oss_upload(state: AgentState) -> dict:
                 "isPartialFailure": False,
                 "score": outfit.get("score", 0.0),
                 "reason": outfit.get("reason", ""),
+                "recommendationExplanation": outfit.get("recommendationExplanation"),
             })
             continue
 
@@ -3906,7 +3953,8 @@ async def oss_upload(state: AgentState) -> dict:
             "isSelected": True,
             "isPartialFailure": idx in partial_failures,
             "score": outfit.get("score", 0.0),
-            "reason": outfit.get("reason", ""),  # 透传 LLM 推荐理由
+            "reason": outfit.get("reason", ""),
+            "recommendationExplanation": outfit.get("recommendationExplanation"),
         }
         if quality_report:
             final_outfit["vtonQualityStatus"] = quality_report.get("status")

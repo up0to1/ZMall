@@ -45,6 +45,7 @@ class AgentState(TypedDict, total=False):
     shop_ids: list[int]               # 指定店铺内检索（支持多选），None/空则全平台
     color: list[str] | None             # 偏好色调列表（中文，如 ['白色','蓝色']）
     color_is_explicit: bool             # 是否来自用户结构化选择；明确选择在各轮检索中保持硬过滤
+    category_colors: dict[str, str]     # 本任务单品换色，不修改全套或长期偏好
     # 注解对齐实际行为。categories 缺省/None 时节点2 走默认品类组合，
     # state.get("categories") 返回 None，故注解需显式允许 None
     categories: list[str] | None       # 用户指定品类组合（中文），None/空则默认 [上衣, 下装, 鞋]
@@ -168,6 +169,7 @@ class AgentState(TypedDict, total=False):
     wardrobe_item_sources: dict[int, str]
     user_dislike_styles: list[str]
     user_dislike_colors: list[str]
+    user_like_colors: list[str]
     # 本轮不喜欢的商品 ID（不累积，下轮自动失效，节点2 后置过滤）
     dislike_item_ids: list[int]
     # 本轮 VTON 效果差的商品 ID（商品本身 OK，仅重新换装不换商品，不累积）

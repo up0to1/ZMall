@@ -26,6 +26,7 @@ from typing import Any
 from qdrant_client.http.models import PointStruct, VectorParams, Distance
 
 from shared.memory_policy import style_key
+from shared.qdrant_client.color_mapping import normalize_color_values
 from shared.qdrant_client.client import QdrantClientWrapper
 from shared.qdrant_client.user_memory import ERASED_USER_KEY_PREFIX, delete_user_memories
 
@@ -72,6 +73,7 @@ def _legacy_memory_records(payload: dict) -> list[dict]:
     timestamp = payload.get("last_updated") or datetime.now().isoformat()
     records: list[dict] = []
     for field, kind in (
+        ("like_colors", "like_color"),
         ("dislike_colors", "dislike_color"),
         ("like_styles", "like_style"),
         # Legacy arrays have no per-value chronology. Honor an exclusion on ties.
@@ -142,6 +144,7 @@ def _active_memory_records(records: list[dict]) -> list[dict]:
 def _preference_fields(records: list[dict]) -> dict:
     fields = {
         "dislike_colors": [],
+        "like_colors": [],
         "dislike_styles": [],
         "like_styles": [],
         "preferred_price_range": None,
@@ -151,6 +154,8 @@ def _preference_fields(records: list[dict]) -> dict:
         value = record.get("value")
         if kind == "dislike_color" and value not in fields["dislike_colors"]:
             fields["dislike_colors"].append(value)
+        elif kind == "like_color" and value not in fields["like_colors"]:
+            fields["like_colors"].append(value)
         elif kind == "dislike_style" and value not in fields["dislike_styles"]:
             fields["dislike_styles"].append(value)
         elif kind == "like_style" and value not in fields["like_styles"]:
@@ -159,6 +164,11 @@ def _preference_fields(records: list[dict]) -> dict:
             fields["purchase_budget"] = value
         elif kind == "preferred_price_range":
             fields["preferred_price_range"] = value
+    # Preserve the established [] withdrawal sentinel without treating the
+    # tombstone as a displayable/active preference.
+    budgets = [r for r in records if r.get("kind") in ("purchase_budget", "preferred_price_range")]
+    if budgets and fields.get("purchase_budget") is None and fields["preferred_price_range"] is None:
+        fields["preferred_price_range"] = []
     return fields
 
 
@@ -298,6 +308,11 @@ class UserPreferenceUpdater:
             await self._invalidate_profile_cache(user_id)
         return success
 
+    async def apply_preference_event_locked(self, user_id, operation_id, created_at, changes):
+        """Management service already holds the common user write lock."""
+        return await self._write_if_account_active(user_id, self._apply_preference_event_inner,
+                                                   user_id, operation_id, created_at, changes)
+
     async def apply_preference_event(self, user_id, operation_id, created_at, changes):
         """Replay a preference change using its original time, under the user write lock."""
         from shared.distributed_lock import DistributedLock
@@ -317,10 +332,23 @@ class UserPreferenceUpdater:
             await self._invalidate_profile_cache(user_id)
         return saved
 
+    @staticmethod
+    def _related(records, kind, value):
+        if kind in _STYLE_KINDS:
+            return [r for r in records if r.get("kind") in _STYLE_KINDS
+                    and style_key(r.get("value")) == style_key(value)]
+        if kind in ("purchase_budget", "preferred_price_range"):
+            return [r for r in records if r.get("kind") in ("purchase_budget", "preferred_price_range")]
+        if kind in ("like_color", "dislike_color"):
+            colors = set(normalize_color_values(value))
+            return [r for r in records if r.get("kind") in ("like_color", "dislike_color") and (
+                r.get("value") == value or colors.intersection(normalize_color_values(r.get("value"))))]
+        return [r for r in records if r.get("kind") == kind and r.get("value") == value]
+
     def _apply_preference_event_inner(self, user_id, operation_id, created_at, changes):
         records = _memory_records(self._read_existing(user_id))
         updates = []
-        for field, kind in (("dislike_colors", "dislike_color"),
+        for field, kind in (("like_colors", "like_color"), ("dislike_colors", "dislike_color"),
                             ("dislike_styles", "dislike_style"), ("like_styles", "like_style")):
             updates.extend((kind, value) for value in changes.get(field) or [])
         budget = changes.get("preferred_price_range")
@@ -328,15 +356,7 @@ class UserPreferenceUpdater:
             updates.append(("purchase_budget" if isinstance(budget, dict) else "preferred_price_range", budget))
         changed = False
         for kind, value in updates:
-            if kind in _STYLE_KINDS:
-                related = [record for record in records if record.get("kind") in _STYLE_KINDS
-                           and style_key(record.get("value")) == style_key(value)]
-            elif kind in ("purchase_budget", "preferred_price_range"):
-                related = [record for record in records if record.get("kind") in
-                           ("purchase_budget", "preferred_price_range")]
-            else:
-                related = [record for record in records if record.get("kind") == kind
-                           and record.get("value") == value]
+            related = self._related(records, kind, value)
             if any(max(record.get(key) or "" for key in
                        ("timestamp", "confirmed_at", "superseded_at")) >= created_at for record in related):
                 continue
@@ -346,8 +366,15 @@ class UserPreferenceUpdater:
                 if record.get("status", MEMORY_STATUS_ACTIVE) == MEMORY_STATUS_ACTIVE:
                     self._supersede_record(record, "explicit preference updated")
                     record["superseded_at"] = created_at
-            record = _new_memory(kind, value, "explicit_feedback", supersedes=supersedes)
-            record.update(timestamp=created_at, created_at=created_at, operation_id=operation_id)
+            if value:
+                record = _new_memory(kind, value, "explicit_feedback", supersedes=supersedes)
+                record.update(timestamp=created_at, created_at=created_at, operation_id=operation_id)
+            else:
+                # A withdrawal is an event too; retain a tombstone even when no
+                # preference exists yet (an earlier outbox entry may still be pending).
+                record = _new_memory(kind, value, "explicit_feedback")
+                record.update(timestamp=created_at, created_at=created_at, operation_id=operation_id,
+                              status=MEMORY_STATUS_SUPERSEDED, superseded_at=created_at)
             records.append(record)
             changed = True
         if changed:
@@ -398,6 +425,15 @@ class UserPreferenceUpdater:
         if changed:
             self._write_records(user_id, records)
         return True
+
+    def list_active_preferences(self, user_id: int) -> list[dict]:
+        """Strict read for management: unavailable storage is not an empty list."""
+        return _active_memory_records(_memory_records(self._read_existing(user_id)))
+
+    async def correct_preference_locked(self, user_id, memory_id, replacement):
+        """Management service already holds the common user write lock."""
+        return await self._write_if_account_active(user_id, self._correct_inner,
+                                                   user_id, memory_id, replacement, "user memory management")
 
     async def correct_preference(
         self,
@@ -591,9 +627,14 @@ class UserPreferenceUpdater:
             if replacement is not None and replacement_data is None:
                 return False
 
-            self._supersede_record(target, reason or "corrected by user")
+            for related in self._related(records, target["kind"], target["value"]):
+                if related.get("status", MEMORY_STATUS_ACTIVE) == MEMORY_STATUS_ACTIVE:
+                    self._supersede_record(related, reason or "corrected by user")
             if replacement_data is not None:
                 kind, value, confidence = replacement_data
+                for related in self._related(records, kind, value):
+                    if related.get("status", MEMORY_STATUS_ACTIVE) == MEMORY_STATUS_ACTIVE:
+                        self._supersede_record(related, "explicit preference updated")
                 records.append(_new_memory(
                     kind,
                     value,
@@ -639,9 +680,14 @@ class UserPreferenceUpdater:
             if replacement is not None and replacement_data is None:
                 return False
 
-            self._supersede_record(target, reason or "corrected by user")
+            for related in self._related(records, target["kind"], target["value"]):
+                if related.get("status", MEMORY_STATUS_ACTIVE) == MEMORY_STATUS_ACTIVE:
+                    self._supersede_record(related, reason or "corrected by user")
             if replacement_data is not None:
                 replacement_kind, value, confidence = replacement_data
+                for related in self._related(records, replacement_kind, value):
+                    if related.get("status", MEMORY_STATUS_ACTIVE) == MEMORY_STATUS_ACTIVE:
+                        self._supersede_record(related, "explicit preference updated")
                 records.append(_new_memory(
                     replacement_kind,
                     value,
@@ -671,6 +717,15 @@ class UserPreferenceUpdater:
                     record["confirmed_at"] = datetime.now().isoformat()
                     return
                 UserPreferenceUpdater._supersede_record(record, "style preference updated")
+                supersedes = record.get("memory_id")
+        elif kind == "dislike_color":
+            for record in UserPreferenceUpdater._related(records, kind, value):
+                if record.get("status", MEMORY_STATUS_ACTIVE) != MEMORY_STATUS_ACTIVE:
+                    continue
+                if record.get("kind") == kind:
+                    record["confirmed_at"] = datetime.now().isoformat()
+                    return
+                UserPreferenceUpdater._supersede_record(record, "color preference updated")
                 supersedes = record.get("memory_id")
         elif any(record.get("kind") == kind and record.get("value") == value for record in active):
             return

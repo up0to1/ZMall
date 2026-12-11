@@ -21,6 +21,8 @@ public final class ItemCacheVersionWriter {
             throw new IllegalStateException("Concurrent cache version change");
         jdbc.update("INSERT INTO item_detail_cache_event(event_id,item_id,before_token,after_token,global_xid) VALUES(?,?,?,?,?)",
                 UUID.randomUUID().toString(),itemId,before,after,RootContext.getXID());
+        // The same mutation (including SKU stock/price) invalidates the outfit projection.
+        new com.hmall.item.inventory.ItemSyncEventWriter(jdbc).record(itemId);
         return after;
     }
 }

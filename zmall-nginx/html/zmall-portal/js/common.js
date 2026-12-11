@@ -7,6 +7,7 @@ function clearPortalSession() {
     store.removeItem('user-info');
     store.removeItem('zm-admin-token');
     store.removeItem('zm-admin-user');
+    store.removeItem('outfit_photo_session');
   }
   document.cookie = 'zm_admin_token=;path=/;max-age=0';
 }
@@ -103,18 +104,28 @@ const util = {
   },
   // v3.1：照片会话 Key 管理（多页面共用，TTL 30min 与后端对齐）
   savePhotoSession(key) {
-    localStorage.setItem('outfit_photo_session', key);
+    const owner = String(this.getUserId() || '');
+    if (!owner || !key.startsWith(owner + ':')) return;
+    sessionStorage.setItem('outfit_photo_session', JSON.stringify({key, owner, expiresAt: Date.now() + 30 * 60 * 1000}));
+    localStorage.removeItem('outfit_photo_session');
   },
   getPhotoSession() {
-    return localStorage.getItem('outfit_photo_session') || null;
+    localStorage.removeItem('outfit_photo_session'); // legacy unscoped storage
+    try {
+      const record = JSON.parse(sessionStorage.getItem('outfit_photo_session') || 'null');
+      const owner = String(this.getUserId() || '');
+      if (owner && record && record.owner === owner && record.expiresAt > Date.now() &&
+          typeof record.key === 'string' && record.key.startsWith(owner + ':')) return record.key;
+    } catch (_) { /* invalid or expired session */ }
+    this.clearPhotoSession();
+    return null;
   },
   clearPhotoSession() {
     localStorage.removeItem('outfit_photo_session');
+    sessionStorage.removeItem('outfit_photo_session');
   },
   hasUserPhoto() {
-    // 场景 B 判定：localStorage 中是否存在照片会话 Key
-    // 后端 WS 不推送 useDefaultModel，前端用此字段判断"重新 VTON"按钮是否禁用
-    return !!localStorage.getItem('outfit_photo_session');
+    return !!this.getPhotoSession();
   },
   formatPrice(val) {
     if (typeof val === 'string') {

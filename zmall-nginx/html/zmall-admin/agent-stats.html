@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Agent 运行统计 - ZMall 平台后台</title>
+<link rel="stylesheet" href="css/workbench.css">
+<style>
+[v-cloak]{display:none}body.zma-admin main{max-width:1200px;margin:24px auto;padding:24px;width:calc(100% - 32px)}
+.stats-title{margin-bottom:8px!important}.hint{color:var(--zma-muted);max-width:85ch}.filters{display:flex;align-items:end;gap:12px;flex-wrap:wrap;margin:24px 0}.filters label{display:grid;gap:4px}button,input{font:inherit;min-height:44px;padding:8px 12px;border:1px solid var(--zma-border-strong);border-radius:6px;background:#fff;color:var(--zma-text)}button{cursor:pointer}button[type=submit]{background:var(--zma-accent);color:#fff}button:disabled{opacity:.6;cursor:not-allowed}.block{border-top:1px solid var(--zma-border);padding-top:20px;margin-top:24px}.block h2{margin:0 0 8px;font-size:18px}.metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(175px,1fr));gap:12px}.metric{border:1px solid var(--zma-border);border-radius:8px;padding:16px;min-width:0}.metric strong{display:block;font-size:26px;color:var(--zma-text-strong);font-weight:600}.metric small{display:block;color:var(--zma-muted)}.table-wrap{overflow:auto}table{width:100%;border-collapse:collapse;text-align:left}th,td{padding:10px;border-bottom:1px solid var(--zma-border);white-space:nowrap}th{background:var(--zma-surface-muted)}caption{text-align:left;margin-bottom:8px}.error{padding:12px;border:1px solid var(--zma-border-strong);border-radius:6px}.tag{display:inline-block;border:1px solid var(--zma-border-strong);border-radius:4px;padding:2px 8px;font-size:12px}.fail{background:var(--zma-text-strong);color:#fff}
+@media(max-width:599px){body.zma-admin main{padding:16px;margin:16px auto}.metrics{grid-template-columns:1fr 1fr}.metric{padding:10px}}
+</style>
+</head>
+<body class="zma-admin">
+<div id="app" v-cloak>
+<header class="zma-legacy-header"><a href="users.html">ZMall</a><nav aria-label="平台后台导航"><a href="items.html">商品管理</a><a href="users.html">用户管理</a><a href="governance.html">商家与入驻审核</a><a href="agent-stats.html" aria-current="page">Agent 运行统计</a></nav></header>
+<main>
+<h1 class="stats-title">商城 Agent 运行统计与评测</h1>
+<p class="hint">平台全局，只统计商城搭配推荐。各数据源留存时间不同，统计口径不可相加；不包含提示词、工具参数或个人信息。</p>
+<form class="filters" @submit.prevent="load"><label>开始日期<input type="date" v-model="start" :max="today" required></label><label>结束日期<input type="date" v-model="end" :max="today" required></label><button type="submit" :disabled="busy">{{busy?'查询中…':'查询统计'}}</button></form>
+<p class="hint">按各服务业务本地日期，含起止日，最多 90 天。未保留的数据不是零次调用。</p>
+<p v-if="error" class="error" role="alert">{{error}}</p>
+<template v-if="stats">
+<p role="status">当前查询：{{stats.start}} 至 {{stats.end}}</p>
+<section class="block">
+<h2>每日终态观测 · 新增统计</h2>
+<p class="hint">已接入的终态提交路径，保留约 90 天；同一任务同日仅计最新终态，跨日重复计入。未接入路径、历史过期记录及漏记无法追溯，不代表全量执行次数。</p>
+<p v-if="stats.terminalDays.length">累计观测 {{stats.terminalSummary.observed}} 任务日；成功率 {{ratio(stats.terminalSummary.success)}}；有观测日期 {{stats.terminalSummary.daysWithEvidence}} / {{stats.terminalSummary.requestedDays}}。</p>
+<div v-if="stats.terminalDays.length" class="table-wrap"><table><thead><tr><th>日期</th><th>任务日数</th><th>成功</th><th>失败</th><th>超时</th><th>成功率（成功 / 终态）</th></tr></thead><tbody><tr v-for="row in stats.terminalDays" :key="row.date"><td>{{row.date}}</td><td>{{row.observed}}</td><td>{{row.counts.SUCCESS}}</td><td>{{row.counts.FAILED}}</td><td>{{row.counts.TIMEOUT}}</td><td>{{ratio(row.success)}}</td></tr></tbody></table></div>
+<p v-else>暂无保留的终态观测记录。</p>
+</section>
+<section class="block">
+<h2>工具与模型调用</h2>
+<p class="hint">按调用日期汇总选搭、反思和修正阶段，保留约 90 天。有效率按有效返回次数除以实际调用次数计算，空结果单列，缓存和重复请求不计入。Token 仅累计模型返回用量的轮次，不含试穿图片生成。</p>
+<p v-if="stats.calls && stats.calls.tokenSamples">Token 使用量：{{stats.calls.tokenUsage}}（{{stats.calls.tokenSamples}} 个轮次有用量记录）</p>
+<p v-else>Token 使用量：暂无（未记录）</p>
+<div v-if="stats.calls && stats.calls.rows.length" class="table-wrap"><table>
+<thead><tr><th>阶段</th><th>工具或模型</th><th>调用次数</th><th>有效率</th><th>空结果</th><th>失败</th><th>平均耗时</th></tr></thead>
+<tbody><tr v-for="row in stats.calls.rows" :key="row.phase+row.action"><td>{{callName(row.phase)}}</td><td>{{callName(row.action)}}</td><td>{{row.calls}}</td><td>{{ratio(row.success)}}</td><td>{{row.empty}}</td><td>{{row.failed}}</td><td>{{row.averageMilliseconds}} ms</td></tr></tbody>
+</table></div><p v-else>暂无保留的调用记录。</p>
+<h3>终态失败原因</h3>
+<p class="hint">按每日任务最新终态归类。历史未分类任务不计入，错误原文不展示。</p>
+<div v-if="stats.failureReasons && Object.keys(stats.failureReasons).length" class="metrics">
+<div class="metric" v-for="(count,reason) in stats.failureReasons" :key="reason"><small>{{reason}}</small><strong>{{count}}</strong></div></div>
+<p v-else>暂无已分类的失败记录。</p>
+</section>
+<section class="block">
+<h2>当前保留的任务状态</h2>
+<p class="hint">Redis 最新状态快照（终态约 1 小时）。终态按完成时间、进行中按创建时间筛选，非完整历史或工作流执行次数。无有效时间的任务排除 {{stats.retainedTasks.undatedExcluded}} 个。</p>
+<div class="metrics"><div class="metric"><small>任务快照</small><strong>{{stats.retainedTasks.observed}}</strong></div><div class="metric"><small>成功率（仅已知终态）</small><strong>{{percent(stats.retainedTasks.success)}}</strong><small>{{fraction(stats.retainedTasks.success)}}</small></div><div class="metric"><small>有工具轨迹的任务 / 快照</small><strong>{{stats.retainedTasks.traceTasks}} / {{stats.retainedTasks.observed}}</strong></div></div>
+<div class="table-wrap"><table><thead><tr><th>成功</th><th>失败</th><th>超时</th><th>处理中</th><th>待处理</th></tr></thead><tbody><tr><td>{{stats.retainedTasks.counts.SUCCESS}}</td><td>{{stats.retainedTasks.counts.FAILED}}</td><td>{{stats.retainedTasks.counts.TIMEOUT}}</td><td>{{stats.retainedTasks.counts.PROCESSING}}</td><td>{{stats.retainedTasks.counts.PENDING}}</td></tr></tbody></table></div>
+<h3>任务关联轨迹</h3><p class="hint">只汇总上方任务仍保留的最近 200 条轨迹 / 任务（约一小时留存）。轨迹无独立时间戳，可能包含该任务早前轮次；成功率、耗时不含任务内缓存或去重命中。</p>
+<p>平均生成耗时：{{latency(stats.retainedTasks.latency.generation)}}（仅同时保留有效创建和完成时间的终态）。</p>
+<div class="table-wrap"><table><thead><tr><th>调用类别</th><th>有效返回</th><th>空结果</th><th>失败</th><th>任务内缓存命中</th><th>去重命中</th><th>有效率（有效 / 实际调用）</th><th>平均耗时</th></tr></thead><tbody><tr><td>模型轮次</td><td>{{stats.retainedTasks.trace.model.success}}</td><td>—</td><td>{{stats.retainedTasks.trace.model.failed}}</td><td>{{stats.retainedTasks.trace.model.task_memory}}</td><td>{{stats.retainedTasks.trace.model.duplicate}}</td><td>{{ratio(stats.retainedTasks.modelSuccess)}}</td><td>{{latency(stats.retainedTasks.latency.model)}}</td></tr><tr><td>工具调用</td><td>{{stats.retainedTasks.trace.tool.success}}</td><td>{{stats.retainedTasks.trace.tool.empty || 0}}</td><td>{{stats.retainedTasks.trace.tool.failed}}</td><td>{{stats.retainedTasks.trace.tool.task_memory}}</td><td>{{stats.retainedTasks.trace.tool.duplicate}}</td><td>{{ratio(stats.retainedTasks.toolSuccess)}}</td><td>{{latency(stats.retainedTasks.latency.tool)}}</td></tr></tbody></table></div>
+<h3>失败状态分布</h3><p class="hint">无稳定错误码的历史快照，仅按任务类型和失败状态统计，不分析或展示错误原文。</p><div class="table-wrap"><table><thead><tr><th>任务类型</th><th>失败</th><th>超时</th></tr></thead><tbody><tr v-for="(row,type) in stats.retainedTasks.failuresByTaskType" :key="type"><td>{{type}}</td><td>{{row.FAILED}}</td><td>{{row.TIMEOUT}}</td></tr></tbody></table></div>
+</section>
+<section class="block">
+<h2>用户采纳回执</h2><p class="hint">按回执完成时间统计当前保留的一任务一回执；账号注销等清理会影响留存。不是全部推荐任务的采纳率。下单意向不是实际成交。</p>
+<div class="metrics"><div class="metric" v-if="stats.acceptanceReceipts.cartConversion"><small>采纳后成功加购率</small><strong>{{percent(stats.acceptanceReceipts.cartConversion)}}</strong><small>{{fraction(stats.acceptanceReceipts.cartConversion)}}</small></div><div class="metric"><small>采纳回执</small><strong>{{stats.acceptanceReceipts.observed}}</strong></div><div class="metric"><small>加购同步确认率</small><strong>{{percent(stats.acceptanceReceipts.cartSynced)}}</strong><small>{{fraction(stats.acceptanceReceipts.cartSynced)}}</small></div></div>
+<div class="table-wrap"><table><thead><tr><th>加购</th><th>保存</th><th>下单意向</th><th>其他采纳</th></tr></thead><tbody><tr><td>{{stats.acceptanceReceipts.actions.cart}}</td><td>{{stats.acceptanceReceipts.actions.saved}}</td><td>{{stats.acceptanceReceipts.actions.order}}</td><td>{{stats.acceptanceReceipts.actions.other}}</td></tr></tbody></table></div>
+</section>
+<section class="block">
+<h2>持久搭配记录与订单关联</h2><p class="hint">按搭配记录创建日期统计现存记录的当前状态（一任务可有多条）。付款转化要求采纳后关联同一买家的已付款、未关闭订单。按记录计数，同一订单可关联多条搭配，不代表净成交额。</p>
+<div class="metrics"><div class="metric"><small>全部记录付款转化率</small><strong>{{stats.outfitRecords.overallPaidConversion ? percent(stats.outfitRecords.overallPaidConversion) : '暂无'}}</strong><small v-if="stats.outfitRecords.overallPaidConversion">{{fraction(stats.outfitRecords.overallPaidConversion)}}</small></div>
+<div class="metric"><small>采纳后付款转化率</small><strong>{{stats.outfitRecords.paidConversion ? percent(stats.outfitRecords.paidConversion) : '暂无'}}</strong><small v-if="stats.outfitRecords.paidConversion">{{fraction(stats.outfitRecords.paidConversion)}}</small></div>
+<div class="metric"><small>搭配记录</small><strong>{{stats.outfitRecords.records}}</strong></div><div class="metric"><small>记录采纳率</small><strong>{{percent(stats.outfitRecords.acceptance)}}</strong><small>{{fraction(stats.outfitRecords.acceptance)}}</small></div><div class="metric"><small>采纳记录当前关联订单比例</small><strong>{{percent(stats.outfitRecords.orderLinkage)}}</strong><small>{{fraction(stats.outfitRecords.orderLinkage)}}</small></div><div class="metric"><small>去重关联订单数</small><strong>{{stats.outfitRecords.distinctLinkedOrders}}</strong></div></div>
+<div class="table-wrap"><table><thead><tr><th>采纳记录</th><th>未采纳</th><th>未操作</th><th>其他状态</th><th>采纳且关联订单</th></tr></thead><tbody><tr><td>{{stats.outfitRecords.accepted}}</td><td>{{stats.outfitRecords.notAccepted}}</td><td>{{stats.outfitRecords.unacted}}</td><td>{{stats.outfitRecords.records-stats.outfitRecords.accepted-stats.outfitRecords.notAccepted-stats.outfitRecords.unacted}}</td><td>{{stats.outfitRecords.orderLinked}}</td></tr></tbody></table></div>
+</section>
+</template>
+<section class="block"><h2>固定数据规则评测</h2><p class="hint">合成固定用例，实时运行确定性商城推荐规则（预算、风格、场景）；未调用模型或真实商品数据，不代表模型推荐准确率或用户满意度，不受日期筛选影响。</p><button @click="evaluate" :disabled="evalBusy">{{evalBusy?'执行中…':'运行固定评测'}}</button><p v-if="evalError" role="alert" class="error">{{evalError}}</p><template v-if="evaluation"><p role="status">数据集 {{evaluation.dataset}} · 通过 {{evaluation.passed}} / {{evaluation.total}}</p>
+<p v-if="evaluation.metrics" class="hint">两个入口各三轮固定对话，按实际输出的搭配统计。整套商品相同计为重复，未生成结果的轮次计为用例失败。</p><div v-if="evaluation.metrics" class="metrics"><div class="metric" v-for="metric in evaluation.metrics" :key="metric.name"><small>{{metric.name}}</small><strong>{{percent(metric)}}</strong><small>{{fraction(metric)}}</small></div></div>
+<div class="table-wrap"><table><thead><tr><th>用例</th><th>预期</th><th>实际</th><th>结果</th></tr></thead><tbody><tr v-for="c in evaluation.cases" :key="c.id"><td>{{c.name}}</td><td>{{display(c.expected)}}</td><td>{{display(c.actual)}}</td><td><span class="tag" :class="{fail:!c.passed}">{{c.passed?'通过':'失败'}}</span></td></tr></tbody></table></div></template></section>
+</main></div>
+<script src="js/vue.js"></script><script src="js/axios.min.js"></script><script src="js/agent-stats.js"></script>
+</body></html>

@@ -103,6 +103,10 @@ class QwenVtonClient:
         # 千问 aitryon-plus 要求：最大边 ≤ 4096，最小边 ≥ 150，文件大小 5kb-5mb
         image_bytes = await self._preprocess_image_size(image_bytes, tag)
 
+        if tag in ('person',):
+            from shared.model_client.image_edit_vton import image_data_url
+            return image_data_url(image_bytes)
+
         # 1. 优先走 OSS（配置完整时）
         if self.oss_uploader is not None:
             try:
@@ -280,7 +284,7 @@ class QwenVtonClient:
         }
         resp = await self._client.post(url, headers=self._build_headers(), json=payload)
         if resp.status_code != 200:
-            logger.error("创建试衣任务失败: status=%s, body=%s", resp.status_code, resp.text[:300])
+            logger.error("创建试衣任务失败: status=%s", resp.status_code)
             record_vton_call(status="failed", stage="create", duration_seconds=time.monotonic() - _start)
             return None
         data = resp.json()

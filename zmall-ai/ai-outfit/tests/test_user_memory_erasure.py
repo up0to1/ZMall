@@ -88,9 +88,13 @@ class UserMemoryErasureTest(unittest.TestCase):
 
         with patch.object(internal_account, "get_redis", new=AsyncMock(return_value=redis)), \
                 patch.object(internal_account, "get_qdrant_searcher", new=AsyncMock(return_value=searcher)), \
+                patch.object(internal_account, "PhotoSessionService") as photo_service, \
                 patch.object(internal_account, "delete_user_memories") as purge:
+            photo_service.return_value.clear_photo = AsyncMock()
             result = asyncio.run(internal_account.erase_user_memory(42, request))
 
+        photo_service.assert_called_once_with(redis)
+        photo_service.return_value.clear_photo.assert_awaited_once_with(42)
         self.assertEqual(result, {"deleted": True})
         self.assertEqual(redis.set.await_args_list, [
             call("account:erased:42", "1"),

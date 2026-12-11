@@ -1,5 +1,6 @@
 import unittest
 import asyncio
+from datetime import datetime
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, Mock, patch
 from qdrant_client import QdrantClient
@@ -138,6 +139,7 @@ class LongTermMemoryMetadataTests(unittest.TestCase):
                 consumer._indexer.index_behavior.return_value = indexed
                 redis = AsyncMock()
                 redis.exists.return_value = erased
+                redis.get.return_value = None
                 lock = MagicMock()
                 lock.__aenter__.return_value = acquired
                 channel = Mock()
@@ -209,7 +211,9 @@ class LongTermMemoryMetadataTests(unittest.TestCase):
                 "task_id": str(day), "scene_desc": "工作面试" if day <= 2 else "周末散步",
                 "timestamp": f"2026-11-{day:02d}", "season": "winter"})
         store = UserEpisodeStore(_FakeWrapper(client))
-        with patch("app.services.agent_service.get_user_episode_store", AsyncMock(return_value=store)):
+        with patch("app.services.agent_service.get_user_episode_store", AsyncMock(return_value=store)), patch(
+            "app.services.memory_management.get_personalization_enabled", AsyncMock(return_value=True)
+        ):
             recall = AgentService(redis=AsyncMock())._load_recent_episodes
             matches = asyncio.run(recall(7, scene_desc="明天去面试", season="winter"))
             self.assertEqual([e["task_id"] for e in matches], ["2", "1"])
@@ -336,7 +340,7 @@ class LongTermMemoryMetadataTests(unittest.TestCase):
         client.points["active"] = SimpleNamespace(
             id="active",
             payload={
-                "user_id": 7, "type": "CART_ADD", "timestamp": "2026-09-18T10:00:00",
+                "user_id": 7, "type": "CART_ADD", "timestamp": datetime.now().isoformat(),
                 "style_tags": ["休闲"], "color": "黑色", "price": 100,
                 "status": "active", "confidence": 1.0, "is_cross_gender": False,
             },
@@ -368,7 +372,7 @@ class LongTermMemoryMetadataTests(unittest.TestCase):
         client.points["active"] = SimpleNamespace(
             id="active",
             payload={
-                "user_id": 7, "type": "CART_ADD", "timestamp": "2026-09-18T10:00:00",
+                "user_id": 7, "type": "CART_ADD", "timestamp": datetime.now().isoformat(),
                 "style_tags": ["休闲"], "color": "黑色", "price": 100,
                 "status": "active", "confidence": 1.0, "is_cross_gender": False,
             },
@@ -377,7 +381,7 @@ class LongTermMemoryMetadataTests(unittest.TestCase):
         client.points["old"] = SimpleNamespace(
             id="old",
             payload={
-                "user_id": 7, "type": "CART_ADD", "timestamp": "2026-09-18T10:00:00",
+                "user_id": 7, "type": "CART_ADD", "timestamp": datetime.now().isoformat(),
                 "style_tags": ["正式"], "color": "红色", "price": 999,
                 "status": "superseded", "confidence": 1.0, "is_cross_gender": False,
             },

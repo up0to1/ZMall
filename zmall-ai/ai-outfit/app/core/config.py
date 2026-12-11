@@ -33,6 +33,10 @@ class Settings(BaseSettings):
     # 与 Java 侧 shared-rabbitmq.yaml 的 virtual-host 保持一致（默认 /hmall）
     rabbitmq_vhost: str = "/hmall"
     user_behavior_consumer_enabled: bool = True
+    # Independent item projection reconciliation; automatic repair never calls embedding.
+    item_sync_reconcile_enabled: bool = False
+    item_sync_reconcile_repair_enabled: bool = False
+    item_sync_reconcile_interval_seconds: int = 3600
     user_behavior_cloud_embedding_enabled: bool = False
 
     # ===== MySQL（对账脚本 reconcile_mysql_qdrant.py 使用，主流程不依赖）=====

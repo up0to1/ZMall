@@ -131,7 +131,9 @@ public class AuthGlobalFilter implements GlobalFilter, Ordered {
         // through to merchant authorization or a source/store capability check.
         if ("/users/admin".equals(path) || path.startsWith("/users/admin/")
                 || "/shop/admin".equals(path) || path.startsWith("/shop/admin/")
-                || path.startsWith("/items/admin/legacy-returns/platform/")) {
+                || path.startsWith("/items/admin/legacy-returns/platform/")
+                || "/api/v1/outfit/agent/platform-stats".equals(path)
+                || path.startsWith("/api/v1/outfit/agent/platform-stats/")) {
             return filterPlatformAdmin(exchange, chain, request);
         }
 

@@ -54,8 +54,8 @@ class PlatformStatsApiTest(unittest.TestCase):
 
     def test_admin_receives_only_aggregate(self):
         self.java._call.side_effect = [self.response(3), self.response({
-            "records": 4, "accepted": 2, "notAccepted": 1, "unacted": 1,
-            "orderLinked": 1, "distinctLinkedOrders": 1, "paidRecords": 1, "private": "excluded"})]
+            "records": "4", "accepted": "2", "notAccepted": "1", "unacted": "1",
+            "orderLinked": "1", "distinctLinkedOrders": "1", "paidRecords": "1", "private": "excluded"})]
         response = self.client.get(self.url, params=self.params, headers={"test-role": "3"})
         self.assertEqual(response.status_code, 200, response.text)
         records = response.json()["outfitRecords"]
@@ -64,6 +64,15 @@ class PlatformStatsApiTest(unittest.TestCase):
         self.assertEqual(records["paidConversion"], {"numerator": 1, "denominator": 2, "rate": .5})
         self.assertEqual(records["overallPaidConversion"], {"numerator": 1, "denominator": 4, "rate": .25})
         self.assertNotIn("private", response.text)
+
+    def test_malformed_aggregate_is_not_reported_as_valid(self):
+        for invalid in (True, -1, "-1", "1.5", " 2 ", "9223372036854775808", None):
+            with self.subTest(invalid=invalid):
+                self.java._call.side_effect = [self.response(3), self.response({
+                    "records": "4", "accepted": invalid, "notAccepted": "1", "unacted": "1",
+                    "orderLinked": "1", "distinctLinkedOrders": "1", "paidRecords": "1"})]
+                response = self.client.get(self.url, params=self.params, headers={"test-role": "3"})
+                self.assertEqual(response.status_code, 503)
 
     def test_evaluation_has_separate_guard_no_real_clients(self):
         self.java._call.return_value = self.response(3)

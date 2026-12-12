@@ -11,6 +11,13 @@ from app.services.platform_stats import collect_platform_stats, validate_range
 router = APIRouter(prefix="/api/v1/outfit/agent/platform-stats", tags=["platform-outfit-stats"])
 
 
+def _java_count(value: object) -> int | None:
+    # The Java service serializes SQL COUNT (Long) as a string to preserve precision.
+    if isinstance(value, str) and len(value) <= 19 and value.isascii() and value.isdecimal():
+        value = int(value)
+    return value if type(value) is int and 0 <= value < (1 << 63) else None
+
+
 async def require_platform_admin(request: Request):
     actor = getattr(request.state, "user_id", None)
     if type(actor) is not int or actor <= 0 or getattr(request.state, "user_role", None) != 3:
@@ -48,17 +55,17 @@ async def platform_stats(start: date, end: date, actor: int = Depends(require_pl
             raise RuntimeError("outfit records unavailable")
         data = response.json()
         fields = ("records", "accepted", "notAccepted", "unacted", "orderLinked", "distinctLinkedOrders")
-        if any(type(data.get(field)) is not int or data[field] < 0 for field in fields):
-            raise ValueError("invalid aggregate")
         # Allow-list: never forward row-level data or accidental extra fields.
-        records = {field: data[field] for field in fields}
+        records = {field: _java_count(data.get(field)) for field in fields}
+        if any(count is None for count in records.values()):
+            raise ValueError("invalid aggregate")
         total, accepted = records["records"], records["accepted"]
         records["acceptance"] = {"numerator": accepted, "denominator": total,
                                  "rate": accepted / total if total else None}
         records["orderLinkage"] = {"numerator": records["orderLinked"], "denominator": accepted,
                                    "rate": records["orderLinked"] / accepted if accepted else None}
-        paid = data.get("paidRecords")
-        if type(paid) is int and 0 <= paid <= records["orderLinked"] <= accepted <= total:
+        paid = _java_count(data.get("paidRecords"))
+        if paid is not None and paid <= records["orderLinked"] <= accepted <= total:
             records["paidConversion"] = {"numerator": paid, "denominator": accepted,
                                          "rate": paid / accepted if accepted else None}
             records["overallPaidConversion"] = {"numerator": paid, "denominator": total,

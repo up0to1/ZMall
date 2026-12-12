@@ -18,6 +18,9 @@ import java.util.stream.Collectors;
 @Service
 @RequiredArgsConstructor
 public class StorePackageService {
+ private static final String PACKAGE_SUMMARY = "SELECT id,order_id AS orderId,merchant_id AS merchantId,"
+         + "status,paid_amount AS paidAmount,refunded_amount AS refundedAmount,"
+         + "logistics_company AS logisticsCompany,logistics_number AS logisticsNumber FROM order_store_package";
  @org.springframework.beans.factory.annotation.Autowired(required=false)
  private SalesFactLedger salesFacts;
  @org.springframework.beans.factory.annotation.Autowired
@@ -35,19 +38,62 @@ public class StorePackageService {
   Order order=lock(orderId);
   authorize(order,merchant);
   initialize(order);
-  List<Map<String,Object>> result=jdbc.queryForList("SELECT id,order_id AS orderId,merchant_id AS merchantId,status,paid_amount AS paidAmount,refunded_amount AS refundedAmount,logistics_company AS logisticsCompany,logistics_number AS logisticsNumber FROM order_store_package WHERE order_id=?"+(merchant?" AND merchant_id=?":""),merchant?new Object[]{orderId,UserContext.getUser()}:new Object[]{orderId});
+  List<Map<String,Object>> result=jdbc.queryForList(PACKAGE_SUMMARY+" WHERE order_id=?"+(merchant?" AND merchant_id=?":""),merchant?new Object[]{orderId,UserContext.getUser()}:new Object[]{orderId});
   for(Map<String,Object> row:result)row.put("items",details.lambdaQuery().eq(OrderDetail::getOrderId,orderId).eq(OrderDetail::getMerchantId,row.get("merchantId")).list());
+  addSupportDetails(result, !merchant);
+  return result;
+ }
+
+ /** Orders and their lines come from the buyer-scoped page query. */
+ public Map<Long,List<Map<String,Object>>> existingForBuyerPage(Map<Long,List<OrderDetail>> pageLines) {
+  if (pageLines.isEmpty()) return Collections.emptyMap();
+  String placeholders = String.join(",", Collections.nCopies(pageLines.size(), "?"));
+  List<Map<String,Object>> packages = jdbc.queryForList(PACKAGE_SUMMARY
+          + " WHERE order_id IN (" + placeholders + ") ORDER BY id", pageLines.keySet().toArray());
+  addSupportDetails(packages, true);
+  Map<Long,List<Map<String,Object>>> result = new LinkedHashMap<>();
+  for (Map<String,Object> parcel : packages) {
+   long orderId = ((Number) parcel.get("orderId")).longValue();
+   long merchantId = ((Number) parcel.get("merchantId")).longValue();
+   parcel.put("items", pageLines.get(orderId).stream()
+           .filter(line -> Objects.equals(line.getMerchantId(), merchantId)).collect(Collectors.toList()));
+   result.computeIfAbsent(orderId, id -> new ArrayList<>()).add(parcel);
+  }
   return result;
  }
  @io.seata.spring.annotation.GlobalTransactional
  @Transactional(rollbackFor=Exception.class)
  public void change(Long orderId, Long packageId, boolean merchant, String action, ShipOrderDTO shipping) {
-  Order order=lock(orderId);authorize(order,merchant);initialize(order);
+  changeChecked(orderId, packageId, merchant, action, shipping, null);
+ }
+
+ public static String buyerAftersalesAction(int status) {
+  if (status == 2) return "refund";
+  if (status == 3 || status == 8) return "return";
+  if (status == 7) return "cancel-return";
+  return "";
+ }
+
+ @io.seata.spring.annotation.GlobalTransactional
+ @Transactional(rollbackFor=Exception.class)
+ public void buyerAftersales(Long orderId, Long packageId, String action, int expectedStatus) {
+  if (action == null || action.isBlank() || !action.equals(buyerAftersalesAction(expectedStatus)))
+   throw new CheckoutException(409,"AFTERSALES_STATE_CHANGED","请刷新本人订单后重试");
+  changeChecked(orderId, packageId, false, action, null, expectedStatus);
+ }
+
+ private void changeChecked(Long orderId, Long packageId, boolean merchant, String action, ShipOrderDTO shipping,
+                            Integer expectedStatus) {
+  Order order=lock(orderId);authorize(order,merchant);
+  if (expectedStatus == null) initialize(order);
+  else if (Integer.valueOf(1).equals(order.getUserDeleted())) throw new ForbiddenException("无权操作订单");
   List<Map<String,Object>> rows=jdbc.queryForList("SELECT * FROM order_store_package WHERE order_id=? AND id=? FOR UPDATE",orderId,packageId);
   if(rows.isEmpty())throw new BadRequestException("包裹不存在");
   Map<String,Object> row=rows.get(0);
   if(merchant&&!UserContext.getUser().equals(((Number)row.get("merchant_id")).longValue()))throw new ForbiddenException("无权操作其他店铺包裹");
   int state=((Number)row.get("status")).intValue(), next;
+  if (expectedStatus != null && state != expectedStatus)
+   throw new CheckoutException(409,"AFTERSALES_STATE_CHANGED","请刷新本人订单后重试");
   if ("refund".equals(action) || ("approve-return".equals(action) && merchant)) {
    if (state==5) return;
    boolean unshipped=state==2;
@@ -57,6 +103,7 @@ public class StorePackageService {
    wallet.refund(order,UserContext.getUser(),amount,"order:"+orderId+":package:"+packageId);
    resolveRefundInventory(order, packageId, owner, unshipped);
    jdbc.update("UPDATE order_store_package SET status=5,refunded_amount=paid_amount WHERE id=?",packageId);
+   insertEvent(packageId, UserContext.getUser(), merchant ? "MERCHANT" : "BUYER", action, null);
    if (aggregate(orderId) == 5 && order.getCouponId() != null) {
     orderService.releaseOrderCouponAfterFullRefund(order);
    }
@@ -69,7 +116,76 @@ public class StorePackageService {
   else if("reject-return".equals(action)&&merchant){next=8;if(state!=7)throw new BadRequestException("包裹不在退货审核中");}
   else throw new BadRequestException("不支持的包裹操作");
   jdbc.update("UPDATE order_store_package SET status=?,logistics_company=COALESCE(?,logistics_company),logistics_number=COALESCE(?,logistics_number) WHERE id=?",next,shipping==null?null:shipping.getLogisticsCompany(),shipping==null?null:shipping.getLogisticsNumber(),packageId);
+  insertEvent(packageId, UserContext.getUser(), merchant ? "MERCHANT" : "BUYER", action, null);
   aggregate(orderId);
+ }
+
+ private void addSupportDetails(List<Map<String,Object>> parcels, boolean includeDisputes) {
+  if (parcels.isEmpty()) return;
+  Object[] ids = parcels.stream().map(parcel -> parcel.get("id")).toArray();
+  String filter = " WHERE package_id IN (" + String.join(",", Collections.nCopies(ids.length, "?")) + ")";
+  var events = jdbc.queryForList("SELECT package_id,action,detail,created_at AS createdAt FROM order_package_event"
+          + filter + " ORDER BY id", ids).stream()
+          .collect(Collectors.groupingBy(row -> ((Number) row.get("package_id")).longValue()));
+  var disputes = !includeDisputes ? Collections.<Long,List<Map<String,Object>>>emptyMap() :
+          jdbc.queryForList("SELECT package_id,kind,status,resolution FROM order_dispute"
+          + filter + " ORDER BY id", ids).stream()
+          .collect(Collectors.groupingBy(row -> ((Number) row.get("package_id")).longValue()));
+  for (Map<String,Object> parcel : parcels) {
+   long id = ((Number) parcel.get("id")).longValue();
+   parcel.put("events", events.getOrDefault(id, Collections.emptyList()));
+   parcel.put("disputes", disputes.getOrDefault(id, Collections.emptyList()));
+  }
+ }
+
+ @Transactional(rollbackFor=Exception.class)
+ public void track(Long orderId, Long packageId, String status) {
+  Order order = lock(orderId);
+  authorize(order, true);
+  Long actor = UserContext.getUser();
+  var statuses = jdbc.queryForList("SELECT status FROM order_store_package WHERE order_id=? AND id=? AND merchant_id=?",
+          Integer.class, orderId, packageId, actor);
+  if (statuses.size() != 1 || !Set.of(3, 4, 6, 7, 8).contains(statuses.get(0))) {
+   throw new BadRequestException("仅本店已发货包裹可登记物流");
+  }
+  var previous = jdbc.queryForList("SELECT action FROM order_package_event WHERE package_id=? "
+          + "AND action IN ('transit','out-for-delivery','delivered','delivery-exception') ORDER BY id DESC LIMIT 1",
+          String.class, packageId);
+  if (!previous.isEmpty() && status.equals(previous.get(0))) return;
+  if (previous.contains("delivered")) throw new BadRequestException("包裹已登记签收");
+  insertEvent(packageId, actor, "MERCHANT", status, null);
+ }
+
+ @Transactional(rollbackFor=Exception.class)
+ public void submitDispute(Long orderId, Long packageId, String kind, String description, String evidence) {
+  Order order = lock(orderId);
+  authorize(order, false);
+  var statuses = jdbc.queryForList("SELECT status FROM order_store_package WHERE order_id=? AND id=?",
+          Integer.class, orderId, packageId);
+  if (statuses.size() != 1 || Integer.valueOf(1).equals(order.getUserDeleted()) ||
+          Set.of(1, 9).contains(statuses.get(0))) {
+   throw new BadRequestException("仅已付款的本人包裹可发起申诉");
+  }
+  Long actor = UserContext.getUser();
+  int inserted = jdbc.update("INSERT IGNORE INTO order_dispute(package_id,buyer_id,kind,description,evidence) VALUES(?,?,?,?,?)",
+          packageId, actor, kind, description, evidence);
+  if (inserted == 0) throw new BadRequestException("此包裹已提交同类申诉");
+  insertEvent(packageId, actor, "BUYER", "dispute-open", kind);
+ }
+
+ @Transactional(rollbackFor=Exception.class)
+ public void resolveDispute(Long disputeId, Long actor, String resolution) {
+  var parcels = jdbc.queryForList("SELECT package_id FROM order_dispute WHERE id=? AND status='OPEN' FOR UPDATE",
+          Long.class, disputeId);
+  if (parcels.size() != 1) throw new BadRequestException("申诉不存在或已处理");
+  jdbc.update("UPDATE order_dispute SET status='CLOSED',resolution=?,resolved_at=NOW(6) WHERE id=?",
+          resolution, disputeId);
+  insertEvent(parcels.get(0), actor, "PLATFORM", "dispute-close", null);
+ }
+
+ private void insertEvent(Long packageId, Long actor, String actorType, String action, String detail) {
+  jdbc.update("INSERT INTO order_package_event(package_id,actor_id,actor_type,action,detail) VALUES(?,?,?,?,?)",
+          packageId, actor, actorType, action, detail);
  }
 
  private void authorizeReturn(Long orderId, long owner) {
@@ -83,12 +199,12 @@ public class StorePackageService {
  private int aggregate(Long orderId){
   List<Integer> states=jdbc.queryForList("SELECT status FROM order_store_package WHERE order_id=?",Integer.class,orderId);
   int aggregate=aggregateStatus(states);
-  jdbc.update("UPDATE `order` SET status=?,consign_time=CASE WHEN ?=3 THEN COALESCE(consign_time,NOW()) ELSE consign_time END,end_time=CASE WHEN ?=4 THEN NOW() ELSE end_time END WHERE id=?",aggregate,aggregate,aggregate,orderId);
+  jdbc.update("UPDATE `order` SET status=CASE WHEN status=6 AND ?=4 THEN 6 ELSE ? END,consign_time=CASE WHEN ?=3 THEN COALESCE(consign_time,NOW()) ELSE consign_time END,end_time=CASE WHEN ?=4 THEN NOW() ELSE end_time END WHERE id=?",aggregate,aggregate,aggregate,aggregate,orderId);
   return aggregate;
  }
  static int aggregateStatus(List<Integer> states) {
   if(states.isEmpty())throw new IllegalArgumentException("缺少包裹");
-  return states.stream().allMatch(s->s==5)?5:states.stream().allMatch(s->s==4||s==5)?4:states.stream().anyMatch(s->s==3||s==4||s==7||s==8)?3:2;
+  return states.stream().allMatch(s->s==5)?5:states.stream().allMatch(s->s==4||s==5||s==6)?4:states.stream().anyMatch(s->s==3||s==4||s==6||s==7||s==8)?3:2;
  }
  private void resolveRefundInventory(Order order, Long packageId, long owner, boolean unshipped) {
   Long orderId=order.getId();
@@ -167,9 +283,11 @@ public class StorePackageService {
   if(found.isEmpty())throw new BadRequestException("订单不存在");return orders.selectById(id);
  }
  private void authorize(Order o,boolean merchant){
-  if(!merchant){if(!UserContext.getUser().equals(o.getUserId()))throw new ForbiddenException("无权操作订单");return;}
+  Long actor = UserContext.getUser();
+  if (actor == null || actor <= 0) throw new ForbiddenException("无权操作订单");
+  if(!merchant){if(!actor.equals(o.getUserId()))throw new ForbiddenException("无权操作订单");return;}
   List<OrderDetail> lines=details.lambdaQuery().eq(OrderDetail::getOrderId,o.getId()).list();
-  if(lines.stream().noneMatch(d->UserContext.getUser().equals(d.getMerchantId())))throw new ForbiddenException("无权操作订单");
+  if(lines.stream().noneMatch(d->actor.equals(d.getMerchantId())))throw new ForbiddenException("无权操作订单");
  }
  private void initialize(Order o){
   boolean unpaidClosed = o.getCloseTime() != null && o.getPayTime() == null && Integer.valueOf(5).equals(o.getStatus());

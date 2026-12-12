@@ -107,13 +107,15 @@
                       库存待确认
                     </span>
                   </div>
-                  <div style="color:#171717;font-size:13px;font-weight:bold;margin-top:2px;">￥{{ formatPrice(it.price) }}</div>
+                  <div style="color:#171717;font-size:13px;font-weight:bold;margin-top:2px;">
+                    {{it.source === 'wardrobe' && Number(it.itemId) < 0 ? '自有衣物' : '￥' + formatPrice(it.price)}}
+                  </div>
                 </div>
                 <div class="flow-result-actions">
-                  <button v-if="!accepted && !submitting && canFeedback"
+                  <button v-if="Number(it.itemId) > 0 && !accepted && !submitting && canFeedback"
                           class="item-replace-btn"
                           @click.stop="openPickReplace(idx, i)">换这个</button>
-                  <a v-if="it.itemId" href="javascript:void(0)" class="btn-link" style="font-size:12px;"
+                  <a v-if="Number(it.itemId) > 0" href="javascript:void(0)" class="btn-link" style="font-size:12px;"
                      @click.stop="goItemDetail(it.itemId)">查看商品</a>
                 </div>
               </div>
@@ -164,15 +166,16 @@
         <div style="display:flex;gap:12px;flex-wrap:wrap;margin-bottom:10px;">
           <!-- 满意或未表态：加购/下单 -->
           <template v-if="attitude !== 'unsatisfied'">
-            <button class="btn-secondary" :disabled="satisfiedIndex === null || submitting" @click="handleAction('cart')">
+            <button class="btn-secondary" :disabled="!hasCatalogItems || submitting" @click="handleAction('cart')">
               加购整套
             </button>
-            <button class="btn-primary" :disabled="satisfiedIndex === null || submitting" @click="handleAction('order')">
+            <button class="btn-primary" :disabled="!hasCatalogItems || submitting" @click="handleAction('order')">
               立即下单
             </button>
           </template>
+          <p v-if="attitude !== 'unsatisfied' && satisfiedIndex !== null && !hasCatalogItems">本套使用自有衣物，无需购买。</p>
           <!-- 不满意：反馈调整 + 重新搭配 -->
-          <template v-else>
+          <template v-if="attitude === 'unsatisfied'">
             <button v-if="canFeedback" class="btn-primary" @click="openFeedback">
               💬 反馈调整（第 {{ round }} / {{ maxRounds }} 轮）
             </button>
@@ -254,7 +257,7 @@
             基于身体档案（身高 {{ bodyProfile && bodyProfile.height }}cm /
             体重 {{ bodyProfile && bodyProfile.weight }}kg）推荐如下尺码，可手动调整：
           </div>
-          <div v-for="it in (outfits[satisfiedIndex] || {}).items || []" :key="it.itemId"
+          <div v-for="it in selectedCatalogItems" :key="it.itemId"
                style="display:flex;align-items:center;gap:12px;padding:10px;border-bottom:1px solid #f0f0f0;">
             <img :src="it.image" alt="" style="width:48px;height:48px;object-fit:cover;border-radius:4px;"/>
             <div style="flex:1;font-size:13px;">
@@ -400,6 +403,10 @@ new Vue({
     userSizeChoices: {},         // 用户在弹窗中修改后的尺码 {itemId: 'L'}
   },
   computed: {
+    selectedCatalogItems() {
+      return ((this.outfits[this.satisfiedIndex] || {}).items || []).filter(it => Number(it.itemId) > 0);
+    },
+    hasCatalogItems() { return this.selectedCatalogItems.length > 0; },
     userId() { return util.getUserId(); },
     hasUserPhoto() { return util.hasUserPhoto(); },  // 场景 B 判定
     banner() {
@@ -638,7 +645,7 @@ new Vue({
         const idx = this._pendingOrderJump;
         this._pendingOrderJump = null;
         const items = ((this.outfits || [])[idx] || {}).items || [];
-        const addable = items.filter(it => it.itemId);
+        const addable = items.filter(it => Number(it.itemId) > 0);
         if (addable.length > 0) {
           this.goOrderConfirm(addable);
         }
@@ -757,7 +764,7 @@ new Vue({
     async directAction(action) {
       const actionText = action === 'cart' ? '加购整套' : '立即下单';
       const items = (this.outfits[this.satisfiedIndex] || {}).items || [];
-      const addable = items.filter(it => it.itemId);
+      const addable = items.filter(it => Number(it.itemId) > 0);
       if (addable.length === 0) {
         util.toast('无可加购商品（缺少商品 ID）', 'info');
         return;
@@ -776,7 +783,7 @@ new Vue({
     // 立即下单：把搭配单品写入结算缓存（selectedCarts）后直接跳转订单确认页
     // order-confirm.html 从 localStorage.selectedCarts 读取 {itemId, num} 提交订单
     goOrderConfirm(items) {
-      const selected = (items || []).filter(it => it.itemId).map(it => ({
+      const selected = (items || []).filter(it => Number(it.itemId) > 0).map(it => ({
         itemId: it.itemId,
         skuId: it.skuId,
         fromOutfit: true,
@@ -832,7 +839,7 @@ new Vue({
       // P0-1 尺码推荐（US-AT-48）：调 /items/size-chart/recommend-batch 拉推荐尺码
       // 弹窗让用户确认/修改尺码后再调 accept
       const items = (this.outfits[this.satisfiedIndex] || {}).items || [];
-      const itemIds = items.map(it => it.itemId).filter(id => id != null);
+      const itemIds = items.map(it => it.itemId).filter(id => Number(id) > 0);
       if (this.bodyProfile && itemIds.length > 0) {
         this.sizeDialogAction = action;
         this.sizeDialogLoading = true;

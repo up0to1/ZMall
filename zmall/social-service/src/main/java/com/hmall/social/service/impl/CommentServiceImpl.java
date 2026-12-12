@@ -8,6 +8,12 @@ import com.hmall.api.dto.CommentCreateDTO;
 import com.hmall.api.dto.CommentReplyDTO;
 import com.hmall.api.dto.ItemDTO;
 import com.hmall.api.client.ItemClient;
+import com.hmall.api.client.TradeClient;
+import com.hmall.api.dto.ReviewReceiptDTO;
+import com.hmall.api.dto.VerifiedReviewDTO;
+import com.hmall.common.exception.CommonException;
+import java.util.Objects;
+import org.springframework.dao.DuplicateKeyException;
 import com.hmall.api.vo.CommentStatsVO;
 import com.hmall.api.vo.CommentVO;
 import com.hmall.common.exception.BadRequestException;
@@ -27,7 +33,6 @@ import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.function.Function;
 import java.util.stream.Collectors;
 
 @Slf4j
@@ -37,21 +42,71 @@ public class CommentServiceImpl implements ICommentService {
 
     private final CommentMapper commentMapper;
     private final ItemClient itemClient;
+    private final TradeClient tradeClient;
+    private final ReviewMediaService media;
     private static final DateTimeFormatter FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
 
     @Override
-    @Transactional(rollbackFor = Exception.class)
     public void createComment(Long userId, CommentCreateDTO dto) {
-        Comment comment = new Comment();
-        comment.setItemId(dto.getItemId());
-        comment.setOrderId(dto.getOrderId());
-        comment.setUserId(userId);
-        comment.setContent(dto.getContent());
-        comment.setRating(dto.getRating() != null ? dto.getRating() : 5);
-        comment.setImages(dto.getImages());
-        comment.setIsHidden(0);
-        commentMapper.insert(comment);
-        log.info("用户评价提交成功: userId={}, itemId={}, orderId={}", userId, dto.getItemId(), dto.getOrderId());
+        ReviewMediaService.requireBuyer(userId);
+        if (!Objects.equals(userId, UserContext.getUser())) throw new ForbiddenException("身份无效");
+        media.normalize(dto);
+        // Do not hold a social DB transaction while trade checks fulfillment and commits the review.
+        tradeClient.submitReview(dto);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void saveVerified(Long userId, VerifiedReviewDTO dto) {
+        ReviewMediaService.requireBuyer(userId);
+        List<String> paths = media.normalize(dto);
+        if (!Objects.equals(userId, UserContext.getUser())) throw new ForbiddenException("身份无效");
+        if (dto.getMerchantId() == null || dto.getMerchantId() <= 0 || dto.getItemName() == null) {
+            throw new BadRequestException("订单商家快照无效");
+        }
+        Comment existing = findLine(dto.getOrderDetailId());
+        if (existing != null) {
+            requireSameReview(existing, userId, dto);
+            return;
+        }
+        Comment comment = new Comment()
+                .setOrderId(dto.getOrderId()).setItemId(dto.getItemId()).setOrderDetailId(dto.getOrderDetailId())
+                .setMerchantId(dto.getMerchantId()).setSkuId(dto.getSkuId()).setItemName(dto.getItemName()).setUserId(userId)
+                .setContent(dto.getContent()).setRating(dto.getRating()).setImages(dto.getImages()).setIsHidden(0);
+        try {
+            commentMapper.insert(comment);
+        } catch (DuplicateKeyException duplicate) {
+            // The unique line constraint guarantees a single committed row. Retry can then reconcile.
+            throw new CommonException("评价已提交或正在处理，请刷新订单后重试", 409);
+        }
+        media.claim(userId, comment.getId(), paths);
+    }
+
+    private Comment findLine(Long lineId) {
+        return commentMapper.selectOne(new LambdaQueryWrapper<Comment>().eq(Comment::getOrderDetailId, lineId));
+    }
+
+    private void requireSameReview(Comment existing, Long userId, VerifiedReviewDTO dto) {
+        if (!Objects.equals(userId, existing.getUserId()) || !Objects.equals(dto.getOrderId(), existing.getOrderId())
+                || !Objects.equals(dto.getItemId(), existing.getItemId()) || !Objects.equals(dto.getMerchantId(), existing.getMerchantId())
+                || !Objects.equals(dto.getSkuId(), existing.getSkuId())
+                || !Objects.equals(dto.getContent(), existing.getContent()) || !Objects.equals(dto.getRating(), existing.getRating())
+                || !Objects.equals(dto.getImages(), existing.getImages())) {
+            throw new CommonException("该明细已经评价，请刷新订单", 409);
+        }
+    }
+
+    @Override
+    public List<ReviewReceiptDTO> orderReviews(Long userId, Long orderId) {
+        ReviewMediaService.requireBuyer(userId);
+        return commentMapper.selectList(new LambdaQueryWrapper<Comment>()
+                .eq(Comment::getUserId, userId).eq(Comment::getOrderId, orderId)
+                .select(Comment::getOrderDetailId, Comment::getItemId)).stream().map(comment -> {
+            ReviewReceiptDTO receipt = new ReviewReceiptDTO();
+            receipt.setOrderDetailId(comment.getOrderDetailId());
+            receipt.setItemId(comment.getItemId());
+            return receipt;
+        }).collect(Collectors.toList());
     }
 
     @Override
@@ -59,31 +114,28 @@ public class CommentServiceImpl implements ICommentService {
         LambdaQueryWrapper<Comment> wrapper = new LambdaQueryWrapper<Comment>()
                 .eq(Comment::getItemId, itemId)
                 .eq(Comment::getIsHidden, 0)
-                .orderByDesc(Comment::getCreateTime);
-        Page<Comment> commentPage = commentMapper.selectPage(new Page<>(page, size), wrapper);
-        return toVOPage(commentPage);
+                .orderByDesc(Comment::getCreateTime, Comment::getId);
+        Page<Comment> commentPage = commentMapper.selectPage(new Page<>(Math.max(1, page), Math.max(1, Math.min(100, size))), wrapper);
+        return toVOPage(commentPage, false);
     }
 
     @Override
     public PageDTO<CommentVO> queryAllComments(int page, int size, String content) {
-        List<Long> itemIds = currentMerchantItemIds();
-        if (itemIds.isEmpty()) {
-            return PageDTO.empty(0L, 0L);
-        }
-        LambdaQueryWrapper<Comment> wrapper = new LambdaQueryWrapper<Comment>()
-                .in(Comment::getItemId, itemIds)
+        LambdaQueryWrapper<Comment> wrapper = merchantScope()
                 .apply(StrUtil.isNotBlank(content), "LOCATE({0}, content) > 0", content)
                 .orderByDesc(Comment::getCreateTime, Comment::getId);
-        Page<Comment> commentPage = commentMapper.selectPage(new Page<>(page, size), wrapper);
-        return toVOPage(commentPage);
+        Page<Comment> commentPage = commentMapper.selectPage(new Page<>(Math.max(1, page), Math.max(1, Math.min(100, size))), wrapper);
+        return toVOPage(commentPage, true);
     }
 
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void replyComment(Long commentId, CommentReplyDTO dto) {
+        if (dto == null || dto.getReply() == null || dto.getReply().isBlank() || dto.getReply().strip().length() > 200)
+            throw new BadRequestException("请输入1–200字回复内容");
         requireOwnComment(commentId);
         commentMapper.updateById(new Comment().setId(commentId)
-                .setReply(dto.getReply()).setReplyTime(LocalDateTime.now()));
+                .setReply(dto.getReply().strip()).setReplyTime(LocalDateTime.now()));
         log.info("商家回复评价: commentId={}", commentId);
     }
 
@@ -106,7 +158,18 @@ public class CommentServiceImpl implements ICommentService {
         if (merchantId == null) {
             throw new ForbiddenException("缺少商家身份");
         }
-        return itemClient.queryItemIdsByCreater(merchantId);
+        List<Long> result = itemClient.queryItemIdsByCreater(merchantId);
+        if (result == null) throw new CommonException("商品服务暂不可用", 503);
+        return result;
+    }
+
+    private LambdaQueryWrapper<Comment> merchantScope() {
+        Long merchant = UserContext.getUser();
+        List<Long> legacyItems = currentMerchantItemIds();
+        return new LambdaQueryWrapper<Comment>().and(scope -> {
+            scope.eq(Comment::getMerchantId, merchant);
+            if (!legacyItems.isEmpty()) scope.or(legacy -> legacy.isNull(Comment::getMerchantId).in(Comment::getItemId, legacyItems));
+        });
     }
 
     private void requireOwnComment(Long commentId) {
@@ -114,7 +177,9 @@ public class CommentServiceImpl implements ICommentService {
         if (comment == null) {
             throw new BadRequestException("评价不存在");
         }
-        if (!currentMerchantItemIds().contains(comment.getItemId())) {
+        Long merchant = UserContext.getUser();
+        if (merchant == null || (comment.getMerchantId() != null ? !merchant.equals(comment.getMerchantId())
+                : !currentMerchantItemIds().contains(comment.getItemId()))) {
             throw new ForbiddenException("无权管理该评价");
         }
     }
@@ -122,12 +187,8 @@ public class CommentServiceImpl implements ICommentService {
     @Override
     public CommentStatsVO getCommentStats() {
         CommentStatsVO stats = new CommentStatsVO();
-        List<Long> itemIds = currentMerchantItemIds();
-        if (itemIds.isEmpty()) {
-            return stats;
-        }
         LocalDateTime todayStart = LocalDate.now().atStartOfDay();
-        LambdaQueryWrapper<Comment> scope = new LambdaQueryWrapper<Comment>().in(Comment::getItemId, itemIds);
+        LambdaQueryWrapper<Comment> scope = merchantScope();
         stats.setTotalComments(commentMapper.selectCount(scope));
         stats.setTodayNew(commentMapper.selectCount(scope.clone().ge(Comment::getCreateTime, todayStart)));
         stats.setPendingReply(commentMapper.selectCount(scope.clone().isNull(Comment::getReply)));
@@ -138,7 +199,7 @@ public class CommentServiceImpl implements ICommentService {
         return stats;
     }
 
-    private PageDTO<CommentVO> toVOPage(Page<Comment> commentPage) {
+    private PageDTO<CommentVO> toVOPage(Page<Comment> commentPage, boolean merchant) {
         List<Comment> records = commentPage.getRecords();
         // 批量查询商品名称
         Set<Long> itemIds = records.stream()
@@ -146,7 +207,7 @@ public class CommentServiceImpl implements ICommentService {
                 .filter(id -> id != null)
                 .collect(Collectors.toSet());
         Map<Long, String> itemNameMap = Map.of();
-        if (!itemIds.isEmpty()) {
+        if (merchant && !itemIds.isEmpty()) {
             try {
                 List<ItemDTO> items = itemClient.queryItemByIds(itemIds);
                 if (items != null) {
@@ -162,15 +223,14 @@ public class CommentServiceImpl implements ICommentService {
             CommentVO vo = new CommentVO();
             vo.setId(c.getId());
             vo.setItemId(c.getItemId());
-            vo.setItemName(finalItemNameMap.getOrDefault(c.getItemId(), "未知商品"));
-            vo.setOrderId(c.getOrderId());
-            vo.setUserId(c.getUserId());
+            if (merchant) vo.setItemName(c.getItemName() != null ? c.getItemName() : finalItemNameMap.getOrDefault(c.getItemId(), "历史商品"));
+            vo.setDisplayName("匿名买家");
             vo.setContent(c.getContent());
             vo.setRating(c.getRating());
             vo.setImages(c.getImages());
             vo.setReply(c.getReply());
             vo.setReplyTime(c.getReplyTime() != null ? c.getReplyTime().format(FORMATTER) : null);
-            vo.setIsHidden(c.getIsHidden());
+            if (merchant) vo.setIsHidden(c.getIsHidden());
             vo.setCreateTime(c.getCreateTime() != null ? c.getCreateTime().format(FORMATTER) : null);
             return vo;
         }).collect(Collectors.toList());

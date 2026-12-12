@@ -37,6 +37,12 @@ public interface SocialClient {
 
     // ========== Comment 评价 ==========
 
+    @GetMapping("/comments/internal/order/{orderId}")
+    java.util.List<ReviewReceiptDTO> orderReviews(@PathVariable("orderId") Long orderId);
+
+    @PostMapping("/comments/internal/verified")
+    void saveVerifiedReview(@RequestBody VerifiedReviewDTO dto);
+
     @GetMapping("/comments/admin/page")
     PageDTO<CommentVO> queryCommentPage(
             @RequestParam("page") int page,

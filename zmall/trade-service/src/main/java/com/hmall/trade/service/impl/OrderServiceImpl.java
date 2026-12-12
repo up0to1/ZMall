@@ -83,6 +83,8 @@ public class OrderServiceImpl extends ServiceImpl<OrderMapper, Order> implements
     @Autowired
     private com.hmall.trade.service.StorePackageService storePackages;
     @Autowired
+    private com.hmall.trade.service.OrderReviewService orderReviews;
+    @Autowired
     private com.hmall.trade.service.TradeStoreOperatingGuard storeOperatingGuard;
 
 
@@ -1914,21 +1916,8 @@ public class OrderServiceImpl extends ServiceImpl<OrderMapper, Order> implements
      */
     @Override
     public void commentOrder(Long orderId) {
-        Long userId = UserContext.getUser();
-        Order order = getById(orderId);
-        if (order == null) {
-            throw new BizIllegalException("订单不存在");
-        }
-        if (userId == null || !userId.equals(order.getUserId())) {
-            throw new BizIllegalException("无权评价其他用户订单");
-        }
-        if (order.getStatus() != 4) {
-            throw new BizIllegalException("只有交易成功的订单可以评价");
-        }
-        order.setStatus(6); // 已评价
-        order.setCommentTime(LocalDateTime.now());
-        updateById(order);
-        log.info("订单评价成功: orderId={}", orderId);
+        if (orderReviews == null) throw new BizIllegalException("评价状态服务不可用");
+        orderReviews.complete(orderId);
     }
 
     /**
@@ -2015,18 +2004,31 @@ public class OrderServiceImpl extends ServiceImpl<OrderMapper, Order> implements
     }
 
     @Override
-    public PageDTO<MerchantOrderVO> queryUserOrderPage(Long userId, int page, int size, Integer status) {
+    public PageDTO<MerchantOrderVO> queryUserOrderPage(Long userId, int page, int size, Integer status,
+                                                    Long orderId, LocalDate from, LocalDate through) {
+        if (page < 1 || size < 1 || size > 100 || (from != null && through != null && from.isAfter(through))) {
+            throw new BadRequestException("分页或日期范围无效");
+        }
         // 自动关闭超时未支付的订单（创建时间超过30分钟且状态仍为待付款）
         closeTimeoutOrders(userId);
 
         LambdaQueryWrapper<Order> wrapper = new LambdaQueryWrapper<>();
         wrapper.eq(Order::getUserId, userId)
                .eq(Order::getUserDeleted, 0);  // 过滤用户已删除的订单
+        if (orderId != null) wrapper.eq(Order::getId, orderId);
+        if (from != null) wrapper.ge(Order::getCreateTime, from.atStartOfDay());
+        if (through != null) wrapper.le(Order::getCreateTime, through.atTime(LocalTime.MAX));
         if (status != null) {
             wrapper.eq(Order::getStatus, status);
         }
         wrapper.orderByDesc(Order::getCreateTime);
         Page<Order> orderPage = page(new Page<>(page, size), wrapper);
+        List<Long> ids = orderPage.getRecords().stream().map(Order::getId).collect(Collectors.toList());
+        Map<Long,List<OrderDetail>> linesByOrder = ids.isEmpty() ? Collections.emptyMap() :
+                detailService.lambdaQuery().in(OrderDetail::getOrderId, ids).orderByAsc(OrderDetail::getId).list()
+                        .stream().collect(Collectors.groupingBy(OrderDetail::getOrderId));
+        Map<Long,List<Map<String,Object>>> packagesByOrder = storePackages == null ? Collections.emptyMap() :
+                storePackages.existingForBuyerPage(linesByOrder);
 
         DateTimeFormatter formatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
         List<MerchantOrderVO> list = orderPage.getRecords().stream().map(order -> {
@@ -2041,29 +2043,23 @@ public class OrderServiceImpl extends ServiceImpl<OrderMapper, Order> implements
                     .setCreateTime(order.getCreateTime() != null ? order.getCreateTime().format(formatter) : null)
                     .setPayTime(order.getPayTime() != null ? order.getPayTime().format(formatter) : null)
                     .setConsignTime(order.getConsignTime() != null ? order.getConsignTime().format(formatter) : null);
+            List<OrderDetail> lines = linesByOrder.getOrDefault(order.getId(), Collections.emptyList());
+            vo.setOrderDetails(com.hmall.common.utils.BeanUtils.copyList(lines, MerchantOrderVO.OrderDetailVO.class));
             if (order.getOrderType() != null && order.getOrderType() == 2) {
                 vo.setItemName("优惠券购买订单");
                 vo.setItemCount(1);
-            } else if (order.getOrderType() != null && order.getOrderType() == 3) {
-                // 秒杀商品订单：显示真实商品名 + [秒杀] 前缀提示
-                List<OrderDetail> details = detailService.lambdaQuery()
-                        .eq(OrderDetail::getOrderId, order.getId()).list();
-                if (details != null && !details.isEmpty()) {
-                    vo.setItemName("[秒杀] " + details.get(0).getName());
-                    vo.setItemCount(details.stream().mapToInt(OrderDetail::getNum).sum());
-                } else {
-                    vo.setItemName("[秒杀] 秒杀商品订单");
-                    vo.setItemCount(1);
-                }
             } else {
-                List<OrderDetail> details = detailService.lambdaQuery()
-                        .eq(OrderDetail::getOrderId, order.getId()).list();
-                if (details != null && !details.isEmpty()) {
-                    vo.setItemName(details.get(0).getName());
-                    vo.setItemCount(details.stream().mapToInt(OrderDetail::getNum).sum());
+                boolean seckill = Integer.valueOf(3).equals(order.getOrderType());
+                if (!lines.isEmpty()) vo.setItemName((seckill ? "[秒杀] " : "") + lines.get(0).getName());
+                else if (seckill) vo.setItemName("[秒杀] 秒杀商品订单");
+                vo.setItemCount(lines.isEmpty() && seckill ? 1 : lines.stream().mapToInt(OrderDetail::getNum).sum());
+                if (storePackages != null && !lines.isEmpty() && lines.stream().allMatch(line -> line.getMerchantId() != null)) {
+                    vo.setPackageAware(true);
+                    vo.setCrossShop(lines.stream().map(OrderDetail::getMerchantId).distinct().count() > 1);
+                    vo.setPackages(packagesByOrder.getOrDefault(order.getId(), Collections.emptyList()));
                 }
             }
-            return attachPackages(vo, false);
+            return vo;
         }).collect(Collectors.toList());
         return PageDTO.of(orderPage.getTotal(), orderPage.getPages(), list);
     }

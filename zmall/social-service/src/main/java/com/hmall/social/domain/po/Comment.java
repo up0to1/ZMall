@@ -23,6 +23,14 @@ public class Comment implements Serializable {
 
     private Long orderId;
 
+    private Long orderDetailId;
+
+    private Long merchantId;
+
+    private Long skuId;
+
+    private String itemName;
+
     private Long userId;
 
     private String content;

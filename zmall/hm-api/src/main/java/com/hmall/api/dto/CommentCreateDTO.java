@@ -14,6 +14,12 @@ public class CommentCreateDTO {
     @ApiModelProperty("订单ID")
     private Long orderId;
 
+    @ApiModelProperty("真实订单明细ID")
+    private Long orderDetailId;
+
+    @ApiModelProperty("订单SKU ID（旧明细可为空）")
+    private Long skuId;
+
     @ApiModelProperty("评价内容")
     private String content;
 

@@ -1009,6 +1009,7 @@ class AgentService:
         shop_ids: list[int] | None = None,
         note: str | None = None,
         wardrobe_item_ids: list[int] | None = None,
+        wardrobe_photo_consent: bool = False,
         cart_item_ids: list[int] | None = None,
         order_item_ids: list[int] | None = None,
         search_item_ids: list[int] | None = None,
@@ -1160,6 +1161,7 @@ class AgentService:
             shop_ids=shop_ids,
             note=note,
             wardrobe_entry_ids=wardrobe_item_ids,
+            wardrobe_photo_consent=wardrobe_photo_consent,
             cart_item_ids=cart_item_ids,
             order_item_ids=order_item_ids,
             search_item_ids=search_item_ids,
@@ -1197,6 +1199,7 @@ class AgentService:
         shop_ids: list[int] | None = None,
         note: str | None = None,
         wardrobe_entry_ids: list[int] | None = None,
+        wardrobe_photo_consent: bool = False,
         cart_item_ids: list[int] | None = None,
         order_item_ids: list[int] | None = None,
         search_item_ids: list[int] | None = None,
@@ -1283,57 +1286,32 @@ class AgentService:
             item_sources: dict[int, str] = {}
             seen_ids: set[int] = set()
 
+            wardrobe_categories = []
             if wardrobe_entry_ids:
-                try:
-                    java_client = await get_java_client()
-                    wardrobe_entries = await java_client.get_wardrobe_items_by_ids(
-                        list(wardrobe_entry_ids)
-                    )
-                    custom_image_entries = []
-                    for entry in wardrobe_entries:
-                        entry_type = entry.get("itemType")
-                        if entry_type == 1:
-                            # 商品条目：直接取 itemId
-                            item_id = entry.get("itemId")
-                            if item_id is None:
-                                continue
-                            try:
-                                item_id_int = int(item_id)
-                            except (TypeError, ValueError):
-                                continue
-                            if item_id_int in seen_ids:
-                                continue
-                            seen_ids.add(item_id_int)
-                            merged_wardrobe_item_ids.append(item_id_int)
-                            item_sources[item_id_int] = "wardrobe"
-                        elif entry_type in (2, 3):
-                            # 方案B：用户自定义图片/自拍 → CLIP 编码 + Qdrant 相似检索
-                            photo_url = entry.get("photoUrl")
-                            if photo_url:
-                                custom_image_entries.append(entry)
-                            else:
-                                logger.info("[衣橱] 自定义图片无 photoUrl，跳过: wardrobeId=%s",
-                                             entry.get("id"))
-                        else:
-                            logger.info("[衣橱] 跳过不支持类型: wardrobeId=%s, itemType=%s",
-                                         entry.get("id"), entry_type)
-
-                    # 批量处理自定义图片 → CLIP 编码 → Qdrant 相似商品召回
-                    if custom_image_entries:
-                        try:
-                            custom_item_ids = await self._resolve_custom_images_to_items(
-                                custom_image_entries, seen_ids
-                            )
-                            merged_wardrobe_item_ids.extend(custom_item_ids)
-                            for cid in custom_item_ids:
-                                item_sources[cid] = "wardrobe"
-                        except Exception as e:
-                            logger.warning("[衣橱] 自定义图片召回失败（不阻塞主流程）: %s", e)
-
-                    logger.info("[衣橱] 解析 wardrobe 条目 %d 个 → 商品 ID %d 个（含自定义图片召回）: taskId=%s",
-                                 len(wardrobe_entry_ids), len(merged_wardrobe_item_ids), task_id)
-                except Exception as e:
-                    logger.warning("[衣橱] 解析 wardrobe 条目失败（不阻塞主流程）: %s", e)
+                from shared.qdrant_client.category_mapping import CN_TO_EN
+                java_client = await get_java_client()
+                wardrobe_entries = await java_client.get_wardrobe_items_by_ids(
+                    list(wardrobe_entry_ids), user_id
+                )
+                if {str(entry.get("id")) for entry in wardrobe_entries} != {str(i) for i in wardrobe_entry_ids}:
+                    await self._on_failure(task_id, user_id, "所选衣橱条目不存在或已删除", need_deduct, stage="vton")
+                    return
+                for entry in wardrobe_entries:
+                    if entry.get("itemType") == 1 and entry.get("itemId"):
+                        item_id = int(entry["itemId"])
+                    elif (entry.get("itemType") == 2 and wardrobe_photo_consent
+                          and to_cn(entry.get("category")) in CN_TO_EN
+                          and (entry.get("photoUrl") or "").startswith(("data:image/png;base64,", "data:image/jpeg;base64,"))):
+                        item_id = -int(entry["id"])
+                        wardrobe_categories.append(to_cn(entry["category"]))
+                    else:
+                        await self._on_failure(task_id, user_id, "请确认衣物授权与品类，旧照片需重新上传",
+                                               need_deduct, stage="vton")
+                        return
+                    if item_id not in seen_ids:
+                        merged_wardrobe_item_ids.append(item_id)
+                        item_sources[item_id] = "wardrobe"
+                        seen_ids.add(item_id)
 
             # 合并 cart_item_ids / order_item_ids / search_item_ids（去重保序，记录来源）
             # search_item_ids：与 cart/order 一样直接是商品 ID，无需解析
@@ -1351,7 +1329,7 @@ class AgentService:
                         iid_int = int(iid)
                     except (TypeError, ValueError):
                         continue
-                    if iid_int in seen_ids:
+                    if iid_int <= 0 or iid_int in seen_ids:
                         continue
                     seen_ids.add(iid_int)
                     merged_wardrobe_item_ids.append(iid_int)
@@ -1367,10 +1345,9 @@ class AgentService:
                 category_conflict_err: str | None = None
                 try:
                     java_client = await get_java_client()
-                    picked_items = await java_client.get_items_by_ids(
-                        list(merged_wardrobe_item_ids)
-                    )
-                    picked_categories = []
+                    mall_ids = [i for i in merged_wardrobe_item_ids if i > 0]
+                    picked_items = await java_client.get_items_by_ids(mall_ids) if mall_ids else []
+                    picked_categories = list(wardrobe_categories)
                     for it in picked_items:
                         if not it or it.get("id") is None:
                             continue
@@ -2545,7 +2522,7 @@ class AgentService:
         success_count = 0
         for item in items:
             item_id = item.get("itemId")
-            if not item_id:
+            if not item_id or int(item_id) <= 0:
                 continue
             # 构造消息体（字段与 Java 侧 UserBehaviorMessage 对齐，camelCase）
             message = {

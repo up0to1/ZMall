@@ -158,9 +158,12 @@ public class OrderController {
     public PageDTO<MerchantOrderVO> queryUserOrderPage(
             @RequestParam(value = "page", defaultValue = "1") int page,
             @RequestParam(value = "size", defaultValue = "10") int size,
-            @RequestParam(value = "status", required = false) Integer status) {
+            @RequestParam(value = "status", required = false) Integer status,
+            @RequestParam(required = false) Long orderId,
+            @RequestParam(required = false) @org.springframework.format.annotation.DateTimeFormat(iso = org.springframework.format.annotation.DateTimeFormat.ISO.DATE) java.time.LocalDate from,
+            @RequestParam(required = false) @org.springframework.format.annotation.DateTimeFormat(iso = org.springframework.format.annotation.DateTimeFormat.ISO.DATE) java.time.LocalDate through) {
         Long userId = UserContext.getUser();
-        return orderService.queryUserOrderPage(userId, page, size, status);
+        return orderService.queryUserOrderPage(userId, page, size, status, orderId, from, through);
     }
 
     @ApiOperation("前台-用户回收站订单列表")

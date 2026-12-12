@@ -70,6 +70,7 @@ public class MerchantOrderVO {
 
     @Data
     public static class OrderDetailVO {
+        private Long id;
         @ApiModelProperty("商品ID")
         private Long itemId;
         @ApiModelProperty("SKU ID")

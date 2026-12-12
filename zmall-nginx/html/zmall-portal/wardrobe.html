@@ -348,9 +348,8 @@
               <span v-if="w.styleTags"> · {{ parseStyleTags(w.styleTags).join('/') }}</span>
             </div>
             <div v-if="w.itemId" class="item-price">商品 ID：{{ w.itemId }}</div>
-            <!-- v3.1 §9.2：itemType=2/3 暂不支持 AI 搭配召回 -->
             <div v-if="w.itemType !== 1" class="ai-unsupported-hint" >
-              在随心搭的「我的衣橱」中点击照片，可挑选相似商品参与搭配。
+              在随心搭中可以选择自有衣物试穿，或识别衣物并寻找相似商品。
             </div>
           </div>
           <div class="item-actions">

@@ -881,6 +881,37 @@ class LlmClient:
             kwargs["proxy"] = self.proxy_url
         return kwargs
 
+    async def analyze_garment(self, photo: bytes) -> dict | None:
+        if not self.api_url or not self.api_key or not photo:
+            return None
+        image = base64.b64encode(photo).decode("ascii")
+        try:
+            response = await self._vision_client.post(
+                self.api_url,
+                headers={"Authorization": f"Bearer {self.api_key}"},
+                json={"model": self.vision_model, "temperature": 0.1,
+                      "response_format": {"type": "json_object"},
+                      "messages": [
+                          {"role": "system", "content": (
+                              "只描述衣物，不描述人物。只返回 JSON，使用简短中文字符串："
+                              "category（上衣、下装、全身套装、鞋、帽子、包或配饰）、"
+                              "color、cut、material、style、season。不确定的字段留空。")},
+                          {"role": "user", "content": [
+                              {"type": "text", "text": "识别照片中央的一件衣物。"},
+                              {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{image}"}},
+                          ]},
+                      ]},
+            )
+            response.raise_for_status()
+            parsed = json.loads(response.json()["choices"][0]["message"]["content"])
+            if isinstance(parsed, dict):
+                return {key: parsed[key].strip()[:60] for key in
+                        ("category", "color", "cut", "material", "style", "season")
+                        if isinstance(parsed.get(key), str)}
+        except (httpx.HTTPError, KeyError, IndexError, TypeError, ValueError):
+            logger.warning("衣物视觉识别暂不可用")
+        return None
+
     async def analyze_user_photo(self, user_photo: bytes) -> dict | None:
         """分析用户自拍照提取视觉特征（场景 B 关键）
 

@@ -1344,7 +1344,19 @@ async def build_wardrobe_outfit(state: AgentState) -> dict:
     # 拉取商品详情
     try:
         java_client = await get_java_client()
-        items = await java_client.get_items_by_ids(list(wardrobe_item_ids))
+        mall_ids = [identifier for identifier in wardrobe_item_ids if identifier > 0]
+        wardrobe_ids = [-identifier for identifier in wardrobe_item_ids if identifier < 0]
+        items = await java_client.get_items_by_ids(mall_ids) if mall_ids else []
+        if wardrobe_ids:
+            private_entries = await java_client.get_wardrobe_items_by_ids(wardrobe_ids, state["user_id"])
+            private_garments = [
+                {"id": -int(entry["id"]), "name": "自有衣物 · " + entry["category"], "image": None,
+                 "category": entry["category"], "color": entry.get("color"), "price": 0}
+                for entry in private_entries if entry.get("itemType") == 2 and entry.get("category")
+            ]
+            if len(private_garments) != len(wardrobe_ids):
+                return {"outfit_candidates": [], "error": "自有衣物已删除或无法读取"}
+            items = list(items or []) + private_garments
     except Exception as e:
         logger.error("[节点1.5-用户选定] 拉取商品详情失败: taskId=%s, error=%s", task_id, e)
         return {"outfit_candidates": [], "error": f"商品详情拉取失败: {e}"}
@@ -2690,9 +2702,10 @@ async def verify_recommendation(state: AgentState) -> dict:
         return {"outfit_candidates": []}
     selected = state.get("outfit_candidates") or []
     pool = state.get("top_candidates_pool") or []
-    ids = {i for o in selected + pool for i in item_ids(o.get("items", []))}
-    if not ids:
+    all_ids = {i for o in selected + pool for i in item_ids(o.get("items", []))}
+    if not all_ids:
         return {"outfit_candidates": [], "error": "暂无符合条件的搭配"}
+    ids = {i for i in all_ids if i > 0}
     try:
         java = await get_java_client()
         details, stocks = await asyncio.gather(
@@ -2732,7 +2745,8 @@ async def verify_recommendation(state: AgentState) -> dict:
         items = []
         for old in outfit.get("items", []):
             iid = item_id(old)
-            item = authoritative_item(old, detail_map.get(iid), stocks.get(iid))
+            item = old if iid is not None and iid < 0 and iid in (state.get("wardrobe_item_ids") or []) else (
+                authoritative_item(old, detail_map.get(iid), stocks.get(iid)))
             if item is None:
                 break
             if state.get("shop_ids") and not owned(item) and not item.get("isMain"):
@@ -2740,7 +2754,8 @@ async def verify_recommendation(state: AgentState) -> dict:
             items.append(item)
         if len(items) != len(outfit.get("items", [])) or not meets_constraints(items, state):
             continue
-        image_results = await asyncio.gather(*(image_available(it.get("image")) for it in items))
+        image_results = await asyncio.gather(*(image_available(it.get("image")) for it in items
+                                               if (item_id(it) or 0) > 0))
         if not all(image_results):
             logger.info("Skipping outfit candidate with unavailable catalog image")
             continue
@@ -2921,6 +2936,7 @@ async def _generate_single_outfit(
     user_photo: bytes,
     vton_client,
     garment_references: list[dict] | None = None,
+    user_id: int | None = None,
 ) -> bytes | None:
     """单套搭配的全身换装生成（链式VTON + wan2.7-image 配饰穿戴）
 
@@ -2944,8 +2960,15 @@ async def _generate_single_outfit(
     """
     items = outfit.get("items", [])
 
+    async def garment_image(item):
+        identifier = item_id(item)
+        if identifier is not None and identifier < 0:
+            from app.services.wardrobe_garments import own_garment_photo
+            return await own_garment_photo(user_id, -identifier) if user_id else None
+        return await _download_image(item.get("image"))
+
     if getattr(vton_client, "model", "").startswith("qwen-image"):
-        images = await asyncio.gather(*[_download_image(it.get("image")) for it in items])
+        images = await asyncio.gather(*(garment_image(it) for it in items))
         if not items or any(image is None for image in images):
             return None
         return await vton_client.try_on_chain(
@@ -2985,7 +3008,7 @@ async def _generate_single_outfit(
         return None
 
     # 下载 VTON 商品图（并行）
-    download_tasks = [_download_image(it.get("image")) for it in ordered_items]
+    download_tasks = [garment_image(it) for it in ordered_items]
     downloaded = await asyncio.gather(*download_tasks, return_exceptions=False)
 
     # VTON 直接使用裁剪后的单品参考图；原商品图和展示数据不做修改。
@@ -3708,7 +3731,7 @@ async def vton_generation(state: AgentState) -> dict:
     garment_references: list[list[dict]] = [[] for _ in outfit_candidates]
     tasks = [
         _generate_single_outfit(
-            idx, outfit, user_photo, vton_client, garment_references[idx]
+            idx, outfit, user_photo, vton_client, garment_references[idx], state.get("user_id")
         )
         for idx, outfit in enumerate(outfit_candidates)
     ]
@@ -3816,7 +3839,7 @@ async def _vton_generation_selected(
     selected_tasks = [
         _generate_single_outfit(
             idx, outfit_candidates[idx], user_photo, vton_client,
-            garment_references[idx],
+            garment_references[idx], state.get("user_id"),
         )
         for idx in valid_indexes
     ]

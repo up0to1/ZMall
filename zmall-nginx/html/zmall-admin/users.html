@@ -13,7 +13,7 @@
 </head>
 <body class="zma-admin zma-legacy">
 <div id="app">
-  <header class="zma-legacy-header"><a href="items.html">ZMall</a><nav aria-label="旧后台导航"><a href="items.html">商品管理</a><a href="users.html" aria-current="page">用户管理</a><a href="governance.html">商家与入驻审核</a><a href="agent-stats.html">Agent 运行统计</a><a href="#" @click.prevent="logout">退出登录</a></nav></header>
+  <header class="zma-legacy-header"><a href="items.html">ZMall</a><nav aria-label="旧后台导航"><a href="items.html">商品管理</a><a href="users.html" aria-current="page">用户管理</a><a href="governance.html">商家与入驻审核</a><a href="agent-stats.html">Agent 运行统计</a><a href="order-support.html">订单申诉</a><a href="#" @click.prevent="logout">退出登录</a></nav></header>
   <main id="zma-main" tabindex="-1">
   <div v-if="loadError" class="zma-load-error" role="status">{{loadError}} <el-button @click="reload">重试加载</el-button></div>
   <h1>用户管理</h1>

@@ -1,5 +1,22 @@
 const { test, expect, item, sku, skus, deferred, noOverflow } = require('./fixtures.cjs');
 
+test('search restores SKU color, size and availability from the URL', async ({ app }) => {
+  app.on('POST', '/search/filters', ({ respond }) => respond({
+    category: ['上衣'], brand: ['测试品牌'], color: ['白色', '蓝色'], skuSize: ['M', 'L'], style: ['休闲'],
+  }));
+  await app.page.goto('/search.html?skuSize=M&inStock=true');
+  await expect(app.page.getByRole('region', { name: '商品结果' })).toContainText(item.name);
+  const initial = app.requests.filter(r => r.path === '/search/list').at(-1).url.searchParams;
+  expect(initial.get('skuSize')).toBe('M');
+  expect(initial.get('inStock')).toBe('true');
+  const filters = app.page.locator('details.commerce-filters');
+  if (!await filters.getAttribute('open') && !await filters.evaluate(element => element.open)) {
+    await filters.locator('summary').click();
+  }
+  await app.page.getByRole('button', { name: '清除筛选：库存' }).click();
+  await expect(app.page).not.toHaveURL(/inStock/);
+});
+
 test('home error can be retried and keyboard search preserves the normalized keyword', async ({ app }) => {
   let attempt = 0;
   app.on('GET', '/search/list', ({ respond }) => ++attempt === 1 ? respond({ msg: 'unavailable' }, 503) : respond({ list: [item], total: 1, pages: 1 }));
@@ -157,6 +174,7 @@ test('merchant login from the storefront stays in the workbench on sign-out', as
   await app.page.getByRole('button', { name: '登录', exact: true }).click();
   await expect(app.page).toHaveURL('/zm-refresh-admin/index.html');
   await expect(app.page.locator('#zma-main')).toBeVisible();
+  await app.page.waitForFunction(() => typeof ZM !== 'undefined' && typeof ZM.logout === 'function');
   await app.page.evaluate(() => ZM.logout());
   await expect(app.page).toHaveURL('/zm-refresh-admin/login.html');
   await expect(app.page.getByRole('heading', { name: 'ZMall 商家工作台' })).toBeVisible();

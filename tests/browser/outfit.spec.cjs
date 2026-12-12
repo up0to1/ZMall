@@ -87,6 +87,22 @@ test('incomplete try-on explains retry and keeps original product details availa
   await noOverflow(app.page);
 });
 
+test('a try-on with only a private wardrobe garment has no catalog purchase link', async ({ app }) => {
+  const taskId = '550e8400-e29b-41d4-a716-446655440019';
+  app.on('GET', '/v1/outfit/agent/result/' + taskId, ({ respond }) => respond({
+    taskId, status: 'SUCCESS', stage: 'vton',
+    outfits: [{resultUrl: '/fixture-shirt.svg', items: [
+      {itemId: -3, name: '自有衣物 · 上衣', category: '上衣', source: 'wardrobe', isWardrobePicked: true, price: 0},
+    ]}],
+  }));
+  await app.page.goto('/outfit-result.html?taskId=' + taskId);
+  await expect(app.page.getByText(/自有衣物 · 上衣/).first()).toBeVisible();
+  await app.page.getByRole('radio', {name: '选择此套'}).check();
+  await expect(app.page.getByText('本套使用自有衣物，无需购买。')).toBeVisible();
+  await expect(app.page.getByRole('link', {name: '查看商品', exact: true})).toHaveCount(0);
+  await expect(app.page.getByRole('button', {name: '加购整套', exact: true})).toBeDisabled();
+});
+
 for (const mode of ['agent', 'product']) {
   test(`${mode}: an accepted outfit survives memory failure and can retry synchronization`, async ({ app }) => {
     const taskId = '550e8400-e29b-41d4-a716-446655440001';

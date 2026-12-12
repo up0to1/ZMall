@@ -11,6 +11,7 @@ import com.hmall.social.mapper.CommentMapper;
 import com.hmall.social.mapper.ShopFollowMapper;
 import lombok.RequiredArgsConstructor;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.util.StringUtils;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -29,19 +30,27 @@ public class AccountErasureController {
     private final ShopFollowMapper shopFollowMapper;
     private final ObjectMapper objectMapper;
     private final FileStorageStrategy fileStorageStrategy;
+    private final JdbcTemplate jdbc;
 
     @DeleteMapping("/{userId}")
     @Transactional(rollbackFor = Exception.class)
     public void erase(@PathVariable Long userId) {
         if (userId == null || userId <= 0) throw new BadRequestException("用户ID无效");
-        Set<String> imagePaths = new LinkedHashSet<>();
+        Set<String> imagePaths = new LinkedHashSet<>(jdbc.queryForList(
+                "SELECT path FROM comment_upload WHERE user_id=? FOR UPDATE", String.class, userId));
         for (Comment comment : commentMapper.selectList(new LambdaQueryWrapper<Comment>()
                 .eq(Comment::getUserId, userId))) {
             collectImagePaths(comment.getImages(), imagePaths);
         }
         for (String path : imagePaths) {
-            if (fileStorageStrategy.owns(path)) fileStorageStrategy.delete(path);
+            if (!fileStorageStrategy.owns(path) || !path.matches("(?:.*/)?comments/[a-zA-Z0-9_.-]+")) continue;
+            Integer shared = commentMapper.selectCount(new LambdaQueryWrapper<Comment>()
+                    .ne(Comment::getUserId, userId).apply("LOCATE({0}, images) > 0", path));
+            Integer registeredElsewhere = jdbc.queryForObject("SELECT COUNT(*) FROM comment_upload WHERE path=? AND user_id<>?",
+                    Integer.class, path, userId);
+            if (shared == 0 && registeredElsewhere != null && registeredElsewhere == 0) fileStorageStrategy.delete(path);
         }
+        jdbc.update("DELETE FROM comment_upload WHERE user_id=?", userId);
         commentMapper.delete(new LambdaQueryWrapper<Comment>().eq(Comment::getUserId, userId));
         shopFollowMapper.delete(new LambdaQueryWrapper<ShopFollow>().eq(ShopFollow::getUserId, userId));
     }

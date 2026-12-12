@@ -49,7 +49,7 @@
     <div class="selected-ops">
       <div class="open">全部结果：</div>
       <button type="button" class="selected-op" v-for="(v, k) in params.filters" :key="k" :aria-label="'清除筛选：' + filterNames[k]" @click="deleteFilter(k)">
-        {{filterNames[k]}}：<span>{{v.label || v}} <span class='close' aria-hidden="true">×</span></span>
+        {{filterNames[k]}}：<span>{{k === 'inStock' ? '有货' : v.label || v}} <span class='close' aria-hidden="true">×</span></span>
       </button>
     </div>
     <!--过滤项-->
@@ -58,6 +58,11 @@
       <button type="button" class="commerce-text-button" @click="getFilter">重试筛选项</button>
     </div>
     <div class="filter-list">
+      <label class="filter-box">
+        <input type="checkbox" :checked="!!params.filters.inStock"
+          @change="$event.target.checked ? clickFilter('inStock', true) : deleteFilter('inStock')">
+        仅显示有货商品
+      </label>
       <div v-for="(v, k) in remainFilter" :key="k">
         <div class="filter-box">
           <div class="f-key"><strong>{{filterNames[k]}}</strong></div>
@@ -177,6 +182,10 @@
       filterNames: {
         category: "分类",
         brand: "品牌",
+        color: "颜色",
+        skuSize: "尺码",
+        style: "风格",
+        inStock: "库存",
         price: "价格",
       },
       prices:[
@@ -233,6 +242,7 @@
       this.params.key = query.get('key') || '';
       if (query.get('category')) this.params.filters.category = query.get('category');
       if (query.get('brand')) this.params.filters.brand = query.get('brand');
+      this.restoreCatalogFilters(query);
       const price = this.prices.find(p => p.value === query.get('price'));
       if (price) this.params.filters.price = price;
       this.params.pageNo = Math.max(1, parseInt(query.get('pageNo'), 10) || 1);
@@ -245,6 +255,7 @@
         this.params.filters = {};
         if (restored.get('category')) this.params.filters.category = restored.get('category');
         if (restored.get('brand')) this.params.filters.brand = restored.get('brand');
+        this.restoreCatalogFilters(restored);
         const restoredPrice = this.prices.find(p => p.value === restored.get('price'));
         if (restoredPrice) this.params.filters.price = restoredPrice;
         this.params.pageNo = Math.max(1, parseInt(restored.get('pageNo'), 10) || 1);
@@ -312,6 +323,12 @@
             this.ops = [];
             console.log(e);
           })
+      },
+      restoreCatalogFilters(query) {
+        for (const key of ['color', 'skuSize', 'style']) {
+          if (query.get(key)) this.$set(this.params.filters, key, query.get(key));
+        }
+        if (query.get('inStock') === 'true') this.$set(this.params.filters, 'inStock', true);
       },
       getParams(){
         // 准备参数

@@ -15,6 +15,9 @@ import java.util.List;
 @FeignClient(value = "trade-service", fallbackFactory = TradeClientFallbackFactory.class)
 public interface TradeClient {
 
+    @PostMapping("/orders/internal/reviews")
+    void submitReview(@RequestBody CommentCreateDTO dto);
+
     @PutMapping("/orders/internal/{orderId}/pay")
     void markOrderPaySuccess(@PathVariable("orderId") Long orderId);
 

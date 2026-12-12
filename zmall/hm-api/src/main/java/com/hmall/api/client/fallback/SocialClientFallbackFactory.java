@@ -48,6 +48,16 @@ public class SocialClientFallbackFactory implements FallbackFactory<SocialClient
             }
 
             @Override
+            public java.util.List<ReviewReceiptDTO> orderReviews(Long orderId) {
+                throw new com.hmall.common.exception.CommonException("评价状态暂不可用", cause, 503);
+            }
+
+            @Override
+            public void saveVerifiedReview(VerifiedReviewDTO dto) {
+                throw new com.hmall.common.exception.CommonException("评价提交暂未确认，请刷新订单后重试", cause, 503);
+            }
+
+            @Override
             public PageDTO<CommentVO> queryCommentPage(int page, int size) {
                 log.error("远程调用SocialClient#queryCommentPage方法出现异常", cause);
                 return new PageDTO<>();

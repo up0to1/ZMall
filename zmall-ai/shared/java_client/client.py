@@ -286,7 +286,7 @@ class JavaClient:
     # ===== 我的衣橱（节点2 衣橱商品注入）=====
     # 注：衣橱条目 ID 由前端直接传 wardrobeItemIds，agent_service 调 get_wardrobe_items_by_ids 解析为商品 ID
 
-    async def get_wardrobe_items_by_ids(self, wardrobe_ids: list[int]) -> list[dict]:
+    async def get_wardrobe_items_by_ids(self, wardrobe_ids: list[int], user_id: int) -> list[dict]:
         """根据衣橱条目 id 批量查询（用于反馈轮按 id 重新拉取）
 
         对应 Java WardrobeController#queryWardrobeByIds: GET /wardrobe/internal/items?ids=1,2,3
@@ -297,6 +297,7 @@ class JavaClient:
         resp = await self._call(
             "user-service", "GET", "/wardrobe/internal/items",
             params={"ids": ids_str},
+            user_id=user_id,
         )
         if resp and resp.status_code == 200:
             return resp.json() or []

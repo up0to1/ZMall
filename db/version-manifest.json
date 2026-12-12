@@ -37,6 +37,12 @@
       "ledger_key": "schema-version:v6",
       "checksum": "6134ea8047685900718310beac65f340db0cdb9de0c161880d6ed1baa37b1bf4",
       "requires_through": "hm-social:20261211_02_review_lifecycle"
+    },
+    {
+      "version": 7,
+      "ledger_key": "schema-version:v7",
+      "checksum": "16096354e0e4e2f1fb9f05f7b5fdde0fbab5437acfbc3f2fd3df1e9355c9170b",
+      "requires_through": "hm-trade:20261212_01_order_support"
     }
   ],
   "databases": [
@@ -402,6 +408,16 @@
     },
     {
       "order": 36,
+      "database": "hm-trade",
+      "path": "db/migrations/036_order_support.sql",
+      "ledger_key": "hm-trade:20261212_01_order_support",
+      "staged_name": "20261212_01_order_support.sql",
+      "registration": "default",
+      "sha256": "a23f165e8b2c1c0ef33830a99f96f056c0af139d5cff3024b871c014ad5151a4",
+      "ledger_sha256": "a23f165e8b2c1c0ef33830a99f96f056c0af139d5cff3024b871c014ad5151a4"
+    },
+    {
+      "order": 37,
       "database": "seata",
       "path": "db/migrations/optional/001_seata_decision_journal.sql",
       "ledger_key": "seata:20261014_02c_seata_decision_journal",

@@ -22,6 +22,11 @@ public class TradeClientFallbackFactory implements FallbackFactory<TradeClient> 
     public TradeClient create(Throwable cause) {
         return new TradeClient() {
             @Override
+            public void submitReview(CommentCreateDTO dto) {
+                throw new CommonException("评价提交暂未确认，请刷新订单后重试", cause, 503);
+            }
+
+            @Override
             public void markOrderPaySuccess(Long orderId) {
                 log.error("远程调用TradeClient#markOrderPaySuccess方法出现异常，参数：{}", orderId, cause);
                 throw new BizIllegalException("交易服务不可用，标记支付成功失败", cause);

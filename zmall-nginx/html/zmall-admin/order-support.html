@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>订单申诉与操作记录 - ZMall</title>
+  <link rel="stylesheet" href="css/workbench.css">
+  <style>
+    [v-cloak] { display: none; }
+    main { max-width: 1050px; margin: auto; padding: 24px; }
+    article { border-top: 1px solid #ddd; margin-top: 12px; padding-block: 12px; overflow-wrap: anywhere; }
+    form { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+    button, input, textarea { font: inherit; padding: 8px; }
+    .records { overflow: auto; }
+    th, td { text-align: left; padding: 8px; white-space: nowrap; }
+  </style>
+</head>
+<body class="zma-admin">
+<div id="app" v-cloak>
+  <header class="zma-legacy-header"><a href="users.html">ZMall</a><nav aria-label="平台管理">
+    <a href="governance.html">商家与入驻审核</a><a href="agent-stats.html">Agent 运行统计</a>
+    <a href="order-support.html" aria-current="page">订单申诉</a>
+  </nav></header>
+  <main>
+    <h1>订单申诉与操作记录</h1>
+    <form @submit.prevent="page = 1; load()">
+      <label>订单号 <input v-model.trim="orderId" inputmode="numeric" maxlength="19" pattern="[0-9]+"></label>
+      <button :disabled="busy">查询</button>
+    </form>
+    <p v-if="error" role="alert">{{error}}</p>
+    <p v-if="busy" role="status">正在加载…</p>
+    <h2>申诉</h2>
+    <p v-if="!busy && !error && !disputes.length">暂无申诉</p>
+    <article v-for="d in disputes" :key="d.id">
+      <h3>订单 {{d.orderId}} · {{d.kind === 'delivery' ? '物流异常' : '售后争议'}}</h3>
+      <p>{{d.createdAt}} · 店铺 {{d.merchantId}} · {{d.status === 'OPEN' ? '待处理' : '已处理'}}</p>
+      <p>{{d.description}}</p>
+      <p v-if="d.evidence">凭证 {{d.evidence}}</p>
+      <p v-if="d.status === 'CLOSED'">{{d.resolution}}</p>
+      <form v-else @submit.prevent="resolve(d)">
+        <label>处理意见 <textarea v-model.trim="d.draft" required maxlength="500"></textarea></label>
+        <button :disabled="busy">记录并结案</button>
+      </form>
+    </article>
+    <h2>包裹操作记录</h2>
+    <div class="records"><table><thead><tr><th>时间</th><th>订单</th><th>包裹</th><th>操作人</th><th>操作</th></tr></thead>
+      <tbody><tr v-for="(e,index) in events" :key="index">
+        <td>{{e.createdAt}}</td><td>{{e.orderId}}</td><td>{{e.packageId}}</td><td>{{roleLabel(e.actorType)}} {{e.actorId || ''}}</td><td>{{actionLabel(e.action)}}</td>
+      </tr></tbody></table></div>
+    <p v-if="!busy && !error && !events.length">暂无记录</p>
+    <p><button :disabled="busy || page === 1" @click="page--; load()">上一页</button> 第 {{page}} 页
+      <button :disabled="busy || Math.max(disputes.length, events.length) < 25" @click="page++; load()">下一页</button></p>
+  </main>
+</div>
+<script src="js/vue.js"></script>
+<script src="js/axios.min.js"></script>
+<script src="js/order-support.js"></script>
+</body>
+</html>

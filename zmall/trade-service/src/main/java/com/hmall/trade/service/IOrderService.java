@@ -50,7 +50,12 @@ public interface IOrderService {
 
     List<TopItemDTO> getTopItems(Integer limit);
 
-    PageDTO<MerchantOrderVO> queryUserOrderPage(Long userId, int page, int size, Integer status);
+    default PageDTO<MerchantOrderVO> queryUserOrderPage(Long userId, int page, int size, Integer status) {
+        return queryUserOrderPage(userId, page, size, status, null, null, null);
+    }
+
+    PageDTO<MerchantOrderVO> queryUserOrderPage(Long userId, int page, int size, Integer status,
+                                              Long orderId, java.time.LocalDate from, java.time.LocalDate through);
 
     void applyRefund(Long orderId);
 

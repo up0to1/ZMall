@@ -37,6 +37,16 @@ Vue.component('dashboard-page', {
         </div>
 
         <!-- 图表区域 -->
+        <section class="chart-card" aria-labelledby="merchant-insights">
+            <div id="merchant-insights" class="chart-title">近 30 天经营指标</div>
+            <p v-if="insightsError" role="status">{{insightsError}}</p>
+            <template v-if="insights">
+                <p>复购率 {{rate(insights.repeatBuyers, insights.buyers)}} · 退款订单率 {{rate(insights.refundedOrders, insights.paidOrders)}} · SKU 动销率 {{rate(insights.sellingSkus, insights.activeSkus)}}</p>
+                <p>动销按已付款、未退款的 SKU 计算。退款订单率按已付款的本店包裹计算。</p>
+                <ol v-if="insights.skuSales.length"><li v-for="sku in insights.skuSales" :key="sku.skuId">{{sku.label}} · 销量 {{sku.quantity}}</li></ol>
+                <p v-else>暂无 SKU 销量。</p>
+            </template>
+        </section>
         <div class="chart-row">
             <div class="chart-card">
                 <div class="chart-title">销售趋势（近7天）</div>
@@ -96,16 +106,30 @@ Vue.component('dashboard-page', {
                 todayNewFans: 0,
                 totalItems: 0
             },
-            seckillStats: []
+            seckillStats: [],
+            insights: null,
+            insightsError: '',
         };
     },
     mounted() {
         this.loadDashboard();
     },
     methods: {
+        rate(numerator, denominator) {
+            return denominator ? (100 * numerator / denominator).toFixed(1) + '%' : '暂无数据';
+        },
         loadDashboard() {
             const requestVersion = ++this.dashboardRequestVersion;
             const isCurrentRequest = () => requestVersion === this.dashboardRequestVersion;
+            this.insightsError = '';
+            ZM.http.get('/orders/merchant/insights').then(data => {
+                if (isCurrentRequest()) this.insights = data && Array.isArray(data.skuSales) ? data : null;
+            }).catch(() => {
+                if (isCurrentRequest()) {
+                    this.insights = null;
+                    this.insightsError = '经营指标暂不可用';
+                }
+            });
 
             // 加载今日概览
             ZM.http.get('/merchant/dashboard/today').then(res => {

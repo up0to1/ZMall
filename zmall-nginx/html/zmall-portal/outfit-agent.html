@@ -657,6 +657,8 @@
               <span v-if="it.color"> · {{ it.color }}</span>
               <span v-if="it.price"> · ￥{{ formatPrice(it.price) }}</span>
               <span v-if="it.itemType === 4" class="wardrobe-tag" style="background:#444444;">AI 搭配</span>
+              <button v-if="picker.type === 'wardrobe' && [2, 3].includes(it.itemType)" type="button" class="btn-link"
+                      @click.stop="matchWardrobePhoto(it)">识别衣物并找相似款</button>
               <span v-if="isCategoryPickedByOther(it) && !isPicked(it)"
                     style="color:#555555;font-size:11px;margin-left:6px;">⚠ 同品类已选，将替换</span>
             </div>
@@ -811,8 +813,8 @@
 
 <script src="./js/vue.js"></script>
 <script src="./js/axios.min.js"></script>
-<script src="./js/wardrobe-photo-match.js"></script>
 <script src="./js/common.js"></script>
+<script src="./js/wardrobe-photo-match.js"></script>
 <script src="./js/top.js"></script>
 <script src="./js/components/credits-bar.js"></script>
 <script src="./js/components/recharge-dialog.js"></script>
@@ -1450,7 +1452,7 @@ new Vue({
           items = (list || []).filter(w => w.itemType === 1 || ([2, 3].includes(w.itemType) && w.photoUrl)).map(w => ({
             id: w.id,          // user_wardrobe.id（后端要求传这个，不是 itemId）
             itemId: w.itemId,
-            name: w.itemType === 1 ? (w.category || '衣橱商品') : '按照片找相似商品',
+            name: w.itemType === 1 ? (w.category || '衣橱商品') : w.itemType === 2 ? '自有衣物' : '按照片找相似商品',
             image: w.photoUrl,
             category: w.category,
             color: w.color,
@@ -1665,23 +1667,30 @@ new Vue({
       return null;
     },
     async matchWardrobePhoto(photo) {
+      const privateGarment = this.canUseOwnGarment(photo);
+      if (privateGarment && !confirm('是否同意将本张衣物照片交由千问识别并寻找相似款？')) return;
       await this.openPicker('search');
       const requestId = ++this.photoMatchVersion;
       this.picker.loading = true;
       try {
-        const matches = await rankWardrobePhoto(photo, this.outfitCategoryOptions,
-          () => requestId === this.photoMatchVersion && this.picker.show);
+        const result = privateGarment
+          ? await axios.post('/v1/outfit/agent/wardrobe/' + encodeURIComponent(photo.id) + '/matches', {consent: true})
+          : {items: await rankWardrobePhoto(photo, this.outfitCategoryOptions,
+              () => requestId === this.photoMatchVersion && this.picker.show)};
         if (requestId !== this.photoMatchVersion || !this.picker.show) return;
-        this.picker.items = matches;
-        if (!matches.length) util.toast('未找到有可用图片的匹配商品，可手动搜索', 'info');
+        this.picker.items = (result.items || []).map(it => ({...it, itemId: it.id}));
+        if (!this.picker.items.length) util.toast('暂无有货的相似商品，可手动搜索或直接使用自有衣物', 'info');
       } catch (error) {
         if (requestId === this.photoMatchVersion) util.toast('照片匹配失败，请重试或手动搜索', 'error');
       } finally {
         if (requestId === this.photoMatchVersion) this.picker.loading = false;
       }
     },
+    canUseOwnGarment(photo) {
+      return photo.itemType === 2 && /^data:image\/(png|jpeg);base64,/.test(photo.image || '');
+    },
     togglePick(it) {
-      if (this.picker.type === 'wardrobe' && [2, 3].includes(it.itemType)) {
+      if (this.picker.type === 'wardrobe' && [2, 3].includes(it.itemType) && !this.canUseOwnGarment(it)) {
         return this.matchWardrobePhoto(it);
       }
       const idx = this.picker.selected.indexOf(it.id);
@@ -1727,7 +1736,8 @@ new Vue({
         itemId: it.itemId || it.id,
         category: it.category,
         name: it.name,
-        image: it.image,
+        image: it.itemType === 2 ? null : it.image,
+        ownGarment: it.itemType === 2,
         source: this.picker.type,
       });
     },
@@ -1859,6 +1869,9 @@ new Vue({
                    + '）不一致，请重新选择', 'error');
         return;
       }
+      const usesOwnGarment = isPicked && Object.values(this.pickedDetailMap || {})
+        .some(item => item && item.ownGarment && this.wardrobeItemIds.includes(item.id));
+      if (usesOwnGarment && !confirm('是否同意本次将选中的衣物照片交由千问生成试穿图？')) return;
       const photoVersion = this.photoRequestVersion;
       this.submitting = true;
       try {
@@ -1884,6 +1897,7 @@ new Vue({
           note: this.note.trim() || null,
           photoSessionKey: this.photoMode === 'custom' ? this.userPhotoSessionKey : null,
           wardrobeItemIds: isPicked ? (this.wardrobeItemIds.length ? this.wardrobeItemIds : null) : null,
+          wardrobePhotoConsent: usesOwnGarment,
           cartItemIds: isPicked ? (this.cartItemIds.length ? this.cartItemIds : null) : null,
           orderItemIds: isPicked ? (this.orderItemIds.length ? this.orderItemIds : null) : null,
           searchItemIds: isPicked ? (this.searchItemIds.length ? this.searchItemIds : null) : null,

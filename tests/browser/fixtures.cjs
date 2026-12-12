@@ -42,6 +42,10 @@ const test = base.extend({
       if (override) return override({ route, req, call, respond });
       if (pathname === '/search/list') return respond({ list: [item], total: 1, pages: 1 });
       if (pathname === '/search/filters') return respond({ category: ['上衣', '下装'], brand: ['测试品牌'] });
+      if (pathname === '/orders/merchant/insights') return respond({
+        paidOrders: 4, refundedOrders: 1, buyers: 3, repeatBuyers: 1,
+        activeSkus: 5, sellingSkus: 2, skuSales: [],
+      });
       if (pathname.startsWith('/search/suggestion')) return respond([]);
       if (pathname.startsWith('/categories')) return respond([{ id: 1, name: '上衣' }]);
       if (pathname === '/items/admin/stats/category-distribution') return respond([]);

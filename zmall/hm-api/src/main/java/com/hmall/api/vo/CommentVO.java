@@ -17,11 +17,8 @@ public class CommentVO {
     @ApiModelProperty("商品名称")
     private String itemName;
 
-    @ApiModelProperty("订单ID")
-    private Long orderId;
-
-    @ApiModelProperty("用户ID")
-    private Long userId;
+    @ApiModelProperty("脱敏买家称呼")
+    private String displayName;
 
     @ApiModelProperty("评价内容")
     private String content;

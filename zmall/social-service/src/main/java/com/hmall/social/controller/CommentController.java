@@ -7,7 +7,10 @@ import com.hmall.api.vo.CommentStatsVO;
 import com.hmall.api.vo.CommentVO;
 import com.hmall.common.enums.UserRole;
 import com.hmall.common.exception.ForbiddenException;
-import com.hmall.common.service.FileStorageStrategy;
+import com.hmall.api.dto.ReviewReceiptDTO;
+import com.hmall.api.dto.VerifiedReviewDTO;
+import com.hmall.social.service.impl.ReviewMediaService;
+import java.util.List;
 import com.hmall.common.utils.UserContext;
 import com.hmall.social.service.ICommentService;
 import io.swagger.annotations.Api;
@@ -26,7 +29,7 @@ public class CommentController {
 
     private final ICommentService commentService;
 
-    private final FileStorageStrategy fileStorageStrategy;
+    private final ReviewMediaService media;
 
     // ========== 前台接口 ==========
 
@@ -44,6 +47,17 @@ public class CommentController {
             @RequestParam(value = "page", defaultValue = "1") int page,
             @RequestParam(value = "size", defaultValue = "10") int size) {
         return commentService.queryCommentsByItem(itemId, page, size);
+    }
+
+    // Internal-only, gateway blocks external callers.
+    @GetMapping("/internal/order/{orderId}")
+    public List<ReviewReceiptDTO> orderReviews(@PathVariable Long orderId) {
+        return commentService.orderReviews(UserContext.getUser(), orderId);
+    }
+
+    @PostMapping("/internal/verified")
+    public void saveVerified(@RequestBody VerifiedReviewDTO dto) {
+        commentService.saveVerified(UserContext.getUser(), dto);
     }
 
     // ========== 后台管理接口 ==========
@@ -100,6 +114,6 @@ public class CommentController {
     @ApiOperation("文件上传（评价图片）")
     @PostMapping("/upload")
     public String uploadFile(@RequestParam("file") MultipartFile file) {
-        return fileStorageStrategy.upload(file, "comments");
+        return media.upload(UserContext.getUser(), file);
     }
 }

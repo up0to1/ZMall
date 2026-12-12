@@ -38,7 +38,7 @@ public class WardrobeController {
     @ApiOperation("查询当前用户衣橱列表")
     @GetMapping
     public List<WardrobeDTO> findMyWardrobe() {
-        Long userId = UserContext.getUser();
+        Long userId = requireCurrentUser();
         List<Wardrobe> list = wardrobeService.lambdaQuery()
                 .eq(Wardrobe::getUserId, userId)
                 .eq(Wardrobe::getIsActive, 1)
@@ -70,11 +70,13 @@ public class WardrobeController {
     @ApiOperation("批量查询衣橱条目")
     @GetMapping("/internal/items")
     public List<WardrobeDTO> queryWardrobeByIds(@ApiParam("衣橱条目id集合") @RequestParam("ids") List<Long> ids) {
+        Long userId = requireCurrentUser();
         if (CollUtils.isEmpty(ids)) {
             return CollUtils.emptyList();
         }
         List<Wardrobe> list = wardrobeService.lambdaQuery()
                 .in(Wardrobe::getId, ids)
+                .eq(Wardrobe::getUserId, userId)
                 .eq(Wardrobe::getIsActive, 1)
                 .list();
         if (CollUtils.isEmpty(list)) {
@@ -86,7 +88,7 @@ public class WardrobeController {
     @ApiOperation("新增衣橱条目")
     @PostMapping
     public void addWardrobe(@RequestBody WardrobeDTO dto) {
-        Long userId = UserContext.getUser();
+        Long userId = requireCurrentUser();
         validateItemType(dto);
         Wardrobe wardrobe = BeanUtils.copyBean(dto, Wardrobe.class);
         wardrobe.setId(null);
@@ -117,6 +119,10 @@ public class WardrobeController {
         if (dto.getRecordId() == null) {
             throw new BadRequestException("关联搭配记录 ID（recordId）不能为空");
         }
+        Long contextUserId = UserContext.getUser();
+        if (contextUserId != null && !contextUserId.equals(dto.getUserId())) {
+            throw new BadRequestException("userId 与登录用户身份不匹配");
+        }
         // 幂等：同一 recordId 已有有效衣橱条目时不重复插入（item-service 标记满意已自动写衣橱，
         // Python accept 流程再调本接口时跳过，避免重复条目）
         Wardrobe existed = wardrobeService.lambdaQuery()
@@ -138,11 +144,6 @@ public class WardrobeController {
             }
             return BeanUtils.copyBean(existed, WardrobeDTO.class);
         }
-        // 二次校验：UserContext 中的 userId 与 dto.userId 应一致（透传 user-info 头）
-        Long contextUserId = UserContext.getUser();
-        if (contextUserId != null && !contextUserId.equals(dto.getUserId())) {
-            throw new BadRequestException("userId 与登录用户身份不匹配");
-        }
         Wardrobe wardrobe = BeanUtils.copyBean(dto, Wardrobe.class);
         wardrobe.setId(null);
         wardrobe.setIsActive(1);
@@ -160,7 +161,7 @@ public class WardrobeController {
     @ApiOperation("更新衣橱条目")
     @PutMapping("/{id}")
     public void updateWardrobe(@ApiParam("衣橱条目id") @PathVariable("id") Long id, @RequestBody WardrobeDTO dto) {
-        Long userId = UserContext.getUser();
+        Long userId = requireCurrentUser();
         Wardrobe existing = wardrobeService.getById(id);
         if (existing == null || !existing.getUserId().equals(userId)) {
             throw new BadRequestException("衣橱条目不属于当前登录用户");
@@ -182,15 +183,18 @@ public class WardrobeController {
     @ApiOperation("删除衣橱条目（软删除）")
     @DeleteMapping("/{id}")
     public void deleteWardrobe(@ApiParam("衣橱条目id") @PathVariable("id") Long id) {
-        Long userId = UserContext.getUser();
+        Long userId = requireCurrentUser();
         Wardrobe existing = wardrobeService.getById(id);
-        if (existing == null || !existing.getUserId().equals(userId)) {
+        if (existing == null || !userId.equals(existing.getUserId())) {
             throw new BadRequestException("衣橱条目不属于当前登录用户");
         }
+        // Inline photos belong to this row; historical URLs may still be referenced elsewhere.
         wardrobeService.lambdaUpdate()
                 .eq(Wardrobe::getId, id)
                 .eq(Wardrobe::getUserId, userId)
                 .set(Wardrobe::getIsActive, 0)
+                .set(existing.getPhotoUrl() != null && existing.getPhotoUrl().startsWith("data:image/"), Wardrobe::getPhotoUrl, null)
+                .set(existing.getOriginalPhotoUrl() != null && existing.getOriginalPhotoUrl().startsWith("data:image/"), Wardrobe::getOriginalPhotoUrl, null)
                 .update();
     }
 

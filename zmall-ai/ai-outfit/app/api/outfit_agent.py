@@ -14,11 +14,12 @@ AI 随心搭·风格驱动模式 API
 兜底：
   ⑦ 前端未收到 WS → 用 taskId 轮询 GET /result/{taskId}
 """
+import asyncio
 import logging
 from typing import Optional
 
 from fastapi import APIRouter, HTTPException, Request, Query
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StrictBool
 
 from app.api.deps import get_java_client
 from app.api.outfit_product import require_photo_session
@@ -64,6 +65,7 @@ class AgentRecommendRequest(BaseModel):
     note: Optional[str] = Field(None, description="自然语言备注补充（≤50字），节点1 调 LLM 解析后合并到上述字段")
     photoSessionKey: Optional[str] = Field(None, description="照片会话 Key（用户上传真人照片后返回）")
     wardrobeItemIds: Optional[list[int]] = Field(None, description="我的衣橱条目 ID 列表（user_wardrobe.id），节点2 强制注入候选池")
+    wardrobePhotoConsent: StrictBool = False
     cartItemIds: Optional[list[int]] = Field(None, description="购物车商品 ID 列表，参与搭配召回")
     orderItemIds: Optional[list[int]] = Field(None, description="已购订单商品 ID 列表，用于'已购风格'召回")
     # 搜索单品（2026-07-28 新增）：用户在 AI 随心搭页面通过关键字+品类筛选搜索平台商品后选定的商品 ID 列表。
@@ -136,6 +138,35 @@ class AgentFeedbackRequest(BaseModel):
                                              "适用于'第2套鞋子太正式，换休闲点'等复杂反馈")
 
 
+class WardrobeMatchRequest(BaseModel):
+    consent: StrictBool = False
+
+
+@router.post("/wardrobe/{entry_id}/matches")
+async def wardrobe_matches(entry_id: int, payload: WardrobeMatchRequest, request: Request):
+    from app.services.wardrobe_garments import garment_bytes, matching_catalog
+
+    user_id = getattr(request.state, "user_id", None)
+    if user_id is None:
+        raise HTTPException(status_code=401, detail="请先登录")
+    if not payload.consent:
+        raise HTTPException(status_code=400, detail="请确认本次使用千问识别衣物")
+    java = await get_java_client()
+    entries = await java.get_wardrobe_items_by_ids([entry_id], user_id)
+    if not entries:
+        raise HTTPException(status_code=404, detail="衣物不存在")
+    data = await asyncio.to_thread(garment_bytes, entries[0])
+    if data is None:
+        raise HTTPException(status_code=422, detail="请重新上传单件衣物的 JPG 或 PNG 照片")
+    try:
+        result = await matching_catalog(entries[0], data)
+    except Exception:
+        result = None
+    if result is None:
+        raise HTTPException(status_code=503, detail="衣物识别或相似商品检索暂不可用")
+    return result
+
+
 @router.post("/recommend", response_model=TaskResponse, summary="风格驱动模式推荐")
 async def recommend(req: AgentRecommendRequest, request: Request):
     user_id = getattr(request.state, "user_id", None)
@@ -171,6 +202,7 @@ async def recommend(req: AgentRecommendRequest, request: Request):
         shop_ids=req.shopIds,
         note=req.note,
         wardrobe_item_ids=req.wardrobeItemIds,
+        wardrobe_photo_consent=req.wardrobePhotoConsent,
         cart_item_ids=req.cartItemIds,
         order_item_ids=req.orderItemIds,
         search_item_ids=req.searchItemIds,

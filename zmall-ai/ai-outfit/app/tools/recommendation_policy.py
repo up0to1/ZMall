@@ -11,7 +11,10 @@ from shared.qdrant_client.color_mapping import normalize_color_values
 def item_id(item):
     value = item.get("itemId", item.get("item_id", item.get("id")))
     try:
-        return int(value) if not isinstance(value, bool) and int(value) > 0 else None
+        if isinstance(value, bool):
+            return None
+        identifier = int(value)
+        return identifier if identifier > 0 or (identifier < 0 and item.get("source") == "wardrobe") else None
     except (TypeError, ValueError, OverflowError):
         return None
 

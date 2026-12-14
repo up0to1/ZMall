@@ -50,6 +50,45 @@
     <p v-if="!busy && !error && !events.length">暂无记录</p>
     <p><button :disabled="busy || page === 1" @click="page--; load()">上一页</button> 第 {{page}} 页
       <button :disabled="busy || Math.max(disputes.length, events.length) < 25" @click="page++; load()">下一页</button></p>
+    <section aria-labelledby="return-inventory-heading">
+      <h2 id="return-inventory-heading">退货库存核对</h2>
+      <p>核对缺少原始 SKU 扣减凭证的已退款批次。不会再次退款，也不会变更库存。</p>
+      <button type="button" :aria-expanded="reviewsVisible" @click="toggleReviews">
+        {{reviewsVisible ? '收起库存核对' : '查看库存核对'}}
+      </button>
+      <div v-if="reviewsVisible">
+        <p>
+          <button :disabled="reviewBusy" :aria-pressed="!reviewsClosed" @click="reviewView(false)">待结案</button>
+          <button :disabled="reviewBusy" :aria-pressed="reviewsClosed" @click="reviewView(true)">已结案</button>
+          <button :disabled="reviewBusy" @click="loadReviews">刷新库存核对</button>
+        </p>
+        <p v-if="reviewError" role="alert">{{reviewError}}</p>
+        <p v-if="reviewNotice" role="status">{{reviewNotice}}</p>
+        <p v-if="reviewBusy" role="status">正在处理库存核对…</p>
+        <p v-if="!reviewBusy && !reviewError && !reviews.length">
+          {{reviewsClosed ? '暂无已结案的库存核对事项。' : '暂无待结案的库存核对事项。'}}
+        </p>
+        <article v-for="r in reviews" :key="r.receipt_id">
+          <h3>实收批次 {{r.receipt_id}}</h3>
+          <p>订单 {{r.order_id}} · 包裹 {{r.package_id}} · 店铺 {{r.merchant_id}}</p>
+          <p>{{r.reason_code === 'ORIGINAL_SKU_DEDUCTION_ROLLED_BACK' ? '原扣减已回滚' : '缺少可核实的原扣减凭证'}}</p>
+          <p>商家说明 · {{r.explained_at}}</p>
+          <p>{{r.explanation}}</p>
+          <template v-if="reviewsClosed">
+            <p>凭证缺失，不回补 · 管理员 {{r.closed_by}} · {{r.closed_at}}</p>
+            <p>{{r.closure_note}}</p>
+          </template>
+          <form v-else @submit.prevent="closeReview(r)">
+            <label>结案说明 <textarea v-model.trim="r.draft" required maxlength="500" :disabled="reviewBusy"></textarea></label>
+            <button :disabled="reviewBusy || !!reviewError || !r.draft">确认不回补并结案</button>
+          </form>
+        </article>
+        <p v-if="reviewCursors.length > 1 || reviewHasMore">
+          <button :disabled="reviewBusy || reviewCursors.length === 1" @click="reviewPage(false)">上一页核对记录</button>
+          <button :disabled="reviewBusy || !reviewHasMore" @click="reviewPage(true)">下一页核对记录</button>
+        </p>
+      </div>
+    </section>
   </main>
 </div>
 <script src="js/vue.js"></script>

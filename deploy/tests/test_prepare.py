@@ -212,6 +212,11 @@ INSERT INTO sample VALUES (1);
                 ('hm-item', '20261211_01_item_sync_outbox.sql'),
                 ('hm-social', '20261211_02_review_lifecycle.sql'),
                 ('hm-trade', '20261212_01_order_support.sql'),
+                ('hm-trade', '20261212_02_return_payment_basis.sql'),
+                ('hm-trade', '20261212_03_order_return_cases.sql'),
+                ('hm-trade', '20261212_04_return_case_receipts.sql'),
+                ('hm-trade', '20261212_05_return_case_inventory.sql'),
+                ('hm-trade', '20261212_06_return_case_inventory_review.sql'),
             ],
         )
         self.assertEqual([int(path.name.split('_', 1)[0]) for _, _, path in sources],
@@ -259,7 +264,6 @@ INSERT INTO sample VALUES (1);
         migrations = {
             'inventory': ROOT / 'db' / 'migrations' / '013_v21_inventory_context.sql',
             'outbox': ROOT / 'db' / 'migrations' / '014_outbox_delivery_backfill.sql',
-            'outbox_cleanup': ROOT / 'db' / 'migrations' / 'manual/20261027_03_outbox_delivery_cleanup.sql',
             'balance': ROOT / 'db' / 'migrations' / '015_v21_balance_constraints.sql',
             'payment': ROOT / 'db' / 'migrations' / '016_v21_pay_reconciliation.sql',
             'wallet_credit_purchase': ROOT / 'db' / 'migrations' / '017_wallet_credit_purchase.sql',
@@ -275,9 +279,8 @@ INSERT INTO sample VALUES (1);
             self.assertIn(constraint, sql['inventory'])
         self.assertIn('connector_outbox_delivery', sql['outbox'])
         self.assertIn('insert into', sql['outbox'])
-        for legacy_column in ('status', 'attempts', 'next_attempt_at', 'last_error_code', 'delivered_at'):
-            self.assertIn('drop column ' + legacy_column, sql['outbox_cleanup'])
-        self.assertNotIn(('hm-item', migrations['outbox_cleanup']), self.api().approved_migrations(ROOT))
+        self.assertFalse(any(filename == '20261027_03_outbox_delivery_cleanup.sql'
+                             for _, filename, _ in self.api().approved_migration_sources(ROOT)))
         for field in ('ledger_entry_id', 'balance_evidence', 'reconcile_after', 'reconcile_attempts', 'order_notified_at'):
             self.assertIn(field, sql['payment'])
         for check in ('uk_pay_business_order', 'ck_pay_status_range', 'ck_pay_reconcile_attempts', 'idx_pay_reconcile'):

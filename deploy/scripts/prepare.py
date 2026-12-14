@@ -51,6 +51,11 @@ APPROVED_MIGRATIONS = (
     ('hm-item', '20261211_01_item_sync_outbox.sql'),
     ('hm-social', '20261211_02_review_lifecycle.sql'),
     ('hm-trade', '20261212_01_order_support.sql'),
+    ('hm-trade', '20261212_02_return_payment_basis.sql'),
+    ('hm-trade', '20261212_03_order_return_cases.sql'),
+    ('hm-trade', '20261212_04_return_case_receipts.sql'),
+    ('hm-trade', '20261212_05_return_case_inventory.sql'),
+    ('hm-trade', '20261212_06_return_case_inventory_review.sql'),
 )
 SEATA_DECISION_JOURNAL_MIGRATION = ('seata', '20261014_02c_seata_decision_journal.sql')
 # Append a boundary for each reviewed global schema release. Optional migrations
@@ -61,7 +66,12 @@ SCHEMA_RELEASES = ((1, 'hm-item:20261111_05_existing_item_cache_versions'),
                    (4, 'hm-trade:20261201_02_trade_business_events'),
                    (5, 'hm-cart:20261207_01_outfit_cart_receipts'),
                    (6, 'hm-social:20261211_02_review_lifecycle'),
-                   (7, 'hm-trade:20261212_01_order_support'))
+                   (7, 'hm-trade:20261212_01_order_support'),
+                   (8, 'hm-trade:20261212_02_return_payment_basis'),
+                   (9, 'hm-trade:20261212_03_order_return_cases'),
+                   (10, 'hm-trade:20261212_04_return_case_receipts'),
+                   (11, 'hm-trade:20261212_05_return_case_inventory'),
+                   (12, 'hm-trade:20261212_06_return_case_inventory_review'))
 
 
 def schema_releases(migration_hashes):
@@ -457,7 +467,7 @@ def prepare(mode, env_file):
         python_env = {k: v for k, v in common.items() if k in fields}
         python_env['PORT'] = str(port)
         for k in ('LLM_API_KEY', 'LLM_API_URL', 'LLM_MODEL', 'LLM_TEXT_MODEL', 'LLM_VISION_MODEL',
-                  'QWEN_API_URL', 'QWEN_VTON_MODEL',
+                  'QWEN_API_URL', 'QWEN_API_KEY', 'QWEN_VTON_MODEL', 'QWEN_VTON_API_URL', 'QWEN_VTON_API_KEY',
                   'EMBED_API_KEY', 'EMBED_API_URL', 'WEATHER_API_KEY', 'ANYSEARCH_API_KEY',
                   'OSS_ENDPOINT', 'OSS_ACCESS_KEY_ID', 'OSS_ACCESS_KEY_SECRET', 'OSS_BUCKET_NAME', 'PROXY_URL'):
             value = env.get(name.upper().replace('-', '_') + '_' + k, env.get(k, ''))

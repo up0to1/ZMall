@@ -73,7 +73,7 @@ class Settings(BaseSettings):
     embed_api_key: str = ""
 
     # ===== LLM 配置（OpenAI 兼容协议，未配置时走规则降级解析）=====
-    # 同时也是千问 DashScope API Key 的来源（qwen_* 配置复用此 Key）
+    # 原生图像服务优先读取 QWEN_API_KEY，未设置时沿用 LLM_API_KEY。
     # 场景 A（用户未上传自拍照）：用纯文本模型做搭配决策
     # 场景 B（用户上传自拍照）：用图像理解模型分析用户照片 + 搭配决策
     llm_api_url: str = ""
@@ -97,6 +97,9 @@ class Settings(BaseSettings):
     #   - Wan 2.7:   https://help.aliyun.com/zh/model-studio/developer-reference/image-edit-wan2-7
     # API Key 复用 llm_api_key（同一阿里百炼账号）
     qwen_api_url: str = "https://dashscope.aliyuncs.com/api/v1"
+    qwen_api_key: str = Field(default="", repr=False)
+    qwen_vton_api_url: str = ""
+    qwen_vton_api_key: str = Field(default="", repr=False)
     # 虚拟换装默认使用多图图像编辑；保留显式旧模型配置兼容
     qwen_vton_model: str = "qwen-image-3.0"
     # 虚拟换装后精修模型（对 VTON 结果二次生成，提升还原度）

@@ -6,7 +6,7 @@ COPY zmall-ai/requirements.txt /tmp/requirements.txt
 COPY deploy/docker/constraints-ai.txt /tmp/constraints-ai.txt
 # The workstation protobuf pin serves TensorFlow; these HTTP AI containers do not ship TensorFlow.
 RUN sed '/^protobuf==3.19.6/d' /tmp/requirements.txt > /tmp/requirements-container.txt \
-    && pip install --no-cache-dir --only-binary=grpcio,grpcio-tools -r /tmp/requirements-container.txt -c /tmp/constraints-ai.txt && pip check \
+    && pip install --timeout 90 --retries 3 --no-cache-dir --only-binary=grpcio,grpcio-tools -r /tmp/requirements-container.txt -c /tmp/constraints-ai.txt && pip check \
     && groupadd --gid 10001 zmall && useradd --uid 10001 --gid 10001 --no-create-home zmall
 COPY zmall-ai/shared /app/shared
 COPY zmall-ai/ai-models /app/ai-models

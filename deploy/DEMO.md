@@ -28,6 +28,20 @@ deploy/.venv/Scripts/python.exe deploy/scripts/acceptance.py --mode container
 
 第一条命令检查三个站点、网关搜索、服务注册和 AI 就绪状态。第二条命令使用演示账号读取商品、图片、规格、购物车和地址。安装可选的 Python 包 `websockets` 后，可在第二条命令末尾加 `--ws` 验证买家和商家 WebSocket 心跳。这些检查无需配置付费模型。真实试衣需要可用模型凭据、商品照片和检索数据。
 
+### 可选 CAIH 模型
+
+将服务地址、模型名和相应分组的密钥填入本机私有文件 `deploy/env/local.env`。准备和启动前，按 CAIH 模型目录核对密钥的模型授权。
+
+| 用途 | 地址变量及值 | 模型与密钥变量 |
+| --- | --- | --- |
+| 对话与视觉 | `LLM_API_URL=https://token.caih.com/v1/chat/completions` | `LLM_TEXT_MODEL=qwen3.8-flash`、`LLM_VISION_MODEL=qwen3.8-flash`、`LLM_API_KEY` |
+| 文本向量 | `EMBED_API_URL=https://token.caih.com/v1/embeddings` | 固定 `text-embedding-v4`、1024 维、`EMBED_API_KEY` |
+| 消费者试穿与商家换装 | `QWEN_VTON_API_URL=https://token.caih.com/ali/api/v1` | `QWEN_VTON_MODEL=qwen-image-3.0`、`QWEN_VTON_API_KEY` |
+
+独立换装网关的地址和密钥须成对配置。如果对话已切到 CAIH，其他百炼原生图像调用所用的百炼密钥填在 `QWEN_API_KEY`。迁移已有 Qdrant 索引时，先核对向量模型、维度及代表性检索结果。
+
+[CAIH 接口文档](https://token.caih.com/docs)
+
 ```powershell
 deploy/.venv/Scripts/python.exe deploy/scripts/manage.py --mode container down
 ```

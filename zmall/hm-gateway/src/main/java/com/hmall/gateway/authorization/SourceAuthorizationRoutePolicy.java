@@ -54,6 +54,20 @@ public class SourceAuthorizationRoutePolicy {
     }
 
     private Requirement orderRequirement(HttpMethod method, String path) {
+        if (path.matches("/orders/merchant/[^/]+/packages/[^/]+/returns(?:/.*)?")) {
+            String[] segments = path.split("/", -1);
+            if (!isCanonicalPositiveLong(segments[3]) || !isCanonicalPositiveLong(segments[5])) return null;
+            if (isRead(method) && (segments.length == 7 || (segments.length == 8 && "receipts".equals(segments[7])) || (segments.length == 9
+                    && isCanonicalPositiveLong(segments[7]) && "receipt".equals(segments[8])))) {
+                return store("orders.detail.read", "merchant_order_detail", "order_summary", "order_details");
+            }
+            if (!HttpMethod.POST.equals(method) || segments.length != 8) return null;
+            if ("decision".equals(segments[7]) || "inventory-explanation".equals(segments[7])) {
+                return store("orders.return.manage", "merchant_return_processing", "order_return");
+            }
+            if ("receipt".equals(segments[7])) return store("orders.refund", "merchant_refund_processing", "order_refund");
+            return null;
+        }
         if ("/orders/merchant/page".equals(path) && isRead(method)) {
             return store("orders.read", "merchant_order_management", "order_summary");
         }

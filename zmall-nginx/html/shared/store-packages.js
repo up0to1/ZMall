@@ -1,7 +1,7 @@
 (function () {
 'use strict';
 Vue.component('store-packages', {
- props: { orderId: [String, Number], initialPackages: Array, merchant: Boolean, catalog: Object, reviews: { type: Array, default: function () { return []; } } },
+ props: { orderId: [String, Number], initialPackages: Array, merchant: Boolean, catalog: Object, returnCaseFlow: Boolean, reviews: { type: Array, default: function () { return []; } } },
  data: function () { return { packages: [], loading: false, busy: false, error: '', version: 0, forms: {}, supportForms: {} }; },
  watch: {
   orderId: { immediate: true, handler: function () {
@@ -29,9 +29,14 @@ Vue.component('store-packages', {
    return ({1:'待付款',2:'待发货',3:'已发货',4:'已收货',5:'已退款',6:'已评价',7:'退货审核中',8:'退货被拒绝',9:'已关闭'})[status] || '待确认';
   },
   amount: function (value) { return ((value || 0)/100).toFixed(2); },
+  usesReturnCases: function (p) { return p.returnCaseFlow === true || (p.returnCaseFlow !== false && this.returnCaseFlow); },
+  returnCaseChanged: function () { if (this.merchant) { this.load(); this.$emit('changed'); } },
   actions: function (p) {
    if (this.merchant) return p.status === 2 ? [['ship','发货']] : p.status === 7 ? [['approve-return','通过退货'],['reject-return','拒绝退货']] : [];
-   return p.status === 2 ? [['refund','申请退款']] : p.status === 3 || p.status === 8 ? [['confirm','确认收货'],['return','申请退货']] : p.status === 7 ? [['cancel-return','取消退货']] : [];
+   const caseFlow = p.returnCaseFlow === true || (p.returnCaseFlow !== false && this.returnCaseFlow);
+   return p.status === 2 ? [['refund','申请退款']] : p.status === 3 || p.status === 8
+     ? (caseFlow ? [['confirm','确认收货']] : [['confirm','确认收货'],['return','申请退货']])
+     : p.status === 7 ? [['cancel-return','取消退货']] : [];
   },
   form: function (p) { if (!this.forms[p.id]) this.$set(this.forms, p.id, {logisticsCompany:'', logisticsNumber:''}); return this.forms[p.id]; },
   support: function (p) {
@@ -121,6 +126,8 @@ Vue.component('store-packages', {
  <div v-if="actions(p).length" class="order-package-actions">
    <button v-for="a in actions(p)" :key="a[0]" :class="merchant ? null : 'orders-button'" type="button" :disabled="busy || loading" @click="act(p,a[0])" :style="merchant ? 'margin:6px;padding:8px' : null">{{a[1]}}</button>
  </div>
+ <store-return-cases v-if="usesReturnCases(p) && [3,4,5,6,8].includes(p.status)"
+   :order-id="orderId" :parcel="p" :merchant="merchant" @changed="returnCaseChanged"></store-return-cases>
  </article></section>`
 });
 })();

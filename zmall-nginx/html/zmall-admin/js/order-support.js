@@ -3,9 +3,13 @@
   if (!token) { location.replace('login.html'); return; }
   const api = axios.create({baseURL: '/api/orders/admin/support',
     headers: {authorization: 'Bearer ' + token}, timeout: 15000});
+  const inventory = axios.create({baseURL: '/api/orders/admin/return-inventory-reviews',
+    headers: {authorization: 'Bearer ' + token}, timeout: 15000});
   new Vue({
     el: '#app',
-    data: {orderId: '', page: 1, busy: false, error: '', disputes: [], events: []},
+    data: {orderId: '', page: 1, busy: false, error: '', disputes: [], events: [],
+      reviewsVisible: false, reviewsClosed: false, reviewCursors: ['0'], reviews: [],
+      reviewHasMore: false, reviewBusy: false, reviewError: '', reviewNotice: ''},
     mounted() { this.load(); },
     methods: {
       roleLabel(role) {
@@ -48,6 +52,58 @@
           return;
         } finally { this.busy = false; }
         await this.load();
+      },
+      async toggleReviews() {
+        this.reviewsVisible = !this.reviewsVisible;
+        if (this.reviewsVisible) await this.loadReviews();
+      },
+      async reviewView(closed) {
+        if (this.reviewBusy || this.reviewsClosed === closed) return;
+        this.reviewsClosed = closed;
+        this.reviewCursors = ['0'];
+        this.reviewNotice = '';
+        await this.loadReviews();
+      },
+      async reviewPage(next) {
+        if (this.reviewBusy) return;
+        if (next && this.reviewHasMore && this.reviews.length) {
+          this.reviewCursors.push(this.reviews[this.reviews.length - 1].receipt_id);
+        } else if (!next && this.reviewCursors.length > 1) {
+          this.reviewCursors.pop();
+        } else return;
+        await this.loadReviews();
+      },
+      async loadReviews() {
+        if (this.reviewBusy) return;
+        this.reviewBusy = true;
+        this.reviewError = '';
+        try {
+          const {data} = await inventory.get('', {params: {after: this.reviewCursors[this.reviewCursors.length - 1],
+            closed: this.reviewsClosed}});
+          this.reviews = data.reviews.map(row => ({...row, draft: ''}));
+          this.reviewHasMore = data.has_more === true;
+        } catch (error) {
+          this.reviews = [];
+          this.reviewHasMore = false;
+          this.reviewError = [401, 403].includes(error.response?.status)
+            ? '需要有效的平台管理员会话，请重新登录。' : '库存核对记录暂不可用，请刷新。';
+        } finally { this.reviewBusy = false; }
+      },
+      async closeReview(row) {
+        if (this.reviewBusy || this.reviewError || this.reviewsClosed || !row.draft.trim()) return;
+        this.reviewBusy = true;
+        this.reviewNotice = '';
+        try {
+          const {data} = await inventory.post('/' + encodeURIComponent(row.receipt_id) + '/close',
+            {approved: true, note: row.draft.trim()});
+          if (data?.recorded !== true) throw new Error('review_unconfirmed');
+          this.reviewNotice = '已结案，未变更库存或退款记录。';
+          this.reviewCursors = ['0'];
+        } catch (_) {
+          this.reviewError = '结案结果未确认，请刷新核对待结案和已结案记录。';
+          return;
+        } finally { this.reviewBusy = false; }
+        await this.loadReviews();
       }
     }
   });

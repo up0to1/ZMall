@@ -3,6 +3,7 @@ ai-models 配置（AI 模特图服务）
 
 从环境变量读取配置（支持 Nacos 配置中心后续扩展）。
 """
+from pydantic import Field
 from pydantic_settings import BaseSettings
 
 
@@ -85,8 +86,11 @@ class Settings(BaseSettings):
     #   - 图像编辑: https://help.aliyun.com/zh/model-studio/qwen-image-generation-and-editing-api-reference
     #   - VTON 精修: https://help.aliyun.com/zh/model-studio/developer-reference/ai-try-on-refiner
     #   - Wan 2.7:   https://help.aliyun.com/zh/model-studio/developer-reference/image-edit-wan2-7
-    # API Key 复用 llm_api_key（同一阿里百炼账号）
+    # 原生图像服务优先读取 QWEN_API_KEY，未设置时沿用 LLM_API_KEY。
     qwen_api_url: str = "https://dashscope.aliyuncs.com/api/v1"
+    qwen_api_key: str = Field(default="", repr=False)
+    qwen_vton_api_url: str = ""
+    qwen_vton_api_key: str = Field(default="", repr=False)
     # 虚拟换装默认使用多图图像编辑；保留显式旧模型配置兼容
     qwen_vton_model: str = "qwen-image-3.0"
     # 虚拟换装后精修模型（对 VTON 结果二次生成，提升还原度）

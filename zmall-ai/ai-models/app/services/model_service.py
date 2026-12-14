@@ -55,14 +55,9 @@ class ModelService:
 
     @property
     def vton_client(self) -> VtonClient:
-        """懒加载 VtonClient（千问 aitryon-plus，复用 qwen_api_url + llm_api_key + OssUploader）"""
+        """懒加载换装客户端，支持独立的图像网关凭据。"""
         if self._vton_client is None:
-            self._vton_client = VtonClient(
-                api_url=settings.qwen_api_url,
-                api_key=settings.llm_api_key,
-                model=settings.qwen_vton_model,
-                oss_uploader=self.oss_uploader,
-            )
+            self._vton_client = VtonClient.from_settings(settings, self.oss_uploader)
         return self._vton_client
 
     @property

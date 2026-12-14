@@ -174,6 +174,7 @@ public class InventoryRecoveryService {
         return state==null ? CommitState.UNKNOWN : state;
     }
     public boolean globalCommitted(String xid) { return resolveGlobal(xid)==CommitState.COMMITTED; }
+    CommitState globalOutcome(String xid) { return resolveGlobal(xid); }
     private static void requireOrderTransaction() {
         if (!TransactionSynchronizationManager.isActualTransactionActive()) {
             throw new IllegalStateException("库存恢复任务必须与订单状态同事务保存");

@@ -115,16 +115,17 @@
           <strong v-else class="orders-amount-unknown">金额待确认</strong>
         </div>
       </div>
-      <store-packages v-if="order.packageAware" :order-id="order.id" :initial-packages="order.packages" :catalog="orderCatalog" :reviews="reviewLines[order.id] || []" @review="openComment(order.id, $event)" @changed="loadOrders"></store-packages>
+      <store-packages v-if="order.packageAware" :order-id="order.id" :initial-packages="order.packages" :catalog="orderCatalog" :reviews="reviewLines[order.id] || []" :return-case-flow="order.orderType == null || Number(order.orderType) === 1" @review="openComment(order.id, $event)" @changed="loadOrders"></store-packages>
       <div v-if="reviewErrors[order.id]" class="review-status-row" role="alert">评价状态暂不可用 <button type="button" class="orders-button" @click="loadReviews(order, ordersRequestVersion)">重试</button></div>
       <footer v-if="[1,4,5,6,8].includes(order.status) || (!order.packageAware && [2,3,7].includes(order.status))" class="orders-actions">
         <button v-if="order.status===1" class="btn" :disabled="isOrderTransitionPending(order.id)" :aria-busy="isCancelPending(order.id) ? 'true' : 'false'" @click="cancelOrder(order.id)">{{isCancelPending(order.id) ? '取消中…' : '取消订单'}}</button>
         <button v-if="order.status===1" class="btn-primary btn" :disabled="isOrderTransitionPending(order.id)" @click="payOrder(order.id)">去支付</button>
         <button v-if="!order.packageAware && order.status===2" class="btn" :disabled="isOrderTransitionPending(order.id)" :aria-busy="isRefundPending(order.id) ? 'true' : 'false'" @click="applyRefund(order.id)">{{isRefundPending(order.id) ? '处理中…' : '申请退款'}}</button>
-        <button v-if="!order.packageAware && order.status===3" class="btn" :disabled="isOrderTransitionPending(order.id)" :aria-busy="isReturnPending(order.id) ? 'true' : 'false'" @click="applyReturn(order.id)">{{isReturnPending(order.id) ? '提交中…' : '申请退货'}}</button>
+        <button v-if="!order.packageAware && order.status===3 && Number(order.orderType)===3" class="btn" :disabled="isOrderTransitionPending(order.id)" :aria-busy="isReturnPending(order.id) ? 'true' : 'false'" @click="applyReturn(order.id)">{{isReturnPending(order.id) ? '提交中…' : '申请退货'}}</button>
         <button v-if="!order.packageAware && order.status===3" class="btn-primary btn" :disabled="isOrderTransitionPending(order.id)" :aria-busy="isConfirmReceivePending(order.id) ? 'true' : 'false'" @click="confirmReceive(order.id)">{{isConfirmReceivePending(order.id) ? '确认中…' : '确认收货'}}</button>
         <button v-if="!order.packageAware && order.status===7" class="btn" :disabled="isOrderTransitionPending(order.id)" :aria-busy="isCancelReturnPending(order.id) ? 'true' : 'false'" @click="cancelReturn(order.id)">{{isCancelReturnPending(order.id) ? '处理中…' : '取消退货'}}</button>
-        <button v-if="!order.packageAware && order.status===8" class="btn-primary btn" :disabled="isOrderTransitionPending(order.id)" :aria-busy="isReturnPending(order.id) ? 'true' : 'false'" @click="applyReturn(order.id)">{{isReturnPending(order.id) ? '提交中…' : '再次申请退货'}}</button>
+        <button v-if="!order.packageAware && order.status===8 && Number(order.orderType)===3" class="btn-primary btn" :disabled="isOrderTransitionPending(order.id)" :aria-busy="isReturnPending(order.id) ? 'true' : 'false'" @click="applyReturn(order.id)">{{isReturnPending(order.id) ? '提交中…' : '再次申请退货'}}</button>
+        <p v-if="!order.packageAware && [3,8].includes(order.status) && (order.orderType == null || Number(order.orderType)===1)">缺少可信包裹信息，请联系 ZMall 核对回寄售后。</p>
         <button v-if="!order.packageAware && order.status===8" class="btn" :disabled="isOrderTransitionPending(order.id)" :aria-busy="isConfirmReceivePending(order.id) ? 'true' : 'false'" @click="confirmReceive(order.id)">{{isConfirmReceivePending(order.id) ? '确认中…' : '确认收货'}}</button>
         <button v-if="isDeletable(order.status)" class="btn btn-danger" @click="deleteOrder(order.id)">删除订单</button>
       </footer>
@@ -189,6 +190,7 @@
 <script src="./js/common.js"></script>
 <script src="./js/top.js"></script>
 <script src="./js/order-products.js"></script>
+<script src="/shared/store-return-cases.js"></script>
 <script src="/shared/store-packages.js"></script>
 <script>
 new Vue({

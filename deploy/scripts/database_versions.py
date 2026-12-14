@@ -179,7 +179,7 @@ def status(root, manifest, ledger=None, runtime_db=None, include_opt_in=False, t
         entry = dict(entry, selected=selected, state=state(entry['ledger_key'], entry['ledger_sha256']),
                      applied_at=applied_times.get(entry['ledger_key']))
         entries.append(entry)
-        if selected and known:
+        if entry['registration'] == 'default' and known:
             if entry['state'] != 'applied':
                 gap = True
             elif gap and 'applied-after-gap' not in issues:

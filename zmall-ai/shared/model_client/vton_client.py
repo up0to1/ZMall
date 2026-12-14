@@ -41,6 +41,17 @@ QWEN_TASK_QUERY_PATH_PREFIX = "/tasks/"
 class QwenVtonClient:
     """统一换装接口，按显式模型配置选择现代图像编辑或旧版异步 API。"""
 
+    @classmethod
+    def from_settings(cls, settings, oss_uploader=None):
+        url = settings.qwen_vton_api_url.strip()
+        key = settings.qwen_vton_api_key.strip()
+        if bool(url) != bool(key):
+            raise ValueError("QWEN_VTON_API_URL and QWEN_VTON_API_KEY must be configured together")
+        if url and (not url.startswith("https://") or not settings.qwen_vton_model.startswith("qwen-image-")):
+            raise ValueError("A dedicated VTON gateway requires HTTPS and a qwen-image model")
+        return cls(api_url=url or settings.qwen_api_url, api_key=key or settings.qwen_api_key or settings.llm_api_key,
+                   model=settings.qwen_vton_model, oss_uploader=oss_uploader)
+
     def __init__(
         self,
         api_url: str = "",

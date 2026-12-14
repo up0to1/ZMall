@@ -119,15 +119,15 @@ async def get_embed_client() -> EmbedClient:
 
 
 # ===== VTON 客户端（多 Agent 决策链式 VTON 用，单例）=====
-# 千问 aitryon-plus，复用 qwen_api_url + llm_api_key + OssUploader
+# 支持独立的换装网关和凭据。
 _vton_client: VtonClient | None = None
 _vton_lock = asyncio.Lock()
 
 
 async def get_vton_client() -> VtonClient:
-    """获取 VtonClient 单例（多 Agent 工作流的 vton_execute_node 用，千问 aitryon-plus）
+    """获取多 Agent 工作流使用的 VtonClient 单例。
 
-    复用 qwen_api_url + llm_api_key + OssUploader。
+    支持独立的换装网关和凭据，沿用现有 OssUploader。
     OssUploader 单例独立加锁，调用 get_oss_uploader() 不会与本锁死锁。
     """
     global _vton_client
@@ -135,12 +135,7 @@ async def get_vton_client() -> VtonClient:
         async with _vton_lock:
             if _vton_client is None:
                 oss_uploader = await get_oss_uploader()
-                _vton_client = VtonClient(
-                    api_url=settings.qwen_api_url,
-                    api_key=settings.llm_api_key,
-                    model=settings.qwen_vton_model,
-                    oss_uploader=oss_uploader,
-                )
+                _vton_client = VtonClient.from_settings(settings, oss_uploader)
     return _vton_client
 
 
@@ -167,7 +162,7 @@ async def get_gen_client() -> GenClient:
                 oss_uploader = await get_oss_uploader()
                 _gen_client = GenClient(
                     api_url=settings.qwen_api_url,
-                    api_key=settings.llm_api_key,
+                    api_key=settings.qwen_api_key or settings.llm_api_key,
                     model=settings.qwen_wan_model,
                     oss_uploader=oss_uploader,
                 )
@@ -193,7 +188,7 @@ async def get_refiner_client() -> RefinerClient:
                 oss_uploader = await get_oss_uploader()
                 _refiner_client = RefinerClient(
                     api_url=settings.qwen_api_url,
-                    api_key=settings.llm_api_key,
+                    api_key=settings.qwen_api_key or settings.llm_api_key,
                     model=settings.qwen_refiner_model,
                     oss_uploader=oss_uploader,
                 )

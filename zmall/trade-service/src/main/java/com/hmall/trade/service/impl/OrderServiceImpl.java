@@ -15,6 +15,7 @@ import com.hmall.api.client.PayClient;
 import com.hmall.trade.service.InventoryRecoveryService;
 import com.hmall.trade.service.InventoryReturnReceiptService;
 import com.hmall.trade.service.MerchantOrderProfit;
+import com.hmall.trade.service.OrderReturnPaymentEvidence;
 import com.hmall.trade.service.SalesFactLedger;
 import com.hmall.trade.service.WalletOrderRefundService;
 import com.hmall.trade.service.SkuOrderAssembler;
@@ -110,6 +111,8 @@ public class OrderServiceImpl extends ServiceImpl<OrderMapper, Order> implements
     @Autowired
     private WalletOrderRefundService walletOrderRefundService;
     @Autowired
+    private OrderReturnPaymentEvidence returnPaymentEvidence;
+    @Autowired
     private com.hmall.trade.service.BuyerQuoteProof buyerQuotes;
 
     private void requireBuyerForm(OrderFormDTO form) {
@@ -194,11 +197,10 @@ public class OrderServiceImpl extends ServiceImpl<OrderMapper, Order> implements
         int total = assembler.total(details);
 
         // 2.优惠券计算
-        int discountAmount = 0;
         Long couponId = orderFormDTO.getCouponId();
-        if (couponId != null) {
-            discountAmount = calculateDiscount(couponId, userId, total, productSubtotals);
-        }
+        CheckoutDiscount discount = couponId == null ? new CheckoutDiscount(0, Set.of())
+                : calculateDiscount(couponId, userId, total, productSubtotals);
+        int discountAmount = discount.amount;
         int actualFee = Math.max(0, total - discountAmount);
 
         order.setTotalFee(actualFee);
@@ -244,6 +246,7 @@ public class OrderServiceImpl extends ServiceImpl<OrderMapper, Order> implements
         // 3.保存订单详情
         for (OrderDetail row : details) row.setOrderId(order.getId());
         detailService.saveBatch(details);
+        returnPaymentEvidence.captureCheckout(order, details, discount.eligibleItems);
 
         // P1-6 修复：ORDER_PLACE 用户行为事件原在事务内发送，若后续 deductStock 失败回滚，
         // MQ 消息已发无法回滚。现移到 deductStock 之后，并通过 afterCommit 回调发送。
@@ -628,7 +631,17 @@ public class OrderServiceImpl extends ServiceImpl<OrderMapper, Order> implements
     /**
      * 计算优惠券优惠金额（增加适用范围校验）
      */
-    private int calculateDiscount(Long couponId, Long userId, int totalFee, Map<Long, Integer> productSubtotals) {
+    private static final class CheckoutDiscount {
+        private final int amount;
+        private final Set<Long> eligibleItems;
+
+        private CheckoutDiscount(int amount, Set<Long> eligibleItems) {
+            this.amount = amount;
+            this.eligibleItems = Set.copyOf(eligibleItems);
+        }
+    }
+
+    private CheckoutDiscount calculateDiscount(Long couponId, Long userId, int totalFee, Map<Long, Integer> productSubtotals) {
         // 查询user_coupon记录，确认用户已领取且未使用
         UserCoupon userCoupon = userCouponMapper.selectOne(
                 new LambdaQueryWrapper<UserCoupon>()
@@ -651,22 +664,25 @@ public class OrderServiceImpl extends ServiceImpl<OrderMapper, Order> implements
         }
         // 校验适用范围 & 计算适用商品金额
         int scopeTotal = totalFee; // 默认全部商品适用
+        Set<Long> eligibleItems = productSubtotals.keySet();
         if (coupon.getScopeType() != null && coupon.getScopeType() == 2) {
             // 部分商品适用：通过coupon_item关系表查询适用商品
             List<Long> scopeItemIds = couponService.getCouponItemIds(couponId);
             Set<Long> scopeItemIdSet = new HashSet<>(scopeItemIds);
-            boolean anyMatch = productSubtotals.keySet().stream().anyMatch(scopeItemIdSet::contains);
-            if (!anyMatch) {
+            Set<Long> eligibleScope = productSubtotals.keySet().stream().filter(scopeItemIdSet::contains)
+                    .collect(Collectors.toSet());
+            if (eligibleScope.isEmpty()) {
                 throw new BadRequestException("优惠券不适用于当前商品");
             }
             // 只计算适用范围内商品的金额作为门槛
             scopeTotal = productSubtotals.entrySet().stream()
-                    .filter(item -> scopeItemIdSet.contains(item.getKey()))
+                    .filter(item -> eligibleScope.contains(item.getKey()))
                     .mapToInt(Map.Entry::getValue)
                     .sum();
             if (scopeTotal < coupon.getThresholdAmount()) {
                 throw new BadRequestException("适用商品未达到优惠券使用门槛");
             }
+            eligibleItems = eligibleScope;
         } else {
             // 全部商品适用
             if (totalFee < coupon.getThresholdAmount()) {
@@ -687,13 +703,13 @@ public class OrderServiceImpl extends ServiceImpl<OrderMapper, Order> implements
         // 计算优惠金额
         if (coupon.getType() == 1) {
             // 满减券：直接减免
-            return coupon.getDiscountValue();
+            return new CheckoutDiscount(coupon.getDiscountValue(), eligibleItems);
         } else if (coupon.getType() == 2) {
             // 折扣券：按折扣率计算，基于适用范围内商品金额
             int discount = Math.toIntExact((long) scopeTotal * (100 - coupon.getDiscountValue()) / 100);
-            return discount;
+            return new CheckoutDiscount(discount, eligibleItems);
         }
-        return 0;
+        return new CheckoutDiscount(0, eligibleItems);
     }
 
     @Override

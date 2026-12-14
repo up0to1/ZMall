@@ -1,10 +1,12 @@
 package com.hmall.user.controller;
 
 import com.fasterxml.jackson.core.JsonParser;
+import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.hmall.api.client.BuyerCheckoutClient;
+import com.hmall.api.dto.BuyerReturnCommand;
 import com.hmall.common.utils.UserContext;
 import com.hmall.user.authority.MallworkAuthService;
 import com.hmall.user.authority.SourceAuthAuthenticator;
@@ -37,14 +39,15 @@ public class MallworkBuyerCheckoutController {
         this.authenticator=authenticator; this.sessions=sessions; this.trade=trade; this.json=json; this.permittedClient=permittedClient;
     }
 
-    @PostMapping(value={"/checkout-preview","/checkout-confirm","/checkout-status","/checkout-options","/catalog-search"}, consumes="application/json", produces="application/json")
+    @PostMapping(value={"/checkout-preview","/checkout-confirm","/checkout-status","/checkout-options","/catalog-search","/checkout-orders","/checkout-aftersales","/checkout-returns"}, consumes="application/json", produces="application/json")
     public ResponseEntity<?> handle(@RequestBody byte[] body,HttpServletRequest request) {
         if (body.length>16384 || request.getQueryString()!=null) return fail(400,"INVALID_CHECKOUT");
         try {
             String client=authenticator.authenticate(request.getHeader("X-Source-Client-Id"),request.getHeader("X-Source-Timestamp"),
                     request.getHeader("X-Source-Nonce"),request.getHeader("X-Source-Signature"),request.getMethod(),request.getRequestURI(),body);
             if (permittedClient.isBlank() || !permittedClient.equals(client)) return fail(403,"CHECKOUT_NOT_ENABLED");
-            JsonNode payload=json.reader().with(JsonParser.Feature.STRICT_DUPLICATE_DETECTION).readTree(body);
+            JsonNode payload=json.reader().with(JsonParser.Feature.STRICT_DUPLICATE_DETECTION)
+                    .with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS).readTree(body);
             if (payload==null || !payload.isObject() || payload.size()!=3 || !payload.path("session_id").isTextual()
                     || !payload.path("access_token").isTextual()) return fail(400,"INVALID_CHECKOUT");
             JsonNode input=payload.path("form");
@@ -52,7 +55,20 @@ public class MallworkBuyerCheckoutController {
             boolean status=request.getRequestURI().endsWith("/checkout-status");
             boolean options=request.getRequestURI().endsWith("/checkout-options");
             boolean search=request.getRequestURI().endsWith("/catalog-search");
-            if(search) {
+            boolean orders=request.getRequestURI().endsWith("/checkout-orders");
+            boolean aftersales=request.getRequestURI().endsWith("/checkout-aftersales");
+            boolean returns=request.getRequestURI().endsWith("/checkout-returns");
+            if(returns) {
+                try { BuyerReturnCommand.parse(input); }
+                catch(IllegalArgumentException invalid) { return fail(400,"RETURN_CASE_INVALID"); }
+            } else if(aftersales) {
+                if(!input.isObject() || input.size()!=4 || !validId(input.path("order_id")) || !validId(input.path("package_id"))
+                        || !input.path("expected_status").isInt() || !input.path("action").isTextual()
+                        || !java.util.Set.of("refund","cancel-return").contains(input.get("action").textValue()))
+                    return fail(400,"INVALID_AFTERSALES");
+            } else if(orders) {
+                if(!input.isObject()) return fail(400,"INVALID_ORDER_QUERY");
+            } else if(search) {
                 if(!input.isObject() || input.size()!=1 || !input.path("keyword").isTextual() || input.get("keyword").textValue().length()>100)
                     return fail(400,"INVALID_SEARCH");
             } else if(options) {
@@ -79,6 +95,14 @@ public class MallworkBuyerCheckoutController {
             Long previous=UserContext.getUser();
             try {
                 UserContext.setUser(Long.valueOf(buyer));
+                if(returns) return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(trade.returns(buyer,input));
+                if(aftersales) {
+                    trade.aftersales(buyer, Long.valueOf(input.get("order_id").textValue()),
+                            Long.valueOf(input.get("package_id").textValue()), input.get("action").textValue(),
+                            input.get("expected_status").intValue());
+                    return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(Map.of("updated",true));
+                }
+                if(orders) return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(trade.orders(buyer,input));
                 if(search) {
                     var cards=new java.util.ArrayList<Map<String,Object>>();
                     for(var item:catalog.search(input.get("keyword").textValue().trim()).getList()) {
@@ -130,6 +154,12 @@ public class MallworkBuyerCheckoutController {
         } catch(java.io.IOException | NumberFormatException invalid) {
             return fail(400,"INVALID_CHECKOUT");
         } catch(feign.FeignException error) {
+            if(request.getRequestURI().endsWith("/checkout-returns")) {
+                if(java.util.Set.of(400,403,404,409).contains(error.status())) return fail(error.status(),"RETURN_CASE_REJECTED");
+                return fail(503,"RETURN_CASE_UNCONFIRMED");
+            }
+            if(request.getRequestURI().endsWith("/checkout-aftersales") && java.util.Set.of(400,403,404,409).contains(error.status()))
+                return fail(409,"AFTERSALES_STATE_UNCHANGED");
             return error.status()==409 ? fail(409,"CHECKOUT_CONFLICT") : fail(503,"CHECKOUT_UNCONFIRMED");
         }
     }

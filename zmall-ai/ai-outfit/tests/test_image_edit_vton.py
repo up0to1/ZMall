@@ -2,9 +2,10 @@ import base64
 import io
 import unittest
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, patch
 from PIL import Image
 from shared.model_client.image_edit_vton import edit_outfit
+from shared.model_client.vton_client import QwenVtonClient
 
 
 def photo():
@@ -16,6 +17,28 @@ def photo():
 def success():
     image="data:image/png;base64,"+base64.b64encode(photo()).decode()
     return SimpleNamespace(status_code=200,json=lambda:{"output":{"choices":[{"message":{"content":[{"image":image}]}}]}})
+
+
+class VtonConfigurationTest(unittest.TestCase):
+    def test_gateway_credentials_are_kept_together(self):
+        settings = SimpleNamespace(
+            qwen_api_url="https://native.example/api/v1", qwen_api_key="native",
+            llm_api_key="chat", qwen_vton_model="qwen-image-3.0",
+            qwen_vton_api_url="https://images.example/ali/api/v1", qwen_vton_api_key="media",
+        )
+        with patch.object(QwenVtonClient, "__init__", return_value=None) as constructor:
+            QwenVtonClient.from_settings(settings)
+            self.assertEqual(constructor.call_args.kwargs["api_key"], "media")
+            self.assertEqual(constructor.call_args.kwargs["api_url"], settings.qwen_vton_api_url)
+            settings.qwen_vton_api_key = ""
+            with self.assertRaisesRegex(ValueError, "configured together"):
+                QwenVtonClient.from_settings(settings)
+            settings.qwen_vton_api_url = ""
+            QwenVtonClient.from_settings(settings)
+            self.assertEqual(constructor.call_args.kwargs["api_key"], "native")
+            settings.qwen_api_key = ""
+            QwenVtonClient.from_settings(settings)
+            self.assertEqual(constructor.call_args.kwargs["api_key"], "chat")
 
 
 class ImageEditingTest(unittest.IsolatedAsyncioTestCase):

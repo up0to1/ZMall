@@ -39,7 +39,10 @@ public class StorePackageService {
   authorize(order,merchant);
   initialize(order);
   List<Map<String,Object>> result=jdbc.queryForList(PACKAGE_SUMMARY+" WHERE order_id=?"+(merchant?" AND merchant_id=?":""),merchant?new Object[]{orderId,UserContext.getUser()}:new Object[]{orderId});
-  for(Map<String,Object> row:result)row.put("items",details.lambdaQuery().eq(OrderDetail::getOrderId,orderId).eq(OrderDetail::getMerchantId,row.get("merchantId")).list());
+  for(Map<String,Object> row:result) {
+   row.put("returnCaseFlow",usesReturnCaseFlow(order));
+   row.put("items",details.lambdaQuery().eq(OrderDetail::getOrderId,orderId).eq(OrderDetail::getMerchantId,row.get("merchantId")).list());
+  }
   addSupportDetails(result, !merchant);
   return result;
  }
@@ -69,7 +72,6 @@ public class StorePackageService {
 
  public static String buyerAftersalesAction(int status) {
   if (status == 2) return "refund";
-  if (status == 3 || status == 8) return "return";
   if (status == 7) return "cancel-return";
   return "";
  }
@@ -94,6 +96,15 @@ public class StorePackageService {
   int state=((Number)row.get("status")).intValue(), next;
   if (expectedStatus != null && state != expectedStatus)
    throw new CheckoutException(409,"AFTERSALES_STATE_CHANGED","请刷新本人订单后重试");
+  if (usesReturnCaseFlow(order) && ("return".equals(action)
+          || ("refund".equals(action) && ReturnCaseService.SHIPPED.contains(state)))) {
+   throw new CheckoutException(409,"RETURN_CASE_REQUIRED","已发货包裹请通过回寄售后办理");
+  }
+  if (action != null && Set.of("refund", "return", "approve-return", "cancel-return", "reject-return").contains(action)
+          && !jdbc.queryForList("SELECT id FROM order_return_case WHERE package_id=? "
+          + "AND status NOT IN ('CANCELLED','REJECTED') LIMIT 1", Long.class, packageId).isEmpty()) {
+   throw new CheckoutException(409,"RETURN_CASE_EXISTS","请在回寄售后单中继续处理");
+  }
   if ("refund".equals(action) || ("approve-return".equals(action) && merchant)) {
    if (state==5) return;
    boolean unshipped=state==2;
@@ -288,6 +299,57 @@ public class StorePackageService {
   if(!merchant){if(!actor.equals(o.getUserId()))throw new ForbiddenException("无权操作订单");return;}
   List<OrderDetail> lines=details.lambdaQuery().eq(OrderDetail::getOrderId,o.getId()).list();
   if(lines.stream().noneMatch(d->actor.equals(d.getMerchantId())))throw new ForbiddenException("无权操作订单");
+ }
+
+ static boolean usesReturnCaseFlow(Order order) {
+  return order.getOrderType() == null || order.getOrderType() == 1;
+ }
+
+ ReturnPackage returnPackage(long orderId, long packageId, boolean merchant, boolean forUpdate) {
+  Long actor=UserContext.getUser();
+  if(actor==null || actor<=0 || orderId<=0 || packageId<=0)throw new ForbiddenException("无权访问该售后包裹");
+  Order order=forUpdate?lock(orderId):orders.selectById(orderId);
+  if(order==null || (!merchant && (!actor.equals(order.getUserId()) || Integer.valueOf(1).equals(order.getUserDeleted()))))
+   throw new ForbiddenException("无权访问该售后包裹");
+  var targets=jdbc.query("SELECT merchant_id,status,paid_amount,refunded_amount FROM order_store_package "
+          + "WHERE order_id=? AND id=?" + (forUpdate?" FOR UPDATE":""),
+          (row,index)->new ReturnPackage(order,packageId,row.getLong("merchant_id"),row.getInt("status"),
+                  row.getLong("paid_amount"),row.getLong("refunded_amount")),orderId,packageId);
+  if(targets.size()!=1 || (merchant && actor!=targets.get(0).merchantId))throw new ForbiddenException("无权访问该售后包裹");
+  return targets.get(0);
+ }
+
+ void recordReceiptRefund(ReturnPackage target,long amount,boolean fullyReturned) {
+  long newRefunded=Math.addExact(target.refundedMinor,amount);
+  if (amount<0 || newRefunded>target.paidMinor || (fullyReturned && newRefunded!=target.paidMinor)) {
+   throw new CheckoutException(409,"RETURN_REFUND_EVIDENCE_CHANGED","包裹实付或已退金额需要核对");
+  }
+  if(amount==0 && !fullyReturned)return;
+  int next=fullyReturned?5:target.status;
+  int changed=jdbc.update("UPDATE order_store_package SET refunded_amount=?,status=? WHERE id=? AND order_id=? "
+          + "AND refunded_amount=? AND status=?",newRefunded,next,target.id,target.order.getId(),target.refundedMinor,target.status);
+  if(changed!=1)throw new CheckoutException(409,"RETURN_PACKAGE_STATE","包裹状态已变更");
+  if(fullyReturned && aggregate(target.order.getId())==5 && target.order.getCouponId()!=null) {
+   orderService.releaseOrderCouponAfterFullRefund(target.order);
+  }
+ }
+
+ static final class ReturnPackage {
+  final Order order;
+  final long id;
+  final long merchantId;
+  final int status;
+  final long paidMinor;
+  final long refundedMinor;
+
+  ReturnPackage(Order order,long id,long merchantId,int status,long paidMinor,long refundedMinor) {
+   this.order=order;
+   this.id=id;
+   this.merchantId=merchantId;
+   this.status=status;
+   this.paidMinor=paidMinor;
+   this.refundedMinor=refundedMinor;
+  }
  }
  private void initialize(Order o){
   boolean unpaidClosed = o.getCloseTime() != null && o.getPayTime() == null && Integer.valueOf(5).equals(o.getStatus());

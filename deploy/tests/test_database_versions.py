@@ -59,10 +59,10 @@ class VersionTests(unittest.TestCase):
 
     def test_order_and_same_file_on_two_databases_are_preserved(self):
         entries = self.manifest['migrations']
-        self.assertEqual(len(entries), 37)
+        self.assertEqual(len(entries), 42)
         self.assertEqual(entries[0]['ledger_key'], 'hm-item:20261014_01_sku_inventory')
         self.assertEqual(entries[8]['ledger_key'], 'hm-trade:20261022_01_connector_nonce')
-        self.assertEqual([e['order'] for e in entries], list(range(1, 38)))
+        self.assertEqual([e['order'] for e in entries], list(range(1, 43)))
         self.assertEqual(entries[18]['ledger_key'], 'hm-item:20261108_01_agent_replenishment_management')
         self.assertEqual(entries[19]['ledger_key'], 'hm-item:20261108_02_agent_command_ledger')
         self.assertEqual(entries[20]['ledger_key'], 'hm-user:20261108_03_anonymous_user_anchor')
@@ -81,6 +81,13 @@ class VersionTests(unittest.TestCase):
         self.assertEqual(entries[33]['ledger_key'], 'hm-item:20261211_01_item_sync_outbox')
         self.assertEqual(entries[34]['ledger_key'], 'hm-social:20261211_02_review_lifecycle')
         self.assertEqual(entries[35]['ledger_key'], 'hm-trade:20261212_01_order_support')
+        self.assertEqual([e['ledger_key'] for e in entries[36:41]], [
+            'hm-trade:20261212_02_return_payment_basis',
+            'hm-trade:20261212_03_order_return_cases',
+            'hm-trade:20261212_04_return_case_receipts',
+            'hm-trade:20261212_05_return_case_inventory',
+            'hm-trade:20261212_06_return_case_inventory_review',
+        ])
         self.assertEqual(entries[0]['sha256'], SHA_ABC)
         self.assertEqual(entries[-1]['registration'], 'opt-in')
         self.assertEqual(self.manifest['unregistered'][0]['path'], 'db/migrations/unreviewed.sql')

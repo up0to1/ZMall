@@ -217,6 +217,13 @@ INSERT INTO sample VALUES (1);
                 ('hm-trade', '20261212_04_return_case_receipts.sql'),
                 ('hm-trade', '20261212_05_return_case_inventory.sql'),
                 ('hm-trade', '20261212_06_return_case_inventory_review.sql'),
+                ('hm-item', '20261214_01_public_image_catalog_feed.sql'),
+                ('hm-social', '20261215_01_comment_followup.sql'),
+                ('hm-item', '20261215_02_shop_funnel.sql'),
+                ('hm-trade', '20261215_03_complaint_audit.sql'),
+                ('hm-trade', '20261215_04_return_resolution.sql'),
+                ('hm-trade', '20261215_05_return_freight.sql'),
+                ('hm-user', '20261215_06_freight_wallet.sql'),
             ],
         )
         self.assertEqual([int(path.name.split('_', 1)[0]) for _, _, path in sources],

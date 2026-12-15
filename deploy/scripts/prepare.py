@@ -56,6 +56,13 @@ APPROVED_MIGRATIONS = (
     ('hm-trade', '20261212_04_return_case_receipts.sql'),
     ('hm-trade', '20261212_05_return_case_inventory.sql'),
     ('hm-trade', '20261212_06_return_case_inventory_review.sql'),
+    ('hm-item', '20261214_01_public_image_catalog_feed.sql'),
+    ('hm-social', '20261215_01_comment_followup.sql'),
+    ('hm-item', '20261215_02_shop_funnel.sql'),
+    ('hm-trade', '20261215_03_complaint_audit.sql'),
+    ('hm-trade', '20261215_04_return_resolution.sql'),
+    ('hm-trade', '20261215_05_return_freight.sql'),
+    ('hm-user', '20261215_06_freight_wallet.sql'),
 )
 SEATA_DECISION_JOURNAL_MIGRATION = ('seata', '20261014_02c_seata_decision_journal.sql')
 # Append a boundary for each reviewed global schema release. Optional migrations
@@ -71,7 +78,9 @@ SCHEMA_RELEASES = ((1, 'hm-item:20261111_05_existing_item_cache_versions'),
                    (9, 'hm-trade:20261212_03_order_return_cases'),
                    (10, 'hm-trade:20261212_04_return_case_receipts'),
                    (11, 'hm-trade:20261212_05_return_case_inventory'),
-                   (12, 'hm-trade:20261212_06_return_case_inventory_review'))
+                   (12, 'hm-trade:20261212_06_return_case_inventory_review'),
+                   (13, 'hm-item:20261214_01_public_image_catalog_feed'),
+                   (14, 'hm-user:20261215_06_freight_wallet'))
 
 
 def schema_releases(migration_hashes):

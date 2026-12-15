@@ -1,0 +1,11 @@
+.follow-up-box { box-sizing: border-box; padding: 10px 16px; max-width: 100%; font-size: 14px; }
+.follow-up-box form { max-width: 560px; }
+.follow-up-box label { display: block; margin-bottom: 12px; }
+.follow-up-box select, .follow-up-box textarea {
+  display: block; box-sizing: border-box; width: 100%; min-width: 0; margin-top: 6px; padding: 8px;
+  border: 1px solid #aaa; border-radius: 3px; background: #fff; font: inherit; resize: vertical;
+}
+.follow-up-box button { padding: 7px 14px; margin-right: 8px; border: 1px solid #777; border-radius: 3px; background: #fff; color: #222; cursor: pointer; }
+.follow-up-box button[type=submit] { color: #fff; background: #171717; }
+.follow-up-box button:disabled { opacity: .6; cursor: default; }
+.comment-content, .comment-reply { overflow-wrap: anywhere; white-space: pre-wrap; }

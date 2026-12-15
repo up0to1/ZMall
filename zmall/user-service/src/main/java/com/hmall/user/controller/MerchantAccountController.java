@@ -15,7 +15,7 @@ public class MerchantAccountController {
   // Require the recorded balance and payment ownership to reconcile before closing the store.
   Long recorded=jdbc.queryForObject("SELECT COALESCE((SELECT after_balance FROM user_balance_ledger WHERE user_id=? ORDER BY id DESC LIMIT 1),0)",Long.class,id);
   long unknown=jdbc.queryForObject("SELECT COUNT(*) FROM user_balance_ledger l WHERE l.user_id=? AND "
-    +"(l.operation_type NOT IN ('OPENING','RECHARGE','CREDIT_PURCHASE','DEBIT','REFUND') OR "
+    +"(l.operation_type NOT IN ('OPENING','RECHARGE','CREDIT_PURCHASE','DEBIT','REFUND','FREIGHT_IN') OR "
     +"(l.operation_type IN ('DEBIT','REFUND') AND NOT EXISTS (SELECT 1 FROM `hm-pay`.pay_order p "
     +"JOIN `hm-trade`.`order` o ON o.id=p.biz_order_no WHERE p.id=l.pay_order_id AND p.biz_user_id=l.user_id AND o.user_id=l.user_id)))",Long.class,id);
   return (balance==null||!balance.equals(recorded)?1L:0L)+unknown;

@@ -8,10 +8,15 @@ import com.hmall.api.dto.CommentReplyDTO;
 import com.hmall.api.vo.CommentStatsVO;
 import com.hmall.api.vo.CommentVO;
 import com.hmall.common.domain.PageDTO;
+import com.hmall.social.domain.FollowUpTarget;
 
 public interface ICommentService {
 
     void createComment(Long userId, CommentCreateDTO dto);
+
+    void followUp(Long orderId, Long orderDetailId, String content);
+
+    List<FollowUpTarget> followUpTargets(Long itemId);
 
     void saveVerified(Long userId, VerifiedReviewDTO dto);
 

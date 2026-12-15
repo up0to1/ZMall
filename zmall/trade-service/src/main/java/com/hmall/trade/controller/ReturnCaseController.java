@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
+import com.fasterxml.jackson.databind.node.TextNode;
 import com.hmall.api.dto.BuyerReturnCommand;
 import com.hmall.common.exception.BadRequestException;
 import com.hmall.common.exception.ForbiddenException;
@@ -36,15 +37,23 @@ public class ReturnCaseController {
         this.json = json;
     }
 
+    public ResponseEntity<?> buyer(byte[] body) throws IOException {
+        return buyer(body, null);
+    }
+
     @PostMapping(value = {"/returns", "/internal/mallwork-buyer-returns"}, consumes = "application/json")
-    public ResponseEntity<?> buyer(@RequestBody byte[] body) throws IOException {
+    public ResponseEntity<?> buyer(@RequestBody byte[] body,
+                                   @RequestParam(value = "before", required = false) String before) throws IOException {
         BuyerReturnCommand command = BuyerReturnCommand.parse(parse(body));
         long order = command.getOrderId(), parcel = command.getPackageId();
+        if (before != null && !Set.of("list", "refunds").contains(command.getAction())) throw new IllegalArgumentException();
         switch (command.getAction()) {
             case "list":
-                return ok(overview(cases.overview(order, parcel, false)));
+                return ok(overview(before == null ? cases.overview(order, parcel, false)
+                        : cases.overview(order, parcel, false, cursor(before))));
             case "refunds":
-                return ok(refundHistory(order, parcel, receipts.buyerHistory(order, parcel)));
+                return ok(refundHistory(order, parcel, before == null ? receipts.buyerHistory(order, parcel)
+                        : receipts.buyerHistory(order, parcel, cursor(before))));
             case "open":
                 return updated(cases.open(order, parcel, command.getRequestKey(), command.getReason(), command.getLines()));
             case "waybill":
@@ -58,8 +67,14 @@ public class ReturnCaseController {
     }
 
     @GetMapping("/merchant/{orderId}/packages/{packageId}/returns")
-    public ResponseEntity<?> merchant(@PathVariable("orderId") long orderId, @PathVariable("packageId") long packageId) {
-        return ok(overview(cases.overview(orderId, packageId, true)));
+    public ResponseEntity<?> merchant(@PathVariable("orderId") long orderId, @PathVariable("packageId") long packageId,
+                                      @RequestParam(value = "before", required = false) String before) {
+        return ok(overview(before == null ? cases.overview(orderId, packageId, true)
+                : cases.overview(orderId, packageId, true, cursor(before))));
+    }
+
+    private static long cursor(String before) {
+        return BuyerReturnCommand.id(TextNode.valueOf(before));
     }
 
     @PostMapping(value = "/merchant/{orderId}/packages/{packageId}/returns/decision", consumes = "application/json")
@@ -91,8 +106,10 @@ public class ReturnCaseController {
     }
 
     @GetMapping("/merchant/{orderId}/packages/{packageId}/returns/receipts")
-    public ResponseEntity<?> receiptHistory(@PathVariable("orderId") long orderId, @PathVariable("packageId") long packageId) {
-        var history = receipts.merchantHistory(orderId, packageId);
+    public ResponseEntity<?> receiptHistory(@PathVariable("orderId") long orderId, @PathVariable("packageId") long packageId,
+                                            @RequestParam(value = "before", required = false) String before) {
+        var history = before == null ? receipts.merchantHistory(orderId, packageId)
+                : receipts.merchantHistory(orderId, packageId, cursor(before));
         return ok(Map.of("truncated", history.isTruncated(), "receipt_batches", history.getBatches().stream().map(batch -> {
             var item = receiptFields(batch.getReceipt());
             item.put("case_id", Long.toString(batch.getCaseId()));
@@ -152,6 +169,7 @@ public class ReturnCaseController {
         data.put("status", view.getStatus());
         data.put("version", JsonNodeFactory.instance.numberNode(view.getVersion()));
         data.put("reason", view.getReason());
+        if (view.getClosureNote() != null) data.put("closure_note", view.getClosureNote());
         data.put("carrier", view.getCarrier());
         data.put("tracking_number", view.getTrackingNumber());
         data.put("created_at", view.getCreatedAt().toString());

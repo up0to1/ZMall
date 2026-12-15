@@ -37,8 +37,13 @@ Vue.component('comment-list-page', {
             <el-table :empty-text="zmaEmptyText" :data="rows" v-loading="loading" size="small" style="width:100%;">
                 <el-table-column prop="id" label="ID" width="80"></el-table-column>
                 <el-table-column prop="itemName" label="商品" min-width="160" show-overflow-tooltip></el-table-column>
-                <el-table-column prop="userId" label="用户ID" width="80"></el-table-column>
-                <el-table-column prop="content" label="评价内容" min-width="200" show-overflow-tooltip></el-table-column>
+                <el-table-column prop="displayName" label="买家" width="100"></el-table-column>
+                <el-table-column prop="content" label="评价内容" min-width="200">
+                    <template slot-scope="scope">
+                        <div>{{scope.row.content}}</div>
+                        <div v-if="scope.row.followUp"><strong>追评</strong> {{scope.row.followUpTime}}<br>{{scope.row.followUp}}</div>
+                    </template>
+                </el-table-column>
                 <el-table-column prop="rating" label="评分" width="140">
                     <template slot-scope="scope">
                         <el-rate :value="scope.row.rating" disabled show-score text-color="#444444" score-template="{value}"></el-rate>
@@ -77,6 +82,7 @@ Vue.component('comment-list-page', {
         <el-dialog title="回复评价" :visible.sync="replyVisible" width="500px">
             <div v-if="replyItem" style="margin-bottom:15px;padding:12px;background:#FAFAFA;border-radius:6px;">
                 <p style="margin:0 0 8px;"><strong>评价内容：</strong>{{replyItem.content}}</p>
+                <p v-if="replyItem.followUp"><strong>买家追评</strong> {{replyItem.followUp}}</p>
                 <p style="margin:0;"><strong>评分：</strong>
                     <el-rate :value="replyItem.rating" disabled></el-rate>
                 </p>

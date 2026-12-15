@@ -5,7 +5,7 @@ Vue.component('store-packages', {
  data: function () { return { packages: [], loading: false, busy: false, error: '', version: 0, forms: {}, supportForms: {} }; },
  watch: {
   orderId: { immediate: true, handler: function () {
-   this.packages = []; this.forms = {};
+   this.packages = []; this.forms = {}; this.supportForms = {};
    if (!this.useInitial(this.initialPackages)) this.load();
   } },
   initialPackages: function (parcels) { this.useInitial(parcels); }
@@ -40,7 +40,8 @@ Vue.component('store-packages', {
   },
   form: function (p) { if (!this.forms[p.id]) this.$set(this.forms, p.id, {logisticsCompany:'', logisticsNumber:''}); return this.forms[p.id]; },
   support: function (p) {
-   if (!this.supportForms[p.id]) this.$set(this.supportForms, p.id, {kind:'delivery', description:'', evidence:'', status:'transit'});
+   if (!this.supportForms[p.id]) this.$set(this.supportForms, p.id, {kind:'delivery', description:'', evidence:'', status:'transit',
+     complaint:'', proof:'', responses:{}});
    return this.supportForms[p.id];
   },
   eventLabel: function (action) {
@@ -49,19 +50,37 @@ Vue.component('store-packages', {
      'reject-return':'商家拒绝退货',refund:'已退款','approve-return':'退货审核通过并退款',
      'dispute-open':'买家已提交申诉','dispute-close':'平台已处理申诉'})[action] || action;
   },
-  sendSupport: async function (p) {
+  disputeName: function (kind) { return ({delivery:'物流申诉',aftersales:'售后申诉',complaint:'商家投诉'})[kind]; },
+  phaseName: function (d) {
+   return ({OPEN:'处理中',REVIEW:'平台已受理',WAIT_BUYER:'待买家举证',WAIT_MERCHANT:'待商家说明',
+      DECIDED:'平台已裁定',CLOSED:'已处理'})[d.phase || d.status];
+  },
+  stepName: function (action) {
+   return ({ACCEPT:'平台受理',ASK_BUYER:'平台要求买家举证',ASK_MERCHANT:'平台要求商家说明',REPLY:'商家说明',
+    EVIDENCE:'买家举证',UPHOLD:'支持买家诉求',DISMISS:'驳回诉求',MEDIATE:'双方调解',CLOSE:'平台结案'})[action] || action;
+  },
+  sendSupport: async function (p, mode, dispute) {
    if (this.busy || this.loading) return;
    const draft = this.support(p);
    const url = this.base() + '/' + encodeURIComponent(p.id);
    this.busy = true; this.error = '';
    try {
-    if (this.merchant) await this.client().post(url + '/tracking?status=' + encodeURIComponent(draft.status));
+    if (mode === 'respond') {
+     const note = draft.responses[dispute.id];
+     await this.client().post(url + '/disputes/' + encodeURIComponent(dispute.id) + (this.merchant ? '/reply' : '/evidence'),
+       {revision:dispute.revision, note:note});
+     this.$delete(draft.responses,dispute.id);
+    } else if (mode === 'complaint') {
+     await this.client().post(url + '/disputes', {kind:'complaint', description:draft.complaint, evidence:draft.proof});
+     draft.complaint = ''; draft.proof = '';
+    } else if (this.merchant) await this.client().post(url + '/tracking?status=' + encodeURIComponent(draft.status));
     else {
      await this.client().post(url + '/disputes', {kind:draft.kind, description:draft.description, evidence:draft.evidence});
      draft.description = ''; draft.evidence = '';
     }
     await this.load();
-    this.$emit('changed');
+    // Supplementary material does not change order totals. Keep the open thread and its scroll position.
+    if (mode !== 'respond') this.$emit('changed');
    } catch (e) {
     this.error = e.response && e.response.data && e.response.data.msg || '提交失败，请检查包裹状态后重试';
    } finally { this.busy = false; }
@@ -108,7 +127,27 @@ Vue.component('store-packages', {
    <summary>物流与售后时间线</summary>
    <ol><li v-for="(event,index) in p.events" :key="index">{{eventLabel(event.action)}} · {{event.createdAt}}</li></ol>
  </details>
- <p v-for="d in p.disputes" :key="d.kind">{{d.kind === 'delivery' ? '物流申诉' : '售后申诉'}}：{{d.status === 'OPEN' ? '处理中' : '已处理'}} {{d.resolution || ''}}</p>
+ <details v-for="d in p.disputes" :key="d.kind" style="overflow-wrap:anywhere">
+   <summary>{{disputeName(d.kind)}}：{{phaseName(d)}}</summary>
+   <p>{{d.description}}</p>
+   <p v-if="!merchant && d.evidence">凭证说明 · {{d.evidence}}</p>
+   <ol><li v-for="s in d.steps" :key="s.revision">{{stepName(s.action)}} · {{s.createdAt}}<br>{{s.note || '凭证仅平台可见'}}</li></ol>
+   <p v-if="d.resolution && !(d.steps || []).length">处理结果 · {{d.resolution}}</p>
+   <form v-if="d.id && d.status==='OPEN' && d.phase!=='DECIDED'" @submit.prevent="sendSupport(p,'respond',d)">
+     <label>{{merchant?'商家说明':'补充证据（仅平台可见）'}}
+       <textarea v-model.trim="support(p).responses[d.id]" maxlength="500" required></textarea>
+     </label>
+     <button type="submit" :disabled="busy || loading">{{merchant?'提交说明':'提交证据'}}</button>
+   </form>
+ </details>
+ <details v-if="!merchant && ![1,9].includes(p.status) && !(p.disputes || []).some(d => d.kind==='complaint')">
+   <summary>投诉商家</summary>
+   <form @submit.prevent="sendSupport(p,'complaint')">
+     <label>投诉内容与诉求（商家可见）<textarea v-model.trim="support(p).complaint" maxlength="500" required></textarea></label>
+     <label>投诉凭证（仅平台可见）<input v-model.trim="support(p).proof" maxlength="500"></label>
+     <button type="submit" :disabled="busy || loading">提交投诉</button>
+   </form>
+ </details>
  <details v-if="merchant ? [3,4,6,7,8].includes(p.status) : ![1,9].includes(p.status)">
    <summary>{{merchant ? '登记物流轨迹' : '提交物流或售后申诉'}}</summary>
    <form @submit.prevent="sendSupport(p)">

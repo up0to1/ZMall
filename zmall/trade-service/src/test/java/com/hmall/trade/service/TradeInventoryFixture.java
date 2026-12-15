@@ -49,7 +49,9 @@ final class TradeInventoryFixture implements AutoCloseable {
     void migrate(String migration) throws Exception {
         if (!java.util.Set.of("002_trade_inventory_recovery.sql", "003_return_receipts.sql",
                 "004_global_decisions.sql", "005_checkout_requests.sql", "011_sales_facts.sql",
-                "025_store_packages.sql", "027_legacy_stock_release.sql").contains(migration)) {
+                "025_store_packages.sql", "027_legacy_stock_release.sql", "036_order_support.sql", "037_return_payment_basis.sql",
+                "038_order_return_cases.sql", "039_return_case_receipts.sql", "040_return_case_inventory.sql",
+                "041_return_case_inventory_review.sql", "046_return_resolution.sql").contains(migration)) {
             throw new IllegalArgumentException("Unexpected test migration");
         }
         Path root = Path.of("").toAbsolutePath();

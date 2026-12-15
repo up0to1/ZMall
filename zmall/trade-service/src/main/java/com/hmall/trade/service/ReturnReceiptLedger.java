@@ -105,15 +105,21 @@ public class ReturnReceiptLedger {
     }
 
     BuyerHistory recentForBuyer(long orderId, long packageId, long buyerId, Long caseId) {
+        return recentForBuyer(orderId, packageId, buyerId, caseId, null);
+    }
+
+    BuyerHistory recentForBuyer(long orderId, long packageId, long buyerId, Long caseId, Long before) {
         int limit = 20;
         var arguments = new ArrayList<Object>(List.of(orderId, packageId, buyerId));
         if (caseId != null) arguments.add(caseId);
+        if (before != null) arguments.add(before);
         arguments.add(limit + 1);
         var rows = jdbc.query("SELECT r.id,r.case_id,r.goods_minor,r.freight_minor,r.state,r.global_xid "
                         + "FROM order_return_case_receipt r JOIN order_return_case c "
                         + "ON c.id=r.case_id AND c.order_id=r.order_id AND c.package_id=r.package_id "
                         + "WHERE r.order_id=? AND r.package_id=? AND c.buyer_id=?"
-                        + (caseId == null ? "" : " AND r.case_id=?") + " ORDER BY r.id DESC LIMIT ?",
+                        + (caseId == null ? "" : " AND r.case_id=?") + (before == null ? "" : " AND r.id<?")
+                        + " ORDER BY r.id DESC LIMIT ?",
                 (row, index) -> new BuyerRow(row.getLong("case_id"), row.getLong("id"),
                         row.getLong("goods_minor"), row.getLong("freight_minor"), row.getString("state"),
                         row.getString("global_xid")), arguments.toArray());
@@ -147,7 +153,7 @@ public class ReturnReceiptLedger {
         return Set.copyOf(pending);
     }
 
-    MerchantHistory recentForMerchant(long orderId, long packageId, long merchantId) {
+    MerchantHistory recentForMerchant(long orderId, long packageId, long merchantId, Long before) {
         int limit = 20;
         var rows = jdbc.query("SELECT r.id,r.case_id,r.request_key,r.case_version,r.payment_ledger_id,r.goods_minor,r.freight_minor,"
                         + "r.state,r.global_xid,i.state AS inventory_state,i.reason_code,t.status AS recovery_status,"
@@ -157,13 +163,14 @@ public class ReturnReceiptLedger {
                         + "LEFT JOIN order_return_case_inventory_audit c ON c.receipt_id=i.receipt_id AND c.action='NO_RESTOCK' "
                         + "LEFT JOIN inventory_recovery_task t ON t.order_id=r.order_id "
                         + "AND t.reason=CONCAT('RETURN_RECEIVED:',i.inventory_receipt_id) "
-                        + "WHERE r.order_id=? AND r.package_id=? AND r.merchant_id=? ORDER BY r.id DESC LIMIT ?",
+                        + "WHERE r.order_id=? AND r.package_id=? AND r.merchant_id=? "
+                        + "AND (? IS NULL OR r.id<?) ORDER BY r.id DESC LIMIT ?",
                 (row, index) -> new HistoryRow(row.getLong("case_id"), row.getString("request_key"),
                         new ReceiptRow(row.getLong("id"), row.getLong("case_version"), row.getLong("payment_ledger_id"),
                                 row.getLong("goods_minor"), row.getLong("freight_minor"), row.getString("state"), row.getString("global_xid")),
                         row.getString("inventory_state"), row.getString("recovery_status"), row.getString("reason_code"),
                         row.getString("explanation"), row.getString("closure_note")),
-                orderId, packageId, merchantId, limit + 1);
+                orderId, packageId, merchantId, before, before, limit + 1);
         var views = new ArrayList<MerchantBatch>();
         for (int index = 0; index < Math.min(rows.size(), limit); index++) {
             var entry = rows.get(index);

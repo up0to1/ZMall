@@ -20,6 +20,7 @@ import com.hmall.common.exception.BadRequestException;
 import com.hmall.common.exception.ForbiddenException;
 import com.hmall.common.utils.UserContext;
 import com.hmall.social.domain.po.Comment;
+import com.hmall.social.domain.FollowUpTarget;
 import com.hmall.social.mapper.CommentMapper;
 import com.hmall.social.service.ICommentService;
 import lombok.RequiredArgsConstructor;
@@ -86,6 +87,34 @@ public class CommentServiceImpl implements ICommentService {
         return commentMapper.selectOne(new LambdaQueryWrapper<Comment>().eq(Comment::getOrderDetailId, lineId));
     }
 
+    @Override
+    public void followUp(Long orderId, Long orderDetailId, String content) {
+        Long buyer = UserContext.getUser();
+        ReviewMediaService.requireBuyer(buyer);
+        String text = content == null ? "" : content.strip();
+        if (orderId == null || orderId <= 0 || orderDetailId == null || orderDetailId <= 0
+                || text.isEmpty() || text.length() > 1024) throw new BadRequestException("请选择已评价商品并填写1–1024字追评");
+        // A single conditional write is the concurrency boundary. Never change stars or visibility.
+        if (commentMapper.appendOnce(buyer, orderId, orderDetailId, text) != 1) {
+            throw new CommonException("没有可追加的评价，请刷新后查看", 409);
+        }
+    }
+
+    @Override
+    public List<FollowUpTarget> followUpTargets(Long itemId) {
+        Long buyer = UserContext.getUser();
+        ReviewMediaService.requireBuyer(buyer);
+        if (itemId == null || itemId <= 0) throw new BadRequestException("商品无效");
+        return commentMapper.selectList(new LambdaQueryWrapper<Comment>()
+                .eq(Comment::getUserId, buyer).eq(Comment::getItemId, itemId)
+                .gt(Comment::getOrderDetailId, 0).gt(Comment::getOrderId, 0).gt(Comment::getMerchantId, 0)
+                .isNull(Comment::getFollowUp).orderByDesc(Comment::getCreateTime, Comment::getId)
+                .select(Comment::getOrderId, Comment::getOrderDetailId, Comment::getItemName, Comment::getCreateTime)
+                .last("LIMIT 20")).stream().map(c -> new FollowUpTarget(c.getOrderId().toString(),
+                        c.getOrderDetailId().toString(), c.getItemName(),
+                        c.getCreateTime() == null ? null : c.getCreateTime().format(FORMATTER))).collect(Collectors.toList());
+    }
+
     private void requireSameReview(Comment existing, Long userId, VerifiedReviewDTO dto) {
         if (!Objects.equals(userId, existing.getUserId()) || !Objects.equals(dto.getOrderId(), existing.getOrderId())
                 || !Objects.equals(dto.getItemId(), existing.getItemId()) || !Objects.equals(dto.getMerchantId(), existing.getMerchantId())
@@ -101,10 +130,12 @@ public class CommentServiceImpl implements ICommentService {
         ReviewMediaService.requireBuyer(userId);
         return commentMapper.selectList(new LambdaQueryWrapper<Comment>()
                 .eq(Comment::getUserId, userId).eq(Comment::getOrderId, orderId)
-                .select(Comment::getOrderDetailId, Comment::getItemId)).stream().map(comment -> {
+                .select(Comment::getOrderDetailId, Comment::getItemId, Comment::getMerchantId, Comment::getFollowUp)).stream().map(comment -> {
             ReviewReceiptDTO receipt = new ReviewReceiptDTO();
             receipt.setOrderDetailId(comment.getOrderDetailId());
             receipt.setItemId(comment.getItemId());
+            receipt.setCanFollowUp(comment.getOrderDetailId() != null && comment.getMerchantId() != null
+                    && comment.getMerchantId() > 0 && comment.getFollowUp() == null);
             return receipt;
         }).collect(Collectors.toList());
     }
@@ -122,7 +153,7 @@ public class CommentServiceImpl implements ICommentService {
     @Override
     public PageDTO<CommentVO> queryAllComments(int page, int size, String content) {
         LambdaQueryWrapper<Comment> wrapper = merchantScope()
-                .apply(StrUtil.isNotBlank(content), "LOCATE({0}, content) > 0", content)
+                .apply(StrUtil.isNotBlank(content), "(LOCATE({0}, content) > 0 OR LOCATE({0}, follow_up) > 0)", content)
                 .orderByDesc(Comment::getCreateTime, Comment::getId);
         Page<Comment> commentPage = commentMapper.selectPage(new Page<>(Math.max(1, page), Math.max(1, Math.min(100, size))), wrapper);
         return toVOPage(commentPage, true);
@@ -226,6 +257,8 @@ public class CommentServiceImpl implements ICommentService {
             if (merchant) vo.setItemName(c.getItemName() != null ? c.getItemName() : finalItemNameMap.getOrDefault(c.getItemId(), "历史商品"));
             vo.setDisplayName("匿名买家");
             vo.setContent(c.getContent());
+            vo.setFollowUp(c.getFollowUp());
+            vo.setFollowUpTime(c.getFollowUpTime() == null ? null : c.getFollowUpTime().format(FORMATTER));
             vo.setRating(c.getRating());
             vo.setImages(c.getImages());
             vo.setReply(c.getReply());

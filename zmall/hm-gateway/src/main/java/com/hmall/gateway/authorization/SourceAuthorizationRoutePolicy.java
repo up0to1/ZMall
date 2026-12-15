@@ -54,9 +54,18 @@ public class SourceAuthorizationRoutePolicy {
     }
 
     private Requirement orderRequirement(HttpMethod method, String path) {
+        if (path.matches("/orders/merchant/[1-9][0-9]*/packages/[1-9][0-9]*/disputes/[1-9][0-9]*/reply")
+                && HttpMethod.POST.equals(method)) {
+            return store("orders.return.manage", "merchant_return_processing", "order_return");
+        }
         if (path.matches("/orders/merchant/[^/]+/packages/[^/]+/returns(?:/.*)?")) {
             String[] segments = path.split("/", -1);
             if (!isCanonicalPositiveLong(segments[3]) || !isCanonicalPositiveLong(segments[5])) return null;
+            if (segments.length == 9 && isCanonicalPositiveLong(segments[7]) && "freight".equals(segments[8])) {
+                if (HttpMethod.POST.equals(method)) return store("orders.refund", "merchant_refund_processing", "order_refund");
+                if (isRead(method)) return store("orders.detail.read", "merchant_order_detail", "order_summary", "order_details");
+                return null;
+            }
             if (isRead(method) && (segments.length == 7 || (segments.length == 8 && "receipts".equals(segments[7])) || (segments.length == 9
                     && isCanonicalPositiveLong(segments[7]) && "receipt".equals(segments[8])))) {
                 return store("orders.detail.read", "merchant_order_detail", "order_summary", "order_details");
@@ -98,7 +107,8 @@ public class SourceAuthorizationRoutePolicy {
     }
 
     private boolean isOrderAnalyticsEndpoint(String path) {
-        return "/orders/merchant/stats".equals(path)
+        return "/orders/merchant/insights".equals(path)
+                || "/orders/merchant/stats".equals(path)
                 || "/orders/merchant/sales-trend".equals(path)
                 || "/orders/merchant/top-items".equals(path)
                 || "/orders/merchant/profit-stats".equals(path)
@@ -160,6 +170,8 @@ public class SourceAuthorizationRoutePolicy {
             return true;
         }
         if ("/comments".equals(path) && !isRead(method)) return true;
+        if ("/comments/follow-up".equals(path) && HttpMethod.POST.equals(method)) return true;
+        if (path.matches("/comments/mine/[1-9][0-9]*") && isRead(method)) return true;
         return "/comments/upload".equals(path) && !isRead(method);
     }
 

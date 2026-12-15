@@ -40,6 +40,7 @@ public class OrderReviewService {
             view.setName(line.getName());
             view.setImage(deletedSnapshot(line) ? null : line.getImage());
             view.setNum(line.getNum());
+            view.setCanFollowUp(snapshot.followUpTargets.contains(line.getId()));
             view.setState(snapshot.reviewed.contains(line.getId()) ? "REVIEWED"
                     : snapshot.eligible.contains(line.getId()) ? "AVAILABLE" : "UNAVAILABLE");
             return view;
@@ -121,7 +122,10 @@ public class OrderReviewService {
             List<OrderDetail> candidates = byItem.getOrDefault(receipt.getItemId(), List.of());
             if (receipt.getOrderDetailId() == null && candidates.size() == 1) reviewed.add(candidates.get(0).getId());
         }
-        return new Snapshot(order, lines, eligible, reviewed, verified);
+        Snapshot snapshot = new Snapshot(order, lines, eligible, reviewed, verified);
+        receipts.stream().filter(ReviewReceiptDTO::isCanFollowUp).map(ReviewReceiptDTO::getOrderDetailId)
+                .filter(verified::contains).forEach(snapshot.followUpTargets::add);
+        return snapshot;
     }
 
     static boolean eligible(Order order, OrderDetail line, Map<Long, Boolean> packages) {
@@ -162,6 +166,7 @@ public class OrderReviewService {
         final Set<Long> eligible;
         final Set<Long> reviewed;
         final Set<Long> verified;
+        final Set<Long> followUpTargets = new HashSet<>();
         Snapshot(Order order, List<OrderDetail> lines, Set<Long> eligible, Set<Long> reviewed, Set<Long> verified) {
             this.order = order;
             this.lines = lines;

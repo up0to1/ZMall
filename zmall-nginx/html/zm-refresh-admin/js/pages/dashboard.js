@@ -41,8 +41,28 @@ Vue.component('dashboard-page', {
             <div id="merchant-insights" class="chart-title">近 30 天经营指标</div>
             <p v-if="insightsError" role="status">{{insightsError}}</p>
             <template v-if="insights">
-                <p>复购率 {{rate(insights.repeatBuyers, insights.buyers)}} · 退款订单率 {{rate(insights.refundedOrders, insights.paidOrders)}} · SKU 动销率 {{rate(insights.sellingSkus, insights.activeSkus)}}</p>
-                <p>动销按已付款、未退款的 SKU 计算。退款订单率按已付款的本店包裹计算。</p>
+                <div class="shop-conversion">
+                    <div>
+                        <h3>浏览至支付转化漏斗</h3>
+                        <ol v-if="funnelSteps.length" class="shop-funnel">
+                            <li v-for="step in funnelSteps" :key="step.label">
+                                <span>{{step.label}} <b>{{step.count}} 人</b></span>
+                                <span v-if="step.rate">上一步转化 {{step.rate}}</span>
+                                <div aria-hidden="true"><i :style="{width:step.width}"></i></div>
+                            </li>
+                        </ol>
+                        <p v-else>漏斗数据暂不可用</p>
+                        <p v-if="funnelSteps.length"><strong>浏览至支付 {{rate(insights.funnel.payingBuyers, insights.funnel.viewers)}}</strong></p>
+                        <p>按登录买家去重，统计同一普通商品依次浏览、加购、下单、支付的人数。直接购买不计入此路径。</p>
+                    </div>
+                    <div>
+                        <h3>实物退货率 {{rate(insights.returnedUnits, insights.paidUnits)}}</h3>
+                        <p v-if="validCount(insights.paidUnits) && validCount(insights.returnedUnits)">已实收退货 {{insights.returnedUnits}} 件 / 已支付 {{insights.paidUnits}} 件</p>
+                        <p>按近 30 天付款的本店普通商品包裹统计，分批退回按实收件数累计，仅退款不计入退货件数。</p>
+                        <p>复购率 {{rate(insights.repeatBuyers, insights.buyers)}} · 退款订单率 {{rate(insights.refundedOrders, insights.paidOrders)}} · SKU 动销率 {{rate(insights.sellingSkus, insights.activeSkus)}}</p>
+                        <p>动销按已付款、未整包退款的 SKU 计算。退款订单率按已付款的本店包裹计算。</p>
+                    </div>
+                </div>
                 <ol v-if="insights.skuSales.length"><li v-for="sku in insights.skuSales" :key="sku.skuId">{{sku.label}} · 销量 {{sku.quantity}}</li></ol>
                 <p v-else>暂无 SKU 销量。</p>
             </template>
@@ -114,16 +134,32 @@ Vue.component('dashboard-page', {
     mounted() {
         this.loadDashboard();
     },
+    computed: {
+        funnelSteps() {
+            const data = this.insights && this.insights.funnel;
+            if (!data) return [];
+            const counts = [data.viewers, data.cartBuyers, data.orderingBuyers, data.payingBuyers];
+            if (!counts.every((n, i) => this.validCount(n) && (!i || Number(n) <= Number(counts[i - 1])))) return [];
+            return ['浏览', '加购', '下单', '支付'].map((label, i) => ({
+                label, count: counts[i], rate: i ? this.rate(counts[i], counts[i - 1]) : '',
+                width: (Number(counts[0]) ? 100 * counts[i] / counts[0] : 0) + '%'
+            }));
+        }
+    },
     methods: {
+        validCount(n) { return /^\d+$/.test(String(n)) && Number.isSafeInteger(Number(n)); },
         rate(numerator, denominator) {
-            return denominator ? (100 * numerator / denominator).toFixed(1) + '%' : '暂无数据';
+            return this.validCount(numerator) && this.validCount(denominator) && Number(denominator) > 0
+                ? (100 * numerator / denominator).toFixed(1) + '%' : '暂无数据';
         },
         loadDashboard() {
             const requestVersion = ++this.dashboardRequestVersion;
             const isCurrentRequest = () => requestVersion === this.dashboardRequestVersion;
             this.insightsError = '';
             ZM.http.get('/orders/merchant/insights').then(data => {
-                if (isCurrentRequest()) this.insights = data && Array.isArray(data.skuSales) ? data : null;
+                if (!isCurrentRequest()) return;
+                if (!data || !Array.isArray(data.skuSales)) throw new Error('经营指标不完整');
+                this.insights = data;
             }).catch(() => {
                 if (isCurrentRequest()) {
                     this.insights = null;

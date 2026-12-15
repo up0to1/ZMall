@@ -119,6 +119,7 @@
   <link rel="stylesheet" href="./css/tokens.css"/>
   <link rel="stylesheet" href="./css/theme.css"/>
   <link rel="stylesheet" href="./css/commerce.css"/>
+  <link rel="stylesheet" href="./css/review-follow-up.css"/>
   <script src="./js/studio.js" defer></script>
 </head>
 <body class="zm-portal zm-page-item-detail">
@@ -316,12 +317,13 @@
     <!-- 商品评价 -->
     <section id="product-reviews" class="comment-section">
       <h3>商品评价</h3>
+      <review-follow-up :item-id="itemId" @saved="loadComments(commentPage)"></review-follow-up>
       <div v-if="commentsLoading" class="no-data" role="status">正在加载评价…</div>
       <div v-else-if="commentsError" class="commerce-error" role="alert">评价加载失败。<button type="button" class="commerce-text-button" @click="loadComments(commentPage)">重新加载评价</button></div>
       <div v-else-if="comments.length === 0" class="no-data">暂无评价</div>
       <div v-for="c in comments" :key="c.id" class="comment-item" v-show="c.isHidden !== 1">
         <div class="comment-header">
-          <span class="comment-user">用户{{c.userId}}</span>
+          <span class="comment-user">{{c.displayName || '匿名买家'}}</span>
           <span class="comment-time">{{c.createTime}}</span>
         </div>
         <div class="comment-rating" v-if="c.rating >= 1 && c.rating <= 5">{{'★'.repeat(c.rating)}}{{'☆'.repeat(5 - c.rating)}}</div>
@@ -329,6 +331,7 @@
         <div class="comment-images" v-if="parseCommentImages(c.images).length">
           <img v-for="(img,i) in parseCommentImages(c.images)" :key="i" :src="img" :alt="'买家评价图片 ' + (i+1)" @click="previewImage(img, parseCommentImages(c.images))">
         </div>
+        <div v-if="c.followUp" class="comment-content"><strong>买家追评</strong> <span class="comment-time">{{c.followUpTime}}</span><br>{{c.followUp}}</div>
         <div class="comment-reply" v-if="c.reply">
           <span>商家回复：</span>{{c.reply}}
         </div>
@@ -378,6 +381,7 @@
 <script src="./js/axios.min.js"></script>
 <script src="./js/common.js"></script>
 <script src="./js/top.js"></script>
+<script src="./js/review-follow-up.js"></script>
 <script>
 new Vue({
   el: "#app",

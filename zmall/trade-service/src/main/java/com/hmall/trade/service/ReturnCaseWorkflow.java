@@ -20,6 +20,14 @@ final class ReturnCaseWorkflow {
         return hasReconciledPaymentEvidence ? State.PENDING_APPROVAL : State.NEEDS_REVIEW;
     }
 
+    static State resolve(State current, Actor actor, boolean resume, Long paymentLedgerId) {
+        if (current != State.NEEDS_REVIEW || actor != Actor.PLATFORM
+                || (resume ? paymentLedgerId == null || paymentLedgerId <= 0 : paymentLedgerId != null)) {
+            throw new IllegalArgumentException("Invalid payment review");
+        }
+        return resume ? State.PENDING_APPROVAL : State.REJECTED;
+    }
+
     static State change(State current, Actor actor, Action action) {
         if (actor == Actor.MERCHANT && current == State.PENDING_APPROVAL) {
             if (action == Action.ACCEPT) {

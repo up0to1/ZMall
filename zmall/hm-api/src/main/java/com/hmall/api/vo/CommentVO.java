@@ -23,6 +23,10 @@ public class CommentVO {
     @ApiModelProperty("评价内容")
     private String content;
 
+    private String followUp;
+
+    private String followUpTime;
+
     @ApiModelProperty("评分1-5")
     private Integer rating;
 

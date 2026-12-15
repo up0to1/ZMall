@@ -90,6 +90,28 @@ class SourceAuthorizationRoutePolicyTest {
     }
 
     @Test
+    void newReturnEndpointsRequireDistinctStoreAndBuyerGrants() {
+        String returns = "/orders/merchant/41/packages/51/returns";
+        assertEquals("orders.detail.read", policy.classify(HttpMethod.GET, returns).getCapability());
+        assertEquals("orders.return.manage", policy.classify(HttpMethod.POST, returns + "/decision").getCapability());
+        assertEquals("orders.return.manage", policy.classify(HttpMethod.POST, returns + "/inventory-explanation").getCapability());
+        assertNull(policy.classify(HttpMethod.GET, returns + "/inventory-explanation"));
+        assertEquals("orders.refund", policy.classify(HttpMethod.POST, returns + "/receipt").getCapability());
+        assertEquals("orders.detail.read", policy.classify(HttpMethod.GET, returns + "/receipts").getCapability());
+        assertEquals("orders.detail.read", policy.classify(HttpMethod.GET, returns + "/71/receipt").getCapability());
+        assertNull(policy.classify(HttpMethod.POST, "/orders/merchant/41/packages/+51/returns/receipt"));
+        assertNull(policy.classify(HttpMethod.POST, returns + "/unknown"));
+        assertNull(policy.classify(HttpMethod.POST, "/orders/internal/mallwork-buyer-returns"));
+        assertAccountScope(HttpMethod.POST, "/orders/returns");
+        assertAccountScope(HttpMethod.GET, "/comments/mine/42");
+        assertAccountScope(HttpMethod.POST, "/comments/follow-up");
+        assertStore(HttpMethod.POST, returns + "/71/freight", "orders.refund");
+        assertStore(HttpMethod.GET, returns + "/71/freight", "orders.detail.read");
+        assertNull(policy.classify(HttpMethod.POST, returns + "/-1/freight"));
+        assertStore(HttpMethod.POST, "/orders/merchant/41/packages/51/disputes/61/reply", "orders.return.manage");
+    }
+
+    @Test
     void accountPrivateRoutesReceiveCurrentAccountCheck() {
         SourceAuthorizationRoutePolicy.Requirement requirement = policy.classify(HttpMethod.GET, "/addresses");
 

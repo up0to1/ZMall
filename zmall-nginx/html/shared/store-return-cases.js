@@ -19,7 +19,7 @@ Vue.component('store-return-cases', {
  methods: {
    client() { return this.merchant ? ZM.http : axios; },
    base() { return '/orders/merchant/' + encodeURIComponent(this.orderId) + '/packages/' + encodeURIComponent(this.parcel.id) + '/returns'; },
-   buyer(command) { return this.client().post('/orders/returns', Object.assign({ order_id:String(this.orderId),
+   buyer(command, query = '') { return this.client().post('/orders/returns' + query, Object.assign({ order_id:String(this.orderId),
      package_id:String(this.parcel.id) }, command)); },
    slot() { return 'zmall:return-receipt:' + this.orderId + ':' + this.parcel.id; },
    randomKey() { return Array.from(crypto.getRandomValues(new Uint8Array(16)), value => value.toString(16).padStart(2, '0')).join(''); },
@@ -40,6 +40,39 @@ Vue.component('store-return-cases', {
      if (!this.expanded) return;
      if (this.merchant && !this.attempt) this.attempt = this.getAttempt();
      await this.load();
+   },
+   async older(cases) {
+     if (this.loading || this.busy || this.draft || this.explaining) return;
+     const rows = cases ? this.overview?.return_cases : this.merchant ? this.batches : this.buyerRefunds;
+     const id = cases ? 'case_id' : 'receipt_id';
+     if (!rows?.length) return;
+     const before = rows[rows.length - 1][id];
+     const query = '?before=' + encodeURIComponent(before);
+     const generation = ++this.generation;
+     this.busy = true; this.error = '';
+     try {
+       const data = this.merchant ? await this.client().get(this.base() + (cases ? '' : '/receipts') + query)
+         : await this.buyer({action:cases ? 'list' : 'refunds'}, query);
+       if (generation !== this.generation) return;
+       const next = data?.[cases ? 'return_cases' : this.merchant ? 'receipt_batches' : 'refund_batches'];
+       if (!Array.isArray(next) || typeof data.truncated !== 'boolean' || (!next.length && data.truncated)
+           || (!this.merchant && !cases && (data.order_id !== String(this.orderId) || data.package_id !== String(this.parcel.id)))) {
+         throw new Error('invalid_history');
+       }
+       let cursor = before;
+       for (const row of next) {
+         const value = row[id];
+         if (typeof value !== 'string' || !/^[1-9][0-9]{0,18}$/.test(value)
+             || value.length > cursor.length || (value.length === cursor.length && value >= cursor)) throw new Error('invalid_cursor');
+         cursor = value;
+       }
+       rows.push(...next);
+       if (cases) this.overview.truncated = data.truncated;
+       else if (this.merchant) this.truncated = data.truncated;
+       else this.buyerRefundsTruncated = data.truncated;
+     } catch (_) {
+       if (generation === this.generation) this.error = '暂时无法加载更早记录，请重试。';
+     } finally { this.busy = false; }
    },
    async load() {
      const generation = ++this.generation;
@@ -212,8 +245,11 @@ Vue.component('store-return-cases', {
     <div v-for="row in overview.return_cases" :key="row.case_id" style="border-top:1px solid #ddd;padding:8px 0">
      <strong>{{label(row.status)}}</strong> <small>售后单 {{row.case_id}}</small>
      <p>原因：{{row.reason}}</p>
+     <p v-if="row.status==='NEEDS_REVIEW'">支付或商品分摊凭证待平台核实，暂不需要寄回商品。</p>
+     <p v-if="row.closure_note">平台结案说明：{{row.closure_note}}</p>
      <p v-for="line in row.lines" :key="line.order_detail_id">{{lineLabel(line.order_detail_id)}}：申请 {{line.requested_quantity}} 件，已收 {{line.received_quantity}} 件</p>
      <p v-if="row.carrier">回寄：{{row.carrier}} {{row.tracking_number}}</p>
+     <return-freight v-if="row.carrier" :order-id="orderId" :parcel="parcel" :merchant="merchant" :row="row"></return-freight>
      <template v-if="!draft && !explaining && !busy && !loading">
       <template v-if="merchant && row.status==='PENDING_APPROVAL'">
        <button type="button" @click="startDecision(row,true)">同意回寄</button> <button type="button" @click="startDecision(row,false)">拒绝回寄</button>
@@ -223,7 +259,7 @@ Vue.component('store-return-cases', {
       <button v-if="!merchant && canWithdraw(row.status)" type="button" @click="startWithdraw(row)">撤回回寄申请</button>
      </template>
     </div>
-    <small v-if="overview.truncated">仅展示最近的回寄售后单。</small>
+    <button v-if="overview.truncated" type="button" :disabled="loading || busy || !!draft || !!explaining" @click="older(true)">加载更早回寄记录</button>
     <button v-if="!merchant && overview.can_open && !draft" type="button" :disabled="loading || busy" @click="startOpen">申请回寄退货</button>
    </template>
    <div v-if="merchant && batches && batches.length">
@@ -246,7 +282,7 @@ Vue.component('store-return-cases', {
       </fieldset>
      </form>
     </div>
-    <small v-if="truncated">仅展示最近实收批次。</small>
+    <button v-if="truncated" type="button" :disabled="loading || busy || !!draft || !!explaining" @click="older(false)">加载更早实收批次</button>
    </div>
    <section v-if="!merchant && !loading" aria-label="分批退款明细">
     <strong>分批退款明细</strong>
@@ -260,7 +296,7 @@ Vue.component('store-return-cases', {
       </span>
      </li>
     </ul>
-    <small v-if="buyerRefundsTruncated">仅展示最近退款批次。</small>
+    <button v-if="buyerRefundsTruncated" type="button" :disabled="loading || busy || !!draft" @click="older(false)">加载更早退款批次</button>
    </section>
    <p v-if="checked && checked.status!=='SETTLED'">原实收批次 {{checked.receipt_id}}：{{receiptLabel(checked.status)}}</p>
    <button v-if="merchant && attempt" type="button" :disabled="busy || loading" @click="queryAttempt">查询原实收批次</button>
@@ -279,7 +315,7 @@ Vue.component('store-return-cases', {
       <label>承运商 <input v-model.trim="carrier" maxlength="100" required></label>
       <label>回寄运单号 <input v-model.trim="tracking" maxlength="80" required></label>
      </template>
-     <p v-if="!merchant && (draft.kind==='open' || draft.kind==='waybill')">寄回商品的运费不自动结算。如有争议，请联系 ZMall 平台核对。</p>
+     <p v-if="!merchant && (draft.kind==='open' || draft.kind==='waybill')">回寄运费须申报并确认，全部实收后按确认金额退至余额。</p>
      <p v-if="draft.kind==='decision'">{{draft.accept ? '同意后买家可填写回寄运单，此步不会退款。' : '确认拒绝这张回寄售后单？'}}</p>
      <p v-if="draft.kind==='withdraw'">确认撤回后，此回寄申请将停止处理。</p>
      <button type="submit">{{draft.kind==='receipt' ? '确认实收并处理退款' : '确认提交'}}</button>

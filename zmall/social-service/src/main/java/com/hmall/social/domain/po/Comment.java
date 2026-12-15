@@ -35,6 +35,10 @@ public class Comment implements Serializable {
 
     private String content;
 
+    private String followUp;
+
+    private LocalDateTime followUpTime;
+
     private Integer rating;
 
     private String images;

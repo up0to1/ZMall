@@ -1,6 +1,7 @@
 package com.hmall.trade.service;
 
 import com.baomidou.mybatisplus.core.toolkit.IdWorker;
+import com.hmall.common.exception.BadRequestException;
 import com.hmall.common.exception.ForbiddenException;
 import com.hmall.common.utils.UserContext;
 import com.hmall.trade.service.ReturnCaseWorkflow.Action;
@@ -24,8 +25,14 @@ import java.util.Set;
 @RequiredArgsConstructor
 public class ReturnCaseService {
     private static final int HISTORY_LIMIT = 10;
+    private static final int DIRECTORY_PAGE_SIZE = 10;
+    private static final int DIRECTORY_MAX_PAGE = 1000;
     private static final String CASE_COLUMNS =
             "id,reason,status,version,carrier,tracking_number,created_at,updated_at";
+    private static final String BUYER_CASE_SCOPE = " FROM order_return_case c "
+            + "JOIN `order` parent ON parent.id=c.order_id AND parent.user_id=c.buyer_id "
+            + "JOIN order_store_package parcel ON parcel.id=c.package_id AND parcel.order_id=c.order_id "
+            + "AND parcel.merchant_id=c.merchant_id WHERE c.buyer_id=? AND parent.user_deleted=0";
     static final Set<Integer> SHIPPED = Set.of(3, 4, 6, 8);
     private final JdbcTemplate jdbc;
     private final StorePackageService packages;
@@ -33,15 +40,33 @@ public class ReturnCaseService {
     private final ReturnReceiptLedger receipts;
 
     @Transactional(readOnly = true)
+    public Map<String, Object> buyerPage(int page, String status) {
+        Long buyer = UserContext.getUser();
+        if (buyer == null || buyer <= 0) throw new ForbiddenException("无权访问售后单");
+        if (page < 1 || page > DIRECTORY_MAX_PAGE || status == null) throw new IllegalArgumentException();
+        State filter = "all".equals(status) ? null : State.valueOf(status);
+        var arguments = new ArrayList<Object>();
+        arguments.add(buyer);
+        if (filter != null) arguments.add(filter.name());
+        arguments.add(DIRECTORY_PAGE_SIZE + 1);
+        arguments.add((page - 1) * DIRECTORY_PAGE_SIZE);
+        var rows = jdbc.query("SELECT c.id,c.order_id,c.package_id,c.status,c.updated_at" + BUYER_CASE_SCOPE
+                        + (filter == null ? "" : " AND c.status=?") + " ORDER BY c.id DESC LIMIT ? OFFSET ?",
+                (row, index) -> Map.of("case_id", Long.toString(row.getLong("id")),
+                        "order_id", Long.toString(row.getLong("order_id")), "package_id", Long.toString(row.getLong("package_id")),
+                        "status", row.getString("status"), "updated_at", row.getObject("updated_at", LocalDateTime.class).toString()),
+                arguments.toArray());
+        return Map.of("return_cases", rows.subList(0, Math.min(rows.size(), DIRECTORY_PAGE_SIZE)),
+                "has_more", page < DIRECTORY_MAX_PAGE && rows.size() > DIRECTORY_PAGE_SIZE);
+    }
+
+    @Transactional(readOnly = true)
     public BuyerDetail buyerDetail(long caseId) {
         Long buyer = UserContext.getUser();
         if (buyer == null || buyer <= 0) throw new ForbiddenException("无权访问该售后单");
         if (caseId <= 0) throw invalid();
-        var bindings = jdbc.query("SELECT c.order_id,c.package_id FROM order_return_case c "
-                        + "JOIN `order` parent ON parent.id=c.order_id AND parent.user_id=c.buyer_id "
-                        + "JOIN order_store_package parcel ON parcel.id=c.package_id AND parcel.order_id=c.order_id "
-                        + "AND parcel.merchant_id=c.merchant_id WHERE c.id=? AND c.buyer_id=? AND parent.user_deleted=0",
-                (row, index) -> new BuyerBinding(row.getLong("order_id"), row.getLong("package_id")), caseId, buyer);
+        var bindings = jdbc.query("SELECT c.order_id,c.package_id" + BUYER_CASE_SCOPE + " AND c.id=?",
+                (row, index) -> new BuyerBinding(row.getLong("order_id"), row.getLong("package_id")), buyer, caseId);
         if (bindings.isEmpty()) return null;
         var binding = bindings.get(0);
         CaseView current;
@@ -69,15 +94,21 @@ public class ReturnCaseService {
 
     @Transactional(readOnly = true)
     public PackageView overview(long orderId, long packageId, boolean merchant) {
+        return overview(orderId, packageId, merchant, null);
+    }
+
+    @Transactional(readOnly = true)
+    public PackageView overview(long orderId, long packageId, boolean merchant, Long before) {
         var target = packages.returnPackage(orderId, packageId, merchant, false);
         receipts.requirePackageCleared(packageId, null, true);
-        var ids = jdbc.queryForList("SELECT id FROM order_return_case WHERE order_id=? AND package_id=? ORDER BY id DESC LIMIT ?",
-                Long.class, orderId, packageId, HISTORY_LIMIT + 1);
+        var ids = jdbc.queryForList("SELECT id FROM order_return_case WHERE order_id=? AND package_id=? "
+                        + "AND buyer_id=? AND merchant_id=? AND (? IS NULL OR id<?) ORDER BY id DESC LIMIT ?",
+                Long.class, orderId, packageId, target.order.getUserId(), target.merchantId, before, before, HISTORY_LIMIT + 1);
         var cases = new ArrayList<CaseView>();
         for (int index = 0; index < Math.min(HISTORY_LIMIT, ids.size()); index++) {
             cases.add(view(orderId, packageId, ids.get(index)));
         }
-        List<AvailableLine> available = merchant ? List.of() : available(target);
+        List<AvailableLine> available = merchant || before != null ? List.of() : available(target);
         boolean mayOpen = !merchant && isShippedReturn(target) && !available.isEmpty() && !hasActiveCase(packageId);
         return new PackageView(mayOpen, mayOpen ? available : List.of(), List.copyOf(cases), ids.size() > HISTORY_LIMIT);
     }
@@ -114,7 +145,13 @@ public class ReturnCaseService {
                 throw conflict("RETURN_QUANTITY_CHANGED", "订单商品或可退数量不符，请刷新包裹");
             }
         }
-        State initial = ReturnCaseWorkflow.open(evidence.confirmedPackage(target.order, target.id).isPresent());
+        boolean verified;
+        try {
+            verified = evidence.confirmedPackage(target.order, target.id).isPresent();
+        } catch (BadRequestException paymentUnverified) {
+            verified = false;
+        }
+        State initial = ReturnCaseWorkflow.open(verified);
         long id = IdWorker.getId();
         jdbc.update("INSERT INTO order_return_case (id,order_id,package_id,buyer_id,merchant_id,request_key,reason,status) "
                         + "VALUES (?,?,?,?,?,?,?,?)", id, orderId, packageId, buyer, target.merchantId, requestKey,
@@ -192,9 +229,13 @@ public class ReturnCaseService {
                 (row, index) -> new CaseView(row.getLong("id"), row.getString("reason"), row.getString("status"),
                         row.getLong("version"), row.getString("carrier"), row.getString("tracking_number"),
                         row.getObject("created_at", LocalDateTime.class), row.getObject("updated_at", LocalDateTime.class),
-                        List.copyOf(lines)), orderId, packageId, caseId);
+                        List.copyOf(lines), null), orderId, packageId, caseId);
         if (views.size() != 1) throw new CheckoutException(404, "RETURN_CASE_NOT_FOUND", "售后单不存在");
-        return views.get(0);
+        var result = views.get(0);
+        if (!State.REJECTED.name().equals(result.status)) return result;
+        var notes = jdbc.queryForList("SELECT note FROM order_return_case_resolution WHERE case_id=? AND decision='CLOSE'",
+                String.class, caseId);
+        return notes.isEmpty() ? result : result.withClosureNote(notes.get(0));
     }
 
     static Map<Long, Integer> quantities(Map<Long, Integer> lines) {
@@ -266,6 +307,7 @@ public class ReturnCaseService {
         LocalDateTime createdAt;
         LocalDateTime updatedAt;
         List<LineView> lines;
+        @lombok.With String closureNote;
     }
 
     @Value

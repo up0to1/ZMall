@@ -59,10 +59,10 @@ class VersionTests(unittest.TestCase):
 
     def test_order_and_same_file_on_two_databases_are_preserved(self):
         entries = self.manifest['migrations']
-        self.assertEqual(len(entries), 42)
+        self.assertEqual(len(entries), 49)
         self.assertEqual(entries[0]['ledger_key'], 'hm-item:20261014_01_sku_inventory')
         self.assertEqual(entries[8]['ledger_key'], 'hm-trade:20261022_01_connector_nonce')
-        self.assertEqual([e['order'] for e in entries], list(range(1, 43)))
+        self.assertEqual([e['order'] for e in entries], list(range(1, len(entries) + 1)))
         self.assertEqual(entries[18]['ledger_key'], 'hm-item:20261108_01_agent_replenishment_management')
         self.assertEqual(entries[19]['ledger_key'], 'hm-item:20261108_02_agent_command_ledger')
         self.assertEqual(entries[20]['ledger_key'], 'hm-user:20261108_03_anonymous_user_anchor')
@@ -89,6 +89,8 @@ class VersionTests(unittest.TestCase):
             'hm-trade:20261212_06_return_case_inventory_review',
         ])
         self.assertEqual(entries[0]['sha256'], SHA_ABC)
+        self.assertEqual(entries[41]['ledger_key'], 'hm-item:20261214_01_public_image_catalog_feed')
+        self.assertEqual(entries[47]['ledger_key'], 'hm-user:20261215_06_freight_wallet')
         self.assertEqual(entries[-1]['registration'], 'opt-in')
         self.assertEqual(self.manifest['unregistered'][0]['path'], 'db/migrations/unreviewed.sql')
 

@@ -13,6 +13,8 @@ import com.hmall.social.service.impl.ReviewMediaService;
 import java.util.List;
 import com.hmall.common.utils.UserContext;
 import com.hmall.social.service.ICommentService;
+import com.hmall.social.domain.FollowUpTarget;
+import lombok.Data;
 import io.swagger.annotations.Api;
 import io.swagger.annotations.ApiOperation;
 import lombok.RequiredArgsConstructor;
@@ -30,6 +32,7 @@ public class CommentController {
     private final ICommentService commentService;
 
     private final ReviewMediaService media;
+    private final org.springframework.jdbc.core.JdbcTemplate jdbc;
 
     // ========== 前台接口 ==========
 
@@ -38,6 +41,34 @@ public class CommentController {
     public void createComment(@RequestBody CommentCreateDTO dto) {
         Long userId = UserContext.getUser();
         commentService.createComment(userId, dto);
+    }
+
+    @Data
+    public static class FollowUpBody {
+        private Long orderId;
+        private Long orderDetailId;
+        private String content;
+    }
+
+    @PostMapping("/follow-up")
+    public void followUp(@RequestBody FollowUpBody body) {
+        requireConsumer();
+        commentService.followUp(body.orderId, body.orderDetailId, body.content);
+    }
+
+    @GetMapping("/mine/{itemId}")
+    public List<FollowUpTarget> followUpTargets(@PathVariable("itemId") Long itemId) {
+        requireConsumer();
+        return commentService.followUpTargets(itemId);
+    }
+
+    private void requireConsumer() {
+        Long account = UserContext.getUser();
+        if (account == null || account <= 0 || jdbc.queryForList(
+                "SELECT id FROM `hm-user`.`user` WHERE id=? AND role=? AND status=1",
+                Long.class, account, UserRole.CONSUMER).isEmpty()) {
+            throw new ForbiddenException("请使用买家账号");
+        }
     }
 
     @ApiOperation("查询商品评价列表（前台展示）")

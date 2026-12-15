@@ -60,6 +60,7 @@ public class BuyerOrderDirectoryController {
         if (buyer == null || buyer <= 0) throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
         if (form.isObject() && form.size() == 1 && form.has("order_id")) return detail(buyer, form.get("order_id"));
         if (form.isObject() && form.size() == 1 && form.has("return_case_id")) return returnDetail(form.get("return_case_id"));
+        if (form.isObject() && form.has("return_page")) return returnDirectory(form);
         if (!form.isObject() || form.size() != 2 || !form.path("payable").isBoolean()) throw invalid();
         boolean payable = form.path("payable").booleanValue();
         JsonNode references = form.path("references");
@@ -71,6 +72,16 @@ public class BuyerOrderDirectoryController {
                 buyer, PAGE_SIZE + 1, (page.intValue() - 1) * PAGE_SIZE);
         return Map.of("orders", rows.subList(0, Math.min(rows.size(), PAGE_SIZE)),
                 "has_more", rows.size() > PAGE_SIZE, "uncertain", 0);
+    }
+
+    private Map<String, Object> returnDirectory(JsonNode form) {
+        if (form.size() != 2 || !form.path("return_page").isInt() || !form.path("status").isTextual()) throw invalid();
+        if (returnCases == null) throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE);
+        try {
+            return returnCases.buyerPage(form.get("return_page").intValue(), form.get("status").textValue());
+        } catch (IllegalArgumentException error) {
+            throw invalid();
+        }
     }
 
     private Map<String, Object> returnDetail(JsonNode identifier) {

@@ -7,4 +7,5 @@ import lombok.Data;
 public class ReviewReceiptDTO {
     private Long orderDetailId;
     private Long itemId;
+    private boolean canFollowUp;
 }

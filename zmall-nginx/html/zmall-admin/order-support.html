@@ -20,6 +20,7 @@
   <header class="zma-legacy-header"><a href="users.html">ZMall</a><nav aria-label="平台管理">
     <a href="governance.html">商家与入驻审核</a><a href="agent-stats.html">Agent 运行统计</a>
     <a href="order-support.html" aria-current="page">订单申诉</a>
+    <a href="complaints.html">投诉与经营审计</a>
   </nav></header>
   <main>
     <h1>订单申诉与操作记录</h1>
@@ -50,6 +51,49 @@
     <p v-if="!busy && !error && !events.length">暂无记录</p>
     <p><button :disabled="busy || page === 1" @click="page--; load()">上一页</button> 第 {{page}} 页
       <button :disabled="busy || Math.max(disputes.length, events.length) < 25" @click="page++; load()">下一页</button></p>
+    <section aria-labelledby="return-payment-heading">
+      <h2 id="return-payment-heading">回寄退货支付核实</h2>
+      <p>系统会核对订单商品、包裹金额和钱包扣款。核实通过后交由商家审核，平台操作不会退款或变更库存。</p>
+      <button type="button" :aria-expanded="paymentsVisible" @click="togglePayments">
+        {{paymentsVisible ? '收起支付核实' : '查看支付核实'}}
+      </button>
+      <div v-if="paymentsVisible">
+        <p>
+          <button :disabled="paymentBusy" :aria-pressed="!paymentsResolved" @click="loadPayments(false, ['0'])">待核实</button>
+          <button :disabled="paymentBusy" :aria-pressed="paymentsResolved" @click="loadPayments(true, ['0'])">处理记录</button>
+          <button :disabled="paymentBusy" @click="loadPayments(paymentsResolved, paymentCursors)">刷新支付核实</button>
+        </p>
+        <p v-if="paymentError" role="alert">{{paymentError}}</p>
+        <p v-if="paymentNotice" role="status">{{paymentNotice}}</p>
+        <p v-if="paymentBusy" role="status">正在核对支付记录…</p>
+        <p v-if="!paymentBusy && !paymentError && !payments.length">暂无{{paymentsResolved ? '处理记录' : '待核实的回寄售后单'}}。</p>
+        <article v-for="r in payments" :key="r.case_id">
+          <h3>售后单 {{r.case_id}}</h3>
+          <p>订单 {{r.order_id}} · 包裹 {{r.package_id}} · 店铺 {{r.merchant_id}}</p>
+          <p>申请时间 {{r.created_at}} · 退货原因 {{r.reason}}</p>
+          <template v-if="paymentsResolved">
+            <p>{{r.decision === 'RESUME' ? '已交商家审核' : '已结案'}} · 管理员 {{r.actor_id}} · {{r.resolved_at}}</p>
+            <p>{{r.note}}</p>
+          </template>
+          <form v-else @submit.prevent="resolvePayment(r)">
+            <label>处理方式
+              <select v-model="r.choice" :disabled="paymentBusy" required>
+                <option value="" disabled>请选择</option>
+                <option value="RESUME">核实凭证并交商家审核</option>
+                <option value="CLOSE">终止本次申请并结案</option>
+              </select>
+            </label>
+            <label>处理说明 <textarea v-model.trim="r.draft" required maxlength="500" :disabled="paymentBusy"></textarea></label>
+            <p v-if="r.choice==='CLOSE'">结案说明将展示给买家和商家，请勿填写隐私信息。</p>
+            <button :disabled="paymentBusy || !!paymentError || !r.choice || !r.draft">{{r.choice==='CLOSE' ? '确认结案' : '确认核实并转交'}}</button>
+          </form>
+        </article>
+        <p v-if="paymentCursors.length > 1 || paymentHasMore">
+          <button :disabled="paymentBusy || paymentCursors.length === 1" @click="loadPayments(paymentsResolved, paymentCursors.slice(0,-1))">上一页支付核实</button>
+          <button :disabled="paymentBusy || !paymentHasMore" @click="loadPayments(paymentsResolved, paymentCursors.concat(payments[payments.length-1].case_id))">下一页支付核实</button>
+        </p>
+      </div>
+    </section>
     <section aria-labelledby="return-inventory-heading">
       <h2 id="return-inventory-heading">退货库存核对</h2>
       <p>核对缺少原始 SKU 扣减凭证的已退款批次。不会再次退款，也不会变更库存。</p>

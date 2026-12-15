@@ -95,14 +95,24 @@ public class ReturnReceiptTransactions {
 
     @Transactional(readOnly = true)
     public ReturnReceiptLedger.MerchantHistory merchantHistory(long orderId, long packageId) {
+        return merchantHistory(orderId, packageId, null);
+    }
+
+    @Transactional(readOnly = true)
+    public ReturnReceiptLedger.MerchantHistory merchantHistory(long orderId, long packageId, Long before) {
         var target = packages.returnPackage(orderId, packageId, true, false);
-        return ledger.recentForMerchant(orderId, packageId, target.merchantId);
+        return ledger.recentForMerchant(orderId, packageId, target.merchantId, before);
     }
 
     @Transactional(readOnly = true)
     public ReturnReceiptLedger.BuyerHistory buyerHistory(long orderId, long packageId) {
+        return buyerHistory(orderId, packageId, null);
+    }
+
+    @Transactional(readOnly = true)
+    public ReturnReceiptLedger.BuyerHistory buyerHistory(long orderId, long packageId, Long before) {
         var target = packages.returnPackage(orderId, packageId, false, false);
-        return ledger.recentForBuyer(orderId, packageId, target.order.getUserId());
+        return ledger.recentForBuyer(orderId, packageId, target.order.getUserId(), null, before);
     }
 
     private Plan plan(ReturnPackage target, long caseId, long expectedVersion, Map<Long, Integer> quantities) {

@@ -37,6 +37,8 @@ public class AccountErasureController {
         jdbcTemplate.update("DELETE FROM checkout_request WHERE user_id=?", userId);
         jdbcTemplate.update("DELETE FROM checkout_attempt_fence WHERE user_id=?", userId);
         jdbcTemplate.update("UPDATE order_package_event SET actor_id=0,detail=NULL WHERE actor_type='BUYER' AND actor_id=?", userId);
+        jdbcTemplate.update("UPDATE order_dispute_step s JOIN order_dispute d ON d.id=s.dispute_id "
+                + "SET s.note='已注销用户',s.actor_id=IF(s.actor_type='BUYER',0,s.actor_id) WHERE d.buyer_id=?", userId);
         jdbcTemplate.update("UPDATE order_dispute SET buyer_id=0,description='已注销用户',evidence=NULL,resolution=NULL "
                 + "WHERE buyer_id=?", userId);
         jdbcTemplate.update("UPDATE `order` SET user_id=? WHERE user_id=?", ANONYMOUS_USER_ID, userId);

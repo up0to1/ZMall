@@ -47,4 +47,12 @@ public class ReturnReceiptService {
     public ReturnReceiptLedger.BuyerHistory buyerHistory(long orderId, long packageId) {
         return transactions.buyerHistory(orderId, packageId);
     }
+
+    public ReturnReceiptLedger.BuyerHistory buyerHistory(long orderId, long packageId, Long before) {
+        return transactions.buyerHistory(orderId, packageId, before);
+    }
+
+    public ReturnReceiptLedger.MerchantHistory merchantHistory(long orderId, long packageId, Long before) {
+        return transactions.merchantHistory(orderId, packageId, before);
+    }
 }

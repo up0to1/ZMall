@@ -11,6 +11,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 
@@ -108,6 +109,77 @@ public class OrderReturnPaymentEvidence {
         }
         var payment = wallet.requireConfirmedPayment(order);
         return Optional.of(new ConfirmedPackage(header[0], header[1], header[2], payment.getLedgerEntryId(), List.copyOf(lines)));
+    }
+
+    /**
+     * Called only under the platform review's order lock. A failed wallet check or
+     * resolution must roll back the entire reconstruction with the case update.
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void reconcileHistoricalBasis(Order order) {
+        long id = order.getId();
+        var headers = jdbc.queryForList("SELECT allocation_status FROM order_return_payment_basis WHERE order_id=? FOR UPDATE",
+                String.class, id);
+        if (headers.contains("MATCHED")) return;
+        if (order.getTotalFee() == null || order.getTotalFee() <= 0 || order.getDiscountAmount() == null
+                || order.getDiscountAmount() < 0) return;
+        boolean missing = headers.isEmpty();
+        if (missing) {
+            // With no checkout snapshot we cannot infer historical coupon applicability.
+            if (order.getCouponId() != null || order.getDiscountAmount() != 0) return;
+        } else if (jdbc.queryForList("SELECT order_id FROM order_return_payment_basis WHERE order_id=? "
+                        + "AND allocation_status='MANUAL_REVIEW' AND checkout_goods_minor=? AND checkout_discount_minor=? "
+                        + "AND checkout_coupon_id <=> ? AND charged_freight_minor=0", Long.class,
+                id, order.getTotalFee(), order.getDiscountAmount(), order.getCouponId()).isEmpty()) return;
+
+        var totals = new HashMap<Long, Long>();
+        jdbc.query("SELECT merchant_id,paid_amount FROM order_store_package WHERE order_id=? FOR UPDATE",
+                row -> { totals.put(row.getLong(1), row.getLong(2)); }, id);
+        var charges = new ArrayList<ReturnPaymentBasis.ChargeLine>();
+        var quantities = new HashMap<Long, Integer>();
+        var lines = jdbc.queryForList("SELECT d.id,d.merchant_id,d.num,d.price,b.order_detail_id,b.order_id,"
+                + "b.merchant_id AS frozen_merchant,b.purchased_quantity,b.gross_minor,b.coupon_applies,b.goods_paid_minor "
+                + "FROM order_detail d LEFT JOIN order_return_payment_line b ON b.order_detail_id=d.id "
+                + "WHERE d.order_id=? ORDER BY d.id FOR UPDATE", id);
+        var frozenCount = jdbc.queryForObject("SELECT COUNT(*) FROM order_return_payment_line WHERE order_id=?", Long.class, id);
+        if (!Objects.equals(frozenCount, missing ? 0L : (long) lines.size())) return;
+        for (var row : lines) {
+            if (row.get("price") == null || row.get("num") == null || row.get("merchant_id") == null) return;
+            long detail = ((Number) row.get("id")).longValue(), merchant = ((Number) row.get("merchant_id")).longValue();
+            int quantity = ((Number) row.get("num")).intValue(), price = ((Number) row.get("price")).intValue();
+            if (quantity <= 0 || price < 0 || (row.get("order_detail_id") == null) != missing) return;
+            long gross = (long) quantity * price;
+            if (!missing && (((Number) row.get("order_id")).longValue() != id
+                    || ((Number) row.get("frozen_merchant")).longValue() != merchant
+                    || ((Number) row.get("purchased_quantity")).intValue() != quantity
+                    || ((Number) row.get("gross_minor")).longValue() != gross || row.get("goods_paid_minor") != null)) return;
+            boolean eligible = Boolean.TRUE.equals(row.get("coupon_applies"))
+                    || Integer.valueOf(1).equals(row.get("coupon_applies"));
+            charges.add(new ReturnPaymentBasis.ChargeLine(detail, merchant, gross, eligible));
+            quantities.put(detail, quantity);
+        }
+        var allocation = ReturnPaymentBasis.freeze(order.getTotalFee(), order.getDiscountAmount(), charges, totals);
+        if (allocation.isEmpty()) return;
+        var paid = allocation.get();
+        if (missing) {
+            jdbc.update("INSERT INTO order_return_payment_basis (order_id,checkout_goods_minor,checkout_discount_minor,"
+                    + "charged_freight_minor,allocation_status) VALUES (?,?,0,0,'MATCHED')", id, order.getTotalFee());
+            var rows = new ArrayList<Object[]>();
+            for (var charge : charges) rows.add(new Object[]{id, charge.orderLineId, charge.merchantId,
+                    quantities.get(charge.orderLineId), charge.grossMinor, paid.get(charge.orderLineId)});
+            jdbc.batchUpdate("INSERT INTO order_return_payment_line (order_id,order_detail_id,merchant_id,"
+                    + "purchased_quantity,gross_minor,coupon_applies,goods_paid_minor) VALUES (?,?,?,?,?,0,?)", rows);
+        } else {
+            for (var entry : paid.entrySet()) {
+                if (jdbc.update("UPDATE order_return_payment_line SET goods_paid_minor=? "
+                                + "WHERE order_id=? AND order_detail_id=? AND goods_paid_minor IS NULL",
+                        entry.getValue(), id, entry.getKey()) != 1) throw new IllegalStateException("Return allocation changed");
+            }
+            if (jdbc.update("UPDATE order_return_payment_basis SET allocation_status='MATCHED' "
+                    + "WHERE order_id=? AND allocation_status='MANUAL_REVIEW'", id) != 1) {
+                throw new IllegalStateException("Return basis changed");
+            }
+        }
     }
 
     static final class PaidLine {

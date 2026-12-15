@@ -5,9 +5,13 @@
     headers: {authorization: 'Bearer ' + token}, timeout: 15000});
   const inventory = axios.create({baseURL: '/api/orders/admin/return-inventory-reviews',
     headers: {authorization: 'Bearer ' + token}, timeout: 15000});
+  const payments = axios.create({baseURL: '/api/orders/admin/return-payment-reviews',
+    headers: {authorization: 'Bearer ' + token}, timeout: 20000});
   new Vue({
     el: '#app',
     data: {orderId: '', page: 1, busy: false, error: '', disputes: [], events: [],
+      paymentsVisible: false, paymentsResolved: false, paymentCursors: ['0'], payments: [],
+      paymentHasMore: false, paymentBusy: false, paymentNotice: '', paymentError: '',
       reviewsVisible: false, reviewsClosed: false, reviewCursors: ['0'], reviews: [],
       reviewHasMore: false, reviewBusy: false, reviewError: '', reviewNotice: ''},
     mounted() { this.load(); },
@@ -52,6 +56,45 @@
           return;
         } finally { this.busy = false; }
         await this.load();
+      },
+      async togglePayments() {
+        this.paymentsVisible = !this.paymentsVisible;
+        if (this.paymentsVisible) await this.loadPayments(this.paymentsResolved, this.paymentCursors);
+      },
+      async loadPayments(resolved, cursors, notice = '') {
+        if (this.paymentBusy) return;
+        this.paymentBusy = true;
+        this.paymentError = '';
+        this.paymentNotice = notice;
+        try {
+          const {data} = await payments.get('', {params: {after: cursors[cursors.length - 1], resolved}});
+          this.payments = data.reviews.map(row => ({...row, draft: '', choice: ''}));
+          this.paymentHasMore = data.has_more === true && this.payments.length > 0;
+          this.paymentCursors = cursors;
+          this.paymentsResolved = resolved;
+        } catch (error) {
+          this.payments = [];
+          this.paymentHasMore = false;
+          this.paymentError = [401, 403].includes(error.response?.status)
+            ? '需要有效的平台管理员会话，请重新登录。' : '支付核实记录暂不可用，请刷新。';
+        } finally { this.paymentBusy = false; }
+      },
+      async resolvePayment(row) {
+        if (this.paymentBusy || this.paymentError || this.paymentsResolved || !row.draft.trim()
+            || !['RESUME', 'CLOSE'].includes(row.choice)) return;
+        this.paymentBusy = true;
+        this.paymentNotice = '';
+        try {
+          const {data} = await payments.post('/' + encodeURIComponent(row.case_id) + '/resolve',
+            {approved: true, decision: row.choice, note: row.draft.trim(), version: row.version});
+          if (data?.recorded !== true) throw new Error('review_unconfirmed');
+        } catch (error) {
+          if (error.response?.data?.reason_code === 'RETURN_PAYMENT_UNVERIFIED') {
+            this.paymentNotice = '支付或商品分摊凭证仍不足，申请保留在待核实列表。';
+          } else this.paymentError = '处理结果未确认，请刷新核对待核实和处理记录。';
+          return;
+        } finally { this.paymentBusy = false; }
+        await this.loadPayments(false, ['0'], row.choice === 'RESUME' ? '已交商家审核。' : '已结案，未退款。');
       },
       async toggleReviews() {
         this.reviewsVisible = !this.reviewsVisible;

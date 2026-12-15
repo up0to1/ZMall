@@ -43,7 +43,7 @@ public class StorePackageService {
    row.put("returnCaseFlow",usesReturnCaseFlow(order));
    row.put("items",details.lambdaQuery().eq(OrderDetail::getOrderId,orderId).eq(OrderDetail::getMerchantId,row.get("merchantId")).list());
   }
-  addSupportDetails(result, !merchant);
+  addSupportDetails(result, merchant);
   return result;
  }
 
@@ -53,7 +53,7 @@ public class StorePackageService {
   String placeholders = String.join(",", Collections.nCopies(pageLines.size(), "?"));
   List<Map<String,Object>> packages = jdbc.queryForList(PACKAGE_SUMMARY
           + " WHERE order_id IN (" + placeholders + ") ORDER BY id", pageLines.keySet().toArray());
-  addSupportDetails(packages, true);
+  addSupportDetails(packages, false);
   Map<Long,List<Map<String,Object>>> result = new LinkedHashMap<>();
   for (Map<String,Object> parcel : packages) {
    long orderId = ((Number) parcel.get("orderId")).longValue();
@@ -131,16 +131,18 @@ public class StorePackageService {
   aggregate(orderId);
  }
 
- private void addSupportDetails(List<Map<String,Object>> parcels, boolean includeDisputes) {
+ private void addSupportDetails(List<Map<String,Object>> parcels, boolean merchant) {
   if (parcels.isEmpty()) return;
   Object[] ids = parcels.stream().map(parcel -> parcel.get("id")).toArray();
   String filter = " WHERE package_id IN (" + String.join(",", Collections.nCopies(ids.length, "?")) + ")";
   var events = jdbc.queryForList("SELECT package_id,action,detail,created_at AS createdAt FROM order_package_event"
           + filter + " ORDER BY id", ids).stream()
           .collect(Collectors.groupingBy(row -> ((Number) row.get("package_id")).longValue()));
-  var disputes = !includeDisputes ? Collections.<Long,List<Map<String,Object>>>emptyMap() :
-          jdbc.queryForList("SELECT package_id,kind,status,resolution FROM order_dispute"
-          + filter + " ORDER BY id", ids).stream()
+  var cases = jdbc.queryForList("SELECT CAST(id AS CHAR) AS id,package_id,kind,status,resolution,description,"
+          + (merchant ? "NULL" : "evidence") + " AS evidence FROM order_dispute"
+          + filter + " ORDER BY order_dispute.id", ids);
+  ComplaintService.attachSteps(jdbc,cases,merchant);
+  var disputes = cases.stream()
           .collect(Collectors.groupingBy(row -> ((Number) row.get("package_id")).longValue()));
   for (Map<String,Object> parcel : parcels) {
    long id = ((Number) parcel.get("id")).longValue();
@@ -186,9 +188,10 @@ public class StorePackageService {
 
  @Transactional(rollbackFor=Exception.class)
  public void resolveDispute(Long disputeId, Long actor, String resolution) {
-  var parcels = jdbc.queryForList("SELECT package_id FROM order_dispute WHERE id=? AND status='OPEN' FOR UPDATE",
+  var parcels = jdbc.queryForList("SELECT package_id FROM order_dispute WHERE id=? AND status='OPEN' AND kind='delivery' FOR UPDATE",
           Long.class, disputeId);
-  if (parcels.size() != 1) throw new BadRequestException("申诉不存在或已处理");
+  if (parcels.size() != 1 || !jdbc.queryForList("SELECT revision FROM order_dispute_step WHERE dispute_id=? LIMIT 1 FOR UPDATE",
+          Integer.class, disputeId).isEmpty()) throw new BadRequestException("请在投诉管理中核对最新进度");
   jdbc.update("UPDATE order_dispute SET status='CLOSED',resolution=?,resolved_at=NOW(6) WHERE id=?",
           resolution, disputeId);
   insertEvent(parcels.get(0), actor, "PLATFORM", "dispute-close", null);

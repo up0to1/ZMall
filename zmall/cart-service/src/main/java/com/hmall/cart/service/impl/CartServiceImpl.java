@@ -95,7 +95,7 @@ public class CartServiceImpl extends ServiceImpl<CartMapper, Cart> implements IC
         }
         if (exists) {
             // 2.1.存在，则更新数量
-            baseMapper.updateNum(itemId, existingSkuId, userId);
+            if (baseMapper.updateNum(itemId, existingSkuId, userId) > 0) recordConversion(userId, itemId);
             // P1-11修复：若本次属于套装加购（bundleId 非空），同步给已存在记录打上 bundle_id 标记，
             // 保证同一套装的多件商品在购物车中可被识别（仅 bundleId 非空时执行，普通加购不受影响）
             if (cartFormDTO.getBundleId() != null) {
@@ -123,7 +123,7 @@ public class CartServiceImpl extends ServiceImpl<CartMapper, Cart> implements IC
         cart.setImage(StrUtil.isNotBlank(sku.getImage()) ? sku.getImage() : item.getImage());
         cart.setNum(1);
         // 3.5.保存到数据库（bundleId 由 3.1 的 copyBean 写入，为空表示普通加购）
-        save(cart);
+        if (save(cart)) recordConversion(userId, itemId);
         // 异步发送 CART_ADD 用户行为事件到 user.behavior.exchange（Phase 2.5 个性化推荐画像）
         // P1-7 修复：批量加购（batchAdd2Cart，@Transactional）场景下，MQ 原在事务内发送，
         // 若批量回滚后消息已发。改为：有事务时注册 afterCommit 回调，事务提交后才发；
@@ -379,5 +379,13 @@ public class CartServiceImpl extends ServiceImpl<CartMapper, Cart> implements IC
             q.isNull(Cart::getSkuId);
         }
         return q.count() > 0;
+    }
+
+    private void recordConversion(Long buyer, Long itemId) {
+        try {
+            baseMapper.recordConversion(itemId, buyer);
+        } catch (org.springframework.dao.DataAccessException unavailable) {
+            log.warn("商品加购统计写入失败");
+        }
     }
 }

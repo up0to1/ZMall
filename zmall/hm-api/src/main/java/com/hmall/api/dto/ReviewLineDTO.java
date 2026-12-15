@@ -12,4 +12,5 @@ public class ReviewLineDTO {
     private String image;
     private Integer num;
     private String state;
+    private boolean canFollowUp;
 }

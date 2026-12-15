@@ -1,32 +1,38 @@
-# 用 Docker 运行 ZMall 演示商城
+# ZMall 部署指南
 
-需要 Docker Engine、Docker Compose v2、Python 3.11，以及可从命令行调用的 JDK `keytool`。在仓库根目录执行以下命令。示例使用 PowerShell；Linux 下将 `.venv/Scripts/python.exe` 替换为 `.venv/bin/python`。
+公开仓库提供应用源码、Compose 配置、演示图片及浏览器用例。**全栈需要另行准备与当前代码匹配的私有数据库文件和部署配置。** 仅克隆仓库无法从空库初始化，也不会自动生成可用的演示账号。
+
+## 只有公开源码
+
+准备 Node.js 22+ 和浏览器，从仓库根目录执行以下命令。用例读取本地静态页面并模拟接口，无需数据库或模型密钥。浏览器选择见[页面回归指南](../tests/browser/README.md)。
 
 ```powershell
-python -m venv deploy/.venv
-deploy/.venv/Scripts/python.exe -m pip install -r deploy/requirements-tools.txt
-deploy/.venv/Scripts/python.exe deploy/scripts/manage.py init-env
-deploy/.venv/Scripts/python.exe deploy/scripts/manage.py --mode container prepare
-deploy/.venv/Scripts/python.exe deploy/scripts/manage.py --mode container config
-deploy/.venv/Scripts/python.exe deploy/scripts/manage.py --mode container up
+npm ci
+npm run test:browser
 ```
 
-首次构建会下载基础镜像、Java 和 Python 依赖。准备脚本会从 `deploy/demo` 加载空库结构和应用默认配置，生成本机专用的服务密码和 JWT 密钥。所有私有配置位于 `deploy/env/local.env` 和 `deploy/runtime/`。在同一台机器运行多个部署环境时，请检查端口和 Compose 资源是否已被使用。
+## 已有本机工作站
+
+先用 `docker ps -a --filter label=com.docker.compose.project=zmall` 检查已有容器。沿用原工作站的环境变量、Compose 覆盖文件和卷，先恢复中间件，待健康检查通过后再启动业务服务与 Nginx。不要用公开目录覆盖完整部署目录，也不要删除现有数据卷。
 
 | 页面 | 默认地址 |
 | --- | --- |
 | 商城 | http://127.0.0.1:18080 |
-| 旧后台 | http://127.0.0.1:18081 |
+| 平台管理 | http://127.0.0.1:18081 |
 | 商家工作台 | http://127.0.0.1:18082 |
 
-演示买家为 `demo_buyer`，商家为 `demo_merchant`。对应密码分别取自首次生成的 `DEMO_BUYER_PASSWORD` 和 `DEMO_MERCHANT_PASSWORD`。首次数据库初始化会添加三个演示商品，每款均有服装示意图和两种不同价格的尺码。
+实际端口以原部署为准。确认商城搜索和商品详情均能显示数据，再从仓库根目录执行 `npm run test:integration:zmall`。这一步需要可访问的真实网关和商品数据。
 
-```powershell
-deploy/.venv/Scripts/python.exe deploy/scripts/manage.py --mode container smoke
-deploy/.venv/Scripts/python.exe deploy/scripts/acceptance.py --mode container
-```
+## 新建完整环境
 
-第一条命令检查三个站点、网关搜索、服务注册和 AI 就绪状态。第二条命令使用演示账号读取商品、图片、规格、购物车和地址。安装可选的 Python 包 `websockets` 后，可在第二条命令末尾加 `--ws` 验证买家和商家 WebSocket 心跳。这些检查无需配置付费模型。真实试衣需要可用模型凭据、商品照片和检索数据。
+从可信的本机完整工作区准备以下同版本资料，目录相对于仓库根目录。当前交易与售后功能需要 v14 数据库。
+
+- `db/` 下的版本清单、迁移文件及配套业务表结构，或补齐对应的演示表结构目录 `deploy/demo/schemas/`。演示表结构不能代替迁移文件和清单。
+- `deploy/db/`、`deploy/vendor/` 下的事务及中间件建表文件。
+- `deploy/scripts/` 下的数据库初始化、版本管理及演示数据脚本（`init_db.py`、`database_versions.py`、`seed_demo.py`）。
+- 本机环境配置、密钥以及完整部署指南。以上私有资料请留在本机。
+
+资料齐备后使用完整工作区的部署流程。不要在只有公开源码的目录直接执行 `prepare`、`up` 或 `migrate-db`。涉及迁移和真实交易的测试也需要这些配套输入。
 
 ### 可选 CAIH 模型
 
@@ -42,22 +48,8 @@ deploy/.venv/Scripts/python.exe deploy/scripts/acceptance.py --mode container
 
 [CAIH 接口文档](https://token.caih.com/docs)
 
-```powershell
-deploy/.venv/Scripts/python.exe deploy/scripts/manage.py --mode container down
-```
-
-停止命令保留演示数据卷，可在下次启动时继续使用。
-
 ### 中断与对账
 
 - **赠送额度**以 Redis 中尚未到期的赠送批次为准。用户服务在余额操作和后台巡检时校正 MySQL 的 `free_credits`，保留历史累计赠送数。恢复备份时，Redis 和 MySQL 应来自同一恢复点。
 - **随心搭生成**在扣额度前登记本轮任务。服务重启后，后台核对未结算任务；中断的生成会显示失败并退回已冻结额度。已成功的生成可重试确认结算。新提交的任务使用此流程。
-- **余额支付**在扣款结果不明时主动查询钱包和订单。需人工复核的支付单可用下面的只读查询定位，随后按原支付单核对扣款、退款和订单明细。
-
-```sql
-SELECT id, biz_order_no, result_code, result_msg, reconcile_attempts, update_time
-FROM `hm-pay`.pay_order
-WHERE is_delete = 0 AND status = 5
-  AND result_code IN ('BALANCE_MANUAL', 'BALANCE_CONFLICT')
-ORDER BY update_time, id;
-```
+- **余额支付**在扣款结果不明时主动查询钱包和订单。需要人工复核时，请按原支付单核对扣款、退款和订单明细。

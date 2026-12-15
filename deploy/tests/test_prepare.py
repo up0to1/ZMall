@@ -170,66 +170,23 @@ INSERT INTO sample VALUES (1);
         self.assertIn('END IF;\nEND', parsed[1])
         self.assertEqual(parsed[2], 'INSERT INTO sample VALUES (1)')
 
-    def test_deployment_migrations_are_explicitly_routed_and_exclude_unsafe_history(self):
-        sources = tuple(self.api().approved_migration_sources(ROOT))
+    def test_missing_private_registry_stops_before_preparation(self):
+        module = self.api()
+        with patch.object(module, 'APPROVED_MIGRATIONS', ()):
+            with self.assertRaisesRegex(ValueError, 'private database bundle'):
+                module.prepare('container', ROOT / 'missing.env')
+            with self.assertRaisesRegex(ValueError, 'private database bundle'):
+                module.approved_migrations(ROOT)
 
-        self.assertEqual(
-            [(database, filename) for database, filename, _ in sources],
-            [
-                ('hm-item', '20261014_01_sku_inventory.sql'),
-                ('hm-trade', '20261014_02_trade_inventory_recovery.sql'),
-                ('hm-trade', '20261014_02a_return_receipts.sql'),
-                ('hm-trade', '20261014_02b_global_decisions.sql'),
-                ('hm-trade', '20261014_02d_checkout_requests.sql'),
-                ('hm-item', '20261016_01_catalog_revision.sql'),
-                ('hm-item', '20261017_01_item_detail_cache.sql'),
-                ('hm-item', '20261022_01_connector_nonce.sql'),
-                ('hm-trade', '20261022_01_connector_nonce.sql'),
-                ('hm-item', '20261022_02_connector_outbox_delivery.sql'),
-                ('hm-trade', '20261022_03_sales_facts.sql'),
-                ('hm-user', '20261025_02_source_authority_v21.sql'),
-                ('hm-item', '20261027_01_v21_inventory_context.sql'),
-                ('hm-item', '20261027_02_outbox_delivery_backfill.sql'),
-                ('hm-user', '20261027_01_v21_balance_constraints.sql'),
-                ('hm-pay', '20261027_01_v21_pay_reconciliation.sql'),
-                ('hm-user', '20261027_04_wallet_credit_purchase.sql'),
-                ('hm-pay', '20261027_05_pay_confirmed_ledger_check.sql'),
-                ('hm-item', '20261108_01_agent_replenishment_management.sql'),
-                ('hm-item', '20261108_02_agent_command_ledger.sql'),
-                ('hm-user', '20261108_03_anonymous_user_anchor.sql'),
-                ('hm-user', '20261110_01_mallwork_delegated_auth.sql'),
-                ('hm-social', '20261110_02_shop_feed_publish_requests.sql'),
-                ('hm-social', '20261111_01_merchant_governance.sql'),
-                ('hm-trade', '20261111_02_store_packages.sql'),
-                ('hm-trade', '20261111_03_order_inventory_mode.sql'),
-                ('hm-trade', '20261111_04_legacy_stock_release.sql'),
-                ('hm-item', '20261111_05_existing_item_cache_versions.sql'),
-                ('hm-user', '20261130_01_wardrobe_photo_storage.sql'),
-                ('hm-user', '20261130_02_recommendation_events.sql'),
-                ('hm-cart', '20261201_01_cart_business_events.sql'),
-                ('hm-trade', '20261201_02_trade_business_events.sql'),
-                ('hm-cart', '20261207_01_outfit_cart_receipts.sql'),
-                ('hm-item', '20261211_01_item_sync_outbox.sql'),
-                ('hm-social', '20261211_02_review_lifecycle.sql'),
-                ('hm-trade', '20261212_01_order_support.sql'),
-                ('hm-trade', '20261212_02_return_payment_basis.sql'),
-                ('hm-trade', '20261212_03_order_return_cases.sql'),
-                ('hm-trade', '20261212_04_return_case_receipts.sql'),
-                ('hm-trade', '20261212_05_return_case_inventory.sql'),
-                ('hm-trade', '20261212_06_return_case_inventory_review.sql'),
-                ('hm-item', '20261214_01_public_image_catalog_feed.sql'),
-                ('hm-social', '20261215_01_comment_followup.sql'),
-                ('hm-item', '20261215_02_shop_funnel.sql'),
-                ('hm-trade', '20261215_03_complaint_audit.sql'),
-                ('hm-trade', '20261215_04_return_resolution.sql'),
-                ('hm-trade', '20261215_05_return_freight.sql'),
-                ('hm-user', '20261215_06_freight_wallet.sql'),
-            ],
-        )
+    @unittest.skipUnless((ROOT / 'db/version-manifest.json').is_file(), 'private migration bundle required')
+    def test_private_migrations_are_staged_in_manifest_order(self):
+        sources = tuple(self.api().approved_migration_sources(ROOT))
+        self.assertTrue(sources)
         self.assertEqual([int(path.name.split('_', 1)[0]) for _, _, path in sources],
                          list(range(1, len(sources) + 1)))
-        self.assertTrue(all(path.parent == ROOT / 'db' / 'migrations' for _, _, path in sources))
+        self.assertTrue(all(path.parent == ROOT / 'db/migrations' for _, _, path in sources))
 
+    @unittest.skipUnless((ROOT / 'db/version-manifest.json').is_file(), 'private migration bundle required')
     def test_seata_tc_journal_is_shipped_only_after_explicit_opt_in(self):
         default_migrations = self.api().approved_migrations(ROOT)
         opted_in_migrations = self.api().approved_migrations(ROOT, include_seata_journal=True)
@@ -247,6 +204,7 @@ INSERT INTO sample VALUES (1);
         with self.assertRaises(ValueError):
             enabled({'ZMALL_ENABLE_SEATA_DECISION_JOURNAL': 'true'})
 
+    @unittest.skipUnless((ROOT / 'db/version-manifest.json').is_file(), 'private migration bundle required')
     def test_v21_source_authority_migration_uses_owner_model_and_auditable_balance_ledger(self):
         migration = ROOT / 'db' / 'migrations' / '012_source_authority_v21.sql'
         sql = migration.read_text(encoding='utf-8-sig').lower()
@@ -267,6 +225,7 @@ INSERT INTO sample VALUES (1);
         self.assertIn('unique key `uk_balance_one_debit` (`debit_payment_slot`)', sql)
         self.assertNotRegex(sql, r'(?im)^\s*(insert|update|delete|drop|truncate|replace)\b')
 
+    @unittest.skipUnless((ROOT / 'db/version-manifest.json').is_file(), 'private migration bundle required')
     def test_v21_existing_table_migrations_cover_documented_columns_and_constraints(self):
         migrations = {
             'inventory': ROOT / 'db' / 'migrations' / '013_v21_inventory_context.sql',
@@ -298,6 +257,7 @@ INSERT INTO sample VALUES (1);
         self.assertIn('drop check ck_balance_operation', sql['wallet_credit_purchase'])
         self.assertIn('ck_pay_confirmed_ledger', sql['pay_confirmed_ledger'])
 
+    @unittest.skipUnless((ROOT / 'db/version-manifest.json').is_file(), 'private migration bundle required')
     def test_anonymous_user_anchor_migration_is_reviewed_and_non_loginable(self):
         filename = '021_anonymous_user_anchor.sql'
         migration = ROOT / 'db' / 'migrations' / filename

@@ -556,7 +556,8 @@
     # 格式：file:// + 文件路径
     # 示例（绝对路径）：
     # image_url_1 = "file://" + "/path/to/your/image_1.png"     # Linux/macOS
-    # image_url_2 = "file://" + "C:/path/to/your/image_2.png"  # Windows
+    # from pathlib import Path
+    # image_url_2 = Path("images/image_2.png").resolve().as_uri()  # Windows
     # 示例（相对路径）：
     # image_url_1 = "file://" + "./image_1.png"
     # image_url_2 = "file://" + "./image_2.png"
@@ -659,7 +660,7 @@
     
       // [方式二] 本地文件路径（file://+绝对路径 或 file:///+绝对路径）
       // static String imageUrl_1 = "file://" + "/your/path/to/image_1.png";    // Linux/macOS
-      // static String imageUrl_2 = "file:///" + "C:/your/path/to/image_2.png";  // Windows
+      // static String imageUrl_2 = java.nio.file.Paths.get("images/image_2.png").toUri().toString();  // Windows
     
       // [方式三] Base64编码
       // static String imageUrl_1 = encodeFile("/your/path/to/image_1.png");
@@ -1435,7 +1436,8 @@
   # Linux/macOS 示例：
   image_url = "file://" + "/path/to/your/image.png"
   # Windows 示例：
-  image_url = "file:///" + "C:/path/to/your/image.png"
+  from pathlib import Path
+  image_url = Path("images/image.png").resolve().as_uri()
 
   # 相对路径示例：
   image_url = "file://" + "./your-image.png"

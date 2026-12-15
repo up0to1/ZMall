@@ -33,16 +33,27 @@ Thumbs.db
 # ===== Maven =====
 dependency-reduced-pom.xml
 
-# ===== Database SQL =====
-/db/*
-!/db/README.md
-!/db/CHANGELOG.md
-!/db/version-manifest.json
-!/db/migrations/
-/db/migrations/*
-!/db/migrations/*.sql
-!/db/migrations/optional/
-!/db/migrations/optional/*.sql
+# ===== Database inputs and migration tooling stay local =====
+/db/
+/deploy/db/
+/deploy/demo/schemas/
+*.sql
+*.sql.gz
+*.sql.zip
+*.sql.bz2
+*.sql.xz
+*.sql.zst
+*.dump
+*.sqlite
+*.sqlite3
+*.db
+*.bak
+version-manifest.json
+/deploy/scripts/init_db.py
+/deploy/scripts/seed_demo.py
+/deploy/scripts/database_versions.py
+/deploy/scripts/import_legacy_data.py
+/deploy/tests/test_database_versions.py
 
 # ===== Logs =====
 zmall/logs/
@@ -106,7 +117,7 @@ node_modules/
 /.codex-image-audit-stage-*/
 /.tmp-version-tests/
 
-# ===== 公开性能测试与 Playwright 源码，运行数据留在本机 =====
+# ===== 公开 JMeter 计划、历史压测数据及 Playwright 源码 =====
 /tests/*
 !/tests/performance/
 !/tests/browser/
@@ -118,6 +129,13 @@ node_modules/
 !/tests/live/*.cjs
 !/tests/live/README.md
 *.jtl
+!/tests/performance/test-results/**/*.jtl
+/tests/performance/runs/
+/tests/performance/*.local.csv
+# 旧版根目录的副本仅留在本机
+/*.jmx
+/users_tokens*.csv
+/test-results/
 
 # ===== Private keys / keystores（不限于 resources 目录）=====
 *.jks

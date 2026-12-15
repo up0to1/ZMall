@@ -89,18 +89,16 @@ flowchart TD
 
 ## 用 Codex 启动
 
-将下面整段复制给 Codex，在准备部署的电脑上执行。新机器使用仓库中的六库表结构、服务默认配置和合成演示数据初始化。本机已有的 `zmall` 工作站可以直接复用。[部署指南](deploy/DEMO.md)
+**公开版不包含数据库 SQL、迁移清单和数据库初始化工具，无法直接从空库启动全栈。** 已有配套环境时可以复用现有容器。只有源码时，可以先运行使用模拟接口的页面回归。详见[部署指南](deploy/DEMO.md)。
 
 ```text
-请帮我把 https://github.com/up0to1/ZMall.git 克隆到本机并部署运行，直接执行并验证结果。
-1. 如果当前目录已有这个仓库，复用工作区并保留本地改动。先读 README.MD 和 deploy/DEMO.md。
-2. 检查 Docker、Compose、项目工具链、端口和部署输入。已有 zmall 时复用当前实际生效的
-   Compose 配置、覆盖文件和数据卷，只启动缺少的服务，避免新建第二套环境。
-3. 新机器按部署指南安装部署工具依赖，生成本机凭据，用 container 模式依次 prepare、config、up 和 smoke。
-   首次启动使用仓库自带的空库结构与演示商品。根据实际端口打开页面。
-   保留现有数据卷，凭据留在本机。AI 模型未配置时先验证商城，付费调用前单独询问。
-4. 等待服务就绪。用浏览器打开商城、商家登录页和平台管理入口，在商城搜索一件商品并打开详情，
-   确认页面显示商品、价格和规格。最后给出实际访问地址、各项验证结果及仍缺的输入。
+请帮我检查并运行 https://github.com/up0to1/ZMall.git。已有工作区时保留本地修改并复用，否则克隆到新目录。
+1. 先读 README.MD 和 deploy/DEMO.md，检查本机 Docker、Node.js、浏览器和已有 zmall 容器。
+2. 已有完整部署时，使用原来的配置和数据卷，按依赖顺序启动已停止的服务。不要重建数据库或清空数据。
+3. 没有完整部署时，列出缺少的私有部署资料。不要创建空库或自行推断表结构。
+   从仓库根目录运行 npm ci 和 npm run test:browser，报告模拟接口的页面回归结果。
+4. 真实服务就绪后，打开商城、商家工作台和平台入口，搜索商品并核对详情、价格与规格。
+   给出实际地址、通过的检查及尚未验证的功能。不要输出凭据。
 ```
 
 本机工作站默认入口：[消费者商城](http://127.0.0.1:18080) · [商家工作台](http://127.0.0.1:18082) · [平台管理](http://127.0.0.1:18081)。这些地址在部署所在的电脑上访问。
@@ -114,7 +112,7 @@ flowchart TD
 | 1 · 模块测试 | 在仓库根目录按改动选择服务。例如改动支付后运行 `mvn -f zmall/pom.xml -pl pay-service -am "-Dtest=BalancePaymentClaimTest" "-Dsurefire.failIfNoSpecifiedTests=false" test`。 | 先验证支付状态处理等业务规则，缩小出错范围。 |
 | 2 · 页面回归 | 准备 Node.js 22+ 和浏览器，在仓库根目录执行 `npm ci`、`npm run test:browser`。[Playwright 浏览器用例](tests/browser) | 在桌面和手机视口用模拟接口验证切换尺码、结算重试和后台权限提示等交互。 |
 | 3 · 真实服务联调 | 启动配套版本的本机 `zmall` 后执行 `npm run test:integration:zmall`。[Playwright 联调用例](tests/live) | 通过真实网关搜索商品、进入详情，对照接口核验选中 SKU、价格与商品图。下单、扣款与退货按各自场景单独验收。 |
-| 4 · 性能测试 | 用 JMeter 打开业务后端或 AI 功能测试计划（开发工作区在 `tests/performance/`），核对目标地址、模拟用户 CSV 和线程数，再运行所选场景。 | 按场景查看成功率、响应时间及业务结果；秒杀场景还需核对库存和每人限购数量。 |
+| 4 · 性能测试 | 按 [JMeter 指南](tests/performance/README.md) 打开业务后端或 AI 计划，查阅[历史结果汇总](tests/performance/reports/压测结果汇总.md)，核对目标地址、模拟用户 CSV 和线程数，再运行所选场景。 | 按场景查看成功率、响应时间及业务结果；秒杀场景还需核对库存和每人限购数量。 |
 
 Playwright 默认从当前仓库加载前端页面。执行 `npx playwright test --list` 可查看用例。跨版本测试可以用 `ZMALL_BROWSER_HTML_DIR` 指定另一份静态页面。独立的 Node 页面逻辑用例位于本地 `tests/frontend/`。
 

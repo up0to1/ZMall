@@ -201,7 +201,7 @@
 
 #### 2.1.1 LangGraph 双图架构
 
-**阶段一图** `build_outfit_graph()`（[outfit_graph.py](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall-ai/ai-outfit/app/graphs/outfit_graph.py#L98-L160)）：
+**阶段一图** `build_outfit_graph()`（[outfit_graph.py](../zmall-ai/ai-outfit/app/graphs/outfit_graph.py#L98-L160)）：
 
 ```
 intent_understanding → [条件路由]
@@ -212,7 +212,7 @@ intent_understanding → [条件路由]
               └─ 其他 → vton_generation → oss_upload
 ```
 
-**阶段二图** `build_vton_only_graph()`（[outfit_graph.py](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall-ai/ai-outfit/app/graphs/outfit_graph.py#L163-L186)）：
+**阶段二图** `build_vton_only_graph()`（[outfit_graph.py](../zmall-ai/ai-outfit/app/graphs/outfit_graph.py#L163-L186)）：
 
 ```
 vton_generation → oss_upload
@@ -227,21 +227,21 @@ vton_generation → oss_upload
 
 | 模式 | 接口数 | 文件 |
 |------|-------|------|
-| 风格驱动 `/api/v1/outfit/agent` | 5（recommend/feedback/result/select/accept） | [outfit_agent.py](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall-ai/ai-outfit/app/api/outfit_agent.py) |
-| 商品驱动 `/api/v1/outfit` | 5（photo DELETE/photo POST/generate/feedback/result） | [outfit_product.py](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall-ai/ai-outfit/app/api/outfit_product.py) |
-| WebSocket | 2（统一端点 + 兼容端点） | [ws.py](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall-ai/ai-outfit/app/api/ws.py) |
+| 风格驱动 `/api/v1/outfit/agent` | 5（recommend/feedback/result/select/accept） | [outfit_agent.py](../zmall-ai/ai-outfit/app/api/outfit_agent.py) |
+| 商品驱动 `/api/v1/outfit` | 5（photo DELETE/photo POST/generate/feedback/result） | [outfit_product.py](../zmall-ai/ai-outfit/app/api/outfit_product.py) |
+| WebSocket | 2（统一端点 + 兼容端点） | [ws.py](../zmall-ai/ai-outfit/app/api/ws.py) |
 
 **评估**：接口覆盖完整，含 v3 两阶段（select/accept）、多轮反馈、WebSocket 推送。
 
 #### 2.1.3 子 Agent 设计（场景1 + 场景2）
 
-**场景1：搭配决策子 Agent**（[decision_tool_executor.py](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall-ai/ai-outfit/app/tools/decision_tool_executor.py)）
+**场景1：搭配决策子 Agent**（[decision_tool_executor.py](../zmall-ai/ai-outfit/app/tools/decision_tool_executor.py)）
 - 触发：`reflection_check` 节点内，Reflection 自检不合格时固定触发（原 `decision_agent_enabled` 开关已移除）
 - 5 个工具：`re_search` / `get_item_details` / `call_price_balance` / `call_trending_styles` / `search_fashion_trend`
 - 决策逻辑：LLM 自主决定 accept/reject + 调用工具顺序
 - 商品驱动特殊处理：保留主商品 `isMain=True`，只替换互补商品
 
-**场景2：意图理解子 Agent**（[intent_tool_executor.py](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall-ai/ai-outfit/app/tools/intent_tool_executor.py)）
+**场景2：意图理解子 Agent**（[intent_tool_executor.py](../zmall-ai/ai-outfit/app/tools/intent_tool_executor.py)）
 - 触发：`intent_understanding` 节点内，`round_num == 1` 且非反馈轮时固定触发（原 `intent_agent_enabled` 开关已移除）
 - 5 个工具：`parse_note` / `rewrite_query_hyde` / `analyze_user_photo` / `get_weather_season` / `encode_query_vector`
 - 降级：子 Agent 失败时降级走原节点1 硬编码顺序
@@ -257,11 +257,11 @@ vton_generation → oss_upload
 
 | 服务 | 文件 | Redis 缓存 | 降级策略 | 调用链路 |
 |------|------|-----------|---------|---------|
-| **库存查询** | [inventory_service.py](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall-ai/shared/external_services/inventory_service.py) | ✅ TTL 300s（`ai:stock:` 前缀） | 失败返回空 dict → 调用方降级为不过滤 | Java `POST /items/internal/inventory/batch` |
-| **价格平衡** | [price_service.py](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall-ai/shared/external_services/price_service.py) | ❌（纯本地计算） | 无数据时返回 `balance_score=0.5` 默认值 | 纯本地，无外部依赖 |
-| **流行趋势（已弃用）** | [trend_service.py](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall-ai/shared/external_services/trend_service.py) | ✅ TTL 600s（`ai:trend:` 前缀） | 失败返回 `{"trending_styles": [], "error": ...}` | Java `GET /items/internal/trending` + Jina CLIP 编码 + K-means 聚类 |
-| **时尚潮流** | [fashion_trend_service.py](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall-ai/shared/external_services/fashion_trend_service.py) | ✅ TTL 600s（`ai:fashion_trend:` 前缀） | 失败返回 `{"trends": [], "error": ...}` | AnySearch API（社媒 + 通用双 tag 并行，按 city/country 地区路由） |
-| **天气/季节** | [weather_service.py](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall-ai/shared/external_services/weather_service.py) | ✅ TTL 1800s（`ai:weather:` 前缀） | 三级降级：API Key 未配置 → API 调用失败 → 城市未知 → 月份推断 | uapis.cn API（https://uapis.cn/api/v1/misc/weather，默认城市北京，直接按城市名查询，无需 GeoAPI） |
+| **库存查询** | [inventory_service.py](../zmall-ai/shared/external_services/inventory_service.py) | ✅ TTL 300s（`ai:stock:` 前缀） | 失败返回空 dict → 调用方降级为不过滤 | Java `POST /items/internal/inventory/batch` |
+| **价格平衡** | [price_service.py](../zmall-ai/shared/external_services/price_service.py) | ❌（纯本地计算） | 无数据时返回 `balance_score=0.5` 默认值 | 纯本地，无外部依赖 |
+| **流行趋势（已弃用）** | [trend_service.py](../zmall-ai/shared/external_services/trend_service.py) | ✅ TTL 600s（`ai:trend:` 前缀） | 失败返回 `{"trending_styles": [], "error": ...}` | Java `GET /items/internal/trending` + Jina CLIP 编码 + K-means 聚类 |
+| **时尚潮流** | [fashion_trend_service.py](../zmall-ai/shared/external_services/fashion_trend_service.py) | ✅ TTL 600s（`ai:fashion_trend:` 前缀） | 失败返回 `{"trends": [], "error": ...}` | AnySearch API（社媒 + 通用双 tag 并行，按 city/country 地区路由） |
+| **天气/季节** | [weather_service.py](../zmall-ai/shared/external_services/weather_service.py) | ✅ TTL 1800s（`ai:weather:` 前缀） | 三级降级：API Key 未配置 → API 调用失败 → 城市未知 → 月份推断 | uapis.cn API（https://uapis.cn/api/v1/misc/weather，默认城市北京，直接按城市名查询，无需 GeoAPI） |
 
 **评估**：
 - ✅ 5 个工具全部完整实现，含降级策略
@@ -273,7 +273,7 @@ vton_generation → oss_upload
 
 #### 2.2.2 统一工具注册表
 
-**文件**：[shared/tools/registry.py](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall-ai/shared/tools/registry.py)
+**文件**：[shared/tools/registry.py](../zmall-ai/shared/tools/registry.py)
 
 **核心机制**：
 - `ToolDefinition` dataclass：`name / description / executor / enabled / timeout=5.0 / fallback / failure_threshold=3 / recovery_minutes=5`
@@ -299,7 +299,7 @@ vton_generation → oss_upload
 | `item` | 新增 `size_chart_id bigint NULL`（末尾，向后兼容已有 INSERT） | — |
 | `user_body_profile` | 新建表（hm-user.sql） | `idx_user_id_active` / `idx_user_default` |
 
-**三级回退查询逻辑**（[SizeChartReferenceServiceImpl.getItemSizeChart](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall/item-service/src/main/java/com/hmall/item/service/impl/SizeChartReferenceServiceImpl.java#L125-L166)）：
+**三级回退查询逻辑**（[SizeChartReferenceServiceImpl.getItemSizeChart](../zmall/item-service/src/main/java/com/hmall/item/service/impl/SizeChartReferenceServiceImpl.java#L125-L166)）：
 
 ```
 第1级：商品专用绑定（item.size_chart_id 非空且 > 0）
@@ -319,7 +319,7 @@ vton_generation → oss_upload
 
 #### 2.3.2 尺码推荐算法
 
-**多维加权匹配**（[SizeChartReferenceServiceImpl.doRecommend](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall/item-service/src/main/java/com/hmall/item/service/impl/SizeChartReferenceServiceImpl.java#L273-L326)）：
+**多维加权匹配**（[SizeChartReferenceServiceImpl.doRecommend](../zmall/item-service/src/main/java/com/hmall/item/service/impl/SizeChartReferenceServiceImpl.java#L273-L326)）：
 
 | 品类 | 权重配置 |
 |------|---------|
@@ -337,12 +337,12 @@ vton_generation → oss_upload
 
 #### 2.3.3 用户身体信息集成
 
-**节点1 拉取**（[nodes.py L121-138](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall-ai/ai-outfit/app/tools/nodes.py#L121-L138)）：
+**节点1 拉取**（[nodes.py L121-138](../zmall-ai/ai-outfit/app/tools/nodes.py#L121-L138)）：
 - 通过 `user_body_profile_id` 调 `java_client.get_body_profile` 拉取
 - 失败不阻塞主流程，仅记录 warning
 - 三个分支（风格/商品/用户选定）统一通过 `_body_profile_cache` 注入
 
-**节点3 LLM 决策参考**（[nodes.py L1503-1504](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall-ai/ai-outfit/app/tools/nodes.py#L1503-L1504)）：
+**节点3 LLM 决策参考**（[nodes.py L1503-1504](../zmall-ai/ai-outfit/app/tools/nodes.py#L1503-L1504)）：
 - `user_intent` 字典加入 `user_body_profile` 字段传给 `select_top_outfits`
 - LLM 在搭配决策时考虑用户身材范围（避免推荐超出身材范围的版型）
 
@@ -355,14 +355,14 @@ vton_generation → oss_upload
 
 #### 2.4.1 商品库同步（2 个消费者）
 
-**主消费者** [item_sync_consumer.py](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall-ai/ai-outfit/app/mq/item_sync_consumer.py)：
+**主消费者** [item_sync_consumer.py](../zmall-ai/ai-outfit/app/mq/item_sync_consumer.py)：
 - Exchange：`item.sync.exchange`（topic 类型）
 - 队列：`item.sync.upsert.queue` 绑定 `item.upsert` + `item.delete`
 - DLQ：`x-dead-letter-exchange` + `x-dead-letter-routing-key="item.dlq"`
 - 重试：单条消息失败重试 3 次（2s/4s/8s 退避），超过后 `nack(requeue=False)` 进 DLQ
 - 优化：`_should_reencode` 判断是否需要重新 encode 图片向量（仅 image 变更才重新 encode）
 
-**DLQ 消费者** [item_sync_dlq_consumer.py](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall-ai/ai-outfit/app/mq/item_sync_dlq_consumer.py)：
+**DLQ 消费者** [item_sync_dlq_consumer.py](../zmall-ai/ai-outfit/app/mq/item_sync_dlq_consumer.py)：
 - 策略：主消费者已重试 3 次，这里再试 1 次；仍失败则 `ack` 丢弃（避免 DLQ 无限堆积）
 - 兜底：依赖对账脚本 `scripts/reconcile_mysql_qdrant.py`
 
@@ -398,11 +398,11 @@ vton_generation → oss_upload
 
 | 模式 | 主图文件 | VTON 次数 | O1 图生图次数 | 输出图数 |
 |------|---------|----------|-------------|---------|
-| single（单图） | [model_director_graph.py](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall-ai/ai-models/app/graphs/model_director_graph.py) | 1 次链式（或多候选并行） | 0-1 次（后处理） | 1 张（+中间图） |
-| multi_outfit（多换装） | [multi_outfit_graph.py](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall-ai/ai-models/app/graphs/multi_outfit_graph.py) | N 次（每套组合独立） | 0-N 次（每张独立后处理） | N 张 |
-| multi_pose（多姿势） | [multi_pose_graph.py](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall-ai/ai-models/app/graphs/multi_pose_graph.py) | 1 次（生成基准图） | N 次（每个姿势独立） | N 张 |
+| single（单图） | [model_director_graph.py](../zmall-ai/ai-models/app/graphs/model_director_graph.py) | 1 次链式（或多候选并行） | 0-1 次（后处理） | 1 张（+中间图） |
+| multi_outfit（多换装） | [multi_outfit_graph.py](../zmall-ai/ai-models/app/graphs/multi_outfit_graph.py) | N 次（每套组合独立） | 0-N 次（每张独立后处理） | N 张 |
+| multi_pose（多姿势） | [multi_pose_graph.py](../zmall-ai/ai-models/app/graphs/multi_pose_graph.py) | 1 次（生成基准图） | N 次（每个姿势独立） | N 张 |
 
-**路由**：`model_agent_service.run_model_agent_workflow` 根据 `generationMode` 字段路由（[model_agent_service.py L73-82](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall-ai/ai-models/app/services/model_agent_service.py#L73-L82)）
+**路由**：`model_agent_service.run_model_agent_workflow` 根据 `generationMode` 字段路由（[model_agent_service.py L73-82](../zmall-ai/ai-models/app/services/model_agent_service.py#L73-L82)）
 
 **评估**：
 - ✅ 三种模式分工明确，覆盖单图/多换装/多姿势场景
@@ -413,13 +413,13 @@ vton_generation → oss_upload
 
 | 角色 | 策划阶段 | 评估阶段 | 实现文件 |
 |------|---------|---------|---------|
-| 导演 Supervisor | 汇总 + 决策多 VTON 候选 | 5 维度加权决策 + 可解释性 + 回归校验 | [director_nodes.py](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall-ai/ai-models/app/subgraphs/director_nodes.py) |
-| 衣品审美 EU+Asia | 双视角风格特征 + 冲突点 | 双视角 VTON 执行质量评分 | [stylist_dual_subgraph.py](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall-ai/ai-models/app/subgraphs/stylist_dual_subgraph.py) |
-| 摄影师 | 推荐模特图（商家未指定时） | 姿势自然度 + 构图完整性 | [photographer_subgraph.py](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall-ai/ai-models/app/subgraphs/photographer_subgraph.py) |
-| 灯光师 | — | 光照评分 + 后处理意图 + ReAct 反思 | [lighting_subgraph.py](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall-ai/ai-models/app/subgraphs/lighting_subgraph.py) |
-| 化妆师 | — | 妆容评分 + 后处理意图 + ReAct 反思 | [makeup_subgraph.py](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall-ai/ai-models/app/subgraphs/makeup_subgraph.py) |
+| 导演 Supervisor | 汇总 + 决策多 VTON 候选 | 5 维度加权决策 + 可解释性 + 回归校验 | [director_nodes.py](../zmall-ai/ai-models/app/subgraphs/director_nodes.py) |
+| 衣品审美 EU+Asia | 双视角风格特征 + 冲突点 | 双视角 VTON 执行质量评分 | [stylist_dual_subgraph.py](../zmall-ai/ai-models/app/subgraphs/stylist_dual_subgraph.py) |
+| 摄影师 | 推荐模特图（商家未指定时） | 姿势自然度 + 构图完整性 | [photographer_subgraph.py](../zmall-ai/ai-models/app/subgraphs/photographer_subgraph.py) |
+| 灯光师 | — | 光照评分 + 后处理意图 + ReAct 反思 | [lighting_subgraph.py](../zmall-ai/ai-models/app/subgraphs/lighting_subgraph.py) |
+| 化妆师 | — | 妆容评分 + 后处理意图 + ReAct 反思 | [makeup_subgraph.py](../zmall-ai/ai-models/app/subgraphs/makeup_subgraph.py) |
 
-**加权得分公式**（[director_nodes.py L627-630](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall-ai/ai-models/app/subgraphs/director_nodes.py#L627-L630)）：
+**加权得分公式**（[director_nodes.py L627-630](../zmall-ai/ai-models/app/subgraphs/director_nodes.py#L627-L630)）：
 ```
 eu*0.2 + asia*0.2 + lighting*0.2 + makeup*0.15 + pose*0.15 + composition*0.1
 ```
@@ -434,10 +434,10 @@ eu*0.2 + asia*0.2 + lighting*0.2 + makeup*0.15 + pose*0.15 + composition*0.1
 
 | 接口分组 | 接口数 | 文件 |
 |---------|-------|------|
-| Python `/api/v1/model` | 2（result 查询 + outfit-combinations 预览） | [model.py](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall-ai/ai-models/app/api/v1/model.py) |
-| Python `/api/v1/search` | 1（similar 相似搭配） | [search.py](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall-ai/ai-models/app/api/v1/search.py) |
-| Python WebSocket | 1（`/ws/model/{user_id}`） | [ws.py](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall-ai/ai-models/app/api/v1/ws.py) |
-| Java `/items/admin/ai-model` | 13（generate/publish/task/tasks/system-images CRUD/rating/reject/ai-generated/random-default） | [AiModelController.java](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall/item-service/src/main/java/com/hmall/item/controller/AiModelController.java) |
+| Python `/api/v1/model` | 2（result 查询 + outfit-combinations 预览） | [model.py](../zmall-ai/ai-models/app/api/v1/model.py) |
+| Python `/api/v1/search` | 1（similar 相似搭配） | [search.py](../zmall-ai/ai-models/app/api/v1/search.py) |
+| Python WebSocket | 1（`/ws/model/{user_id}`） | [ws.py](../zmall-ai/ai-models/app/api/v1/ws.py) |
+| Java `/items/admin/ai-model` | 13（generate/publish/task/tasks/system-images CRUD/rating/reject/ai-generated/random-default） | [AiModelController.java](../zmall/item-service/src/main/java/com/hmall/item/controller/AiModelController.java) |
 
 **评估**：
 - ✅ 接口覆盖完整，含生成/发布/查询/评分/拒绝/系统模特图池 CRUD
@@ -450,9 +450,9 @@ eu*0.2 + asia*0.2 + lighting*0.2 + makeup*0.15 + pose*0.15 + composition*0.1
 
 | 场景 | 激励规则 | 每日上限 | 实现位置 |
 |------|---------|---------|---------|
-| 商家评分 ≥3★ + saveToPool=true | 最终图自动入系统池（source=1） | — | [AiTaskServiceImpl.rateTask](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall/item-service/src/main/java/com/hmall/item/service/impl/AiTaskServiceImpl.java#L801-L887) |
-| 商家评分 ≥4★ + 首次发布 | 奖 1 credit | 5 次/日 | [AiTaskServiceImpl.publishModelImage](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall/item-service/src/main/java/com/hmall/item/service/impl/AiTaskServiceImpl.java#L474-L566) |
-| 商家拒绝原因 ≥20 字 | 奖 1 credit | 3 次/日 | [AiTaskServiceImpl.rejectTask](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall/item-service/src/main/java/com/hmall/item/service/impl/AiTaskServiceImpl.java#L891-L970) |
+| 商家评分 ≥3★ + saveToPool=true | 最终图自动入系统池（source=1） | — | [AiTaskServiceImpl.rateTask](../zmall/item-service/src/main/java/com/hmall/item/service/impl/AiTaskServiceImpl.java#L801-L887) |
+| 商家评分 ≥4★ + 首次发布 | 奖 1 credit | 5 次/日 | [AiTaskServiceImpl.publishModelImage](../zmall/item-service/src/main/java/com/hmall/item/service/impl/AiTaskServiceImpl.java#L474-L566) |
+| 商家拒绝原因 ≥20 字 | 奖 1 credit | 3 次/日 | [AiTaskServiceImpl.rejectTask](../zmall/item-service/src/main/java/com/hmall/item/service/impl/AiTaskServiceImpl.java#L891-L970) |
 
 **评估**：
 - ✅ Redis 计数器实现每日限额（key=`ai:credits:award:count:{userId}:{awardType}:{date}`，TTL 25h）
@@ -474,7 +474,7 @@ eu*0.2 + asia*0.2 + lighting*0.2 + makeup*0.15 + pose*0.15 + composition*0.1
 
 ### 3.3 MQ 消费评估 — 评分：9.5/10
 
-**文件**：[model_consumer.py](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall-ai/ai-models/app/mq/model_consumer.py)
+**文件**：[model_consumer.py](../zmall-ai/ai-models/app/mq/model_consumer.py)
 
 **核心配置**：
 - Exchange：`ai.model.exchange`（topic）
@@ -484,7 +484,7 @@ eu*0.2 + asia*0.2 + lighting*0.2 + makeup*0.15 + pose*0.15 + composition*0.1
 - ack 机制：finally 块无论成功/失败都 `basic_ack`（P1-6 修复）
 - 超时处理：`future.cancel()` 取消未完成协程（P1-7 修复）
 
-**4 种路径分支**（[model_consumer.py L252-367](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall-ai/ai-models/app/mq/model_consumer.py#L252-L367)）：
+**4 种路径分支**（[model_consumer.py L252-367](../zmall-ai/ai-models/app/mq/model_consumer.py#L252-L367)）：
 1. `multi_outfit` → `run_model_agent_workflow`（v5）
 2. `multi_pose` → `run_model_agent_workflow`（v5）
 3. `enableMultiAgent=true` → `run_model_agent_workflow`（v4）
@@ -498,7 +498,7 @@ eu*0.2 + asia*0.2 + lighting*0.2 + makeup*0.15 + pose*0.15 + composition*0.1
 
 ### 3.4 超时调度评估 — 评分：9/10
 
-**文件**：[AiTaskTimeoutScheduler.java](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall/item-service/src/main/java/com/hmall/item/schedule/AiTaskTimeoutScheduler.java)
+**文件**：[AiTaskTimeoutScheduler.java](../zmall/item-service/src/main/java/com/hmall/item/schedule/AiTaskTimeoutScheduler.java)
 
 **核心配置**：
 - 扫描间隔：60 秒
@@ -506,7 +506,7 @@ eu*0.2 + asia*0.2 + lighting*0.2 + makeup*0.15 + pose*0.15 + composition*0.1
 - 幂等标记 TTL：1 小时
 - 单次最多处理：200 条
 
-**双轨配额回滚**（[AiTaskTimeoutScheduler.java L151-177](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall/item-service/src/main/java/com/hmall/item/schedule/AiTaskTimeoutScheduler.java#L151-L177)）：
+**双轨配额回滚**（[AiTaskTimeoutScheduler.java L151-177](../zmall/item-service/src/main/java/com/hmall/item/schedule/AiTaskTimeoutScheduler.java#L151-L177)）：
 - `MODEL` → 走 `quotaClient.creditsRollback`（v3 credits 制）
 - `OUTFIT_AGENT / OUTFIT_PRODUCT` → 走旧版 `quotaClient.rollback`（次数制）
 
@@ -517,12 +517,12 @@ eu*0.2 + asia*0.2 + lighting*0.2 + makeup*0.15 + pose*0.15 + composition*0.1
 
 ### 3.5 资源释放评估 — 评分：9.5/10
 
-**ai-models** [deps.py close_all_clients](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall-ai/ai-models/app/api/deps.py#L185-L210)：
+**ai-models** [deps.py close_all_clients](../zmall-ai/ai-models/app/api/deps.py#L185-L210)：
 - 释放：`VtonClient` / `GenClient` / Redis 连接池
 - ~~未释放：`OssUploader`（OSS SDK 内部管理）、`EmbedClient`（无状态 httpx）~~
 - ✅ **P2-14 已修复（2026-07-29）**：补全 Qdrant/Java/Nacos/Embed 连接释放
 
-**ai-outfit** [deps.py close_all_clients](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall-ai/ai-outfit/app/api/deps.py#L303-L345)：
+**ai-outfit** [deps.py close_all_clients](../zmall-ai/ai-outfit/app/api/deps.py#L303-L345)：
 - 释放：`VtonClient` / `GenClient` / `LlmClient` / `EmbedClient` / `JavaClient` / `NacosDiscovery` / Redis 连接池 / `MqProducer`
 - 未释放：`OssUploader`、`QdrantClientWrapper`、`UserPreferenceReader/Updater/EpisodeStore`（复用 QdrantClientWrapper）
 
@@ -549,7 +549,7 @@ eu*0.2 + asia*0.2 + lighting*0.2 + makeup*0.15 + pose*0.15 + composition*0.1
 
 ### 4.1 JavaClient 方法清单 — 评分：9/10
 
-**文件**：[shared/java_client/client.py](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall-ai/shared/java_client/client.py)
+**文件**：[shared/java_client/client.py](../zmall-ai/shared/java_client/client.py)
 
 | 方法分组 | 方法数 | 说明 |
 |---------|-------|------|
@@ -585,10 +585,10 @@ async def recommend_size_by_item(body_profile: dict, item_id: int) -> dict | Non
 
 | 客户端 | 文件 | 职责 | 关键方法 |
 |-------|------|------|---------|
-| **EmbedClient** | [embed_client.py](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall-ai/shared/model_client/embed_client.py) | Jina CLIP v2 多模态向量编码（1024 维） | `encode_image` / `encode_image_url` / `encode_text` |
-| **GenClient** | [gen_client.py](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall-ai/shared/model_client/gen_client.py) | 千问 aitryon-refiner 图像精修（多 Agent 后处理）。**已切换千问，可灵 Kling Image O1 备份代码保留** | `edit_image`（异步任务模式） |
-| **LlmClient** | [llm_client.py](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall-ai/shared/model_client/llm_client.py) | OpenAI 兼容协议 LLM（双模型路由 + 规则降级）。**已切换 qwen3.5-flash（原 qwen-flash）** | `analyze_user_photo` / `select_top_outfits` / `reflect_outfits` / `react_intent` / `react_decision` / `react_feedback` |
-| **VtonClient** | [vton_client.py](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall-ai/shared/model_client/vton_client.py) | 千问 aitryon-plus 虚拟试衣（配饰穿戴用 wan2.7-image）。**已切换千问，可灵 Kolors KlingXxxClient 备份类保留（PyJWT 依赖）** | `try_on` / `try_on_with_retry` / `try_on_chain` / `try_on_chain_with_intermediates` |
+| **EmbedClient** | [embed_client.py](../zmall-ai/shared/model_client/embed_client.py) | Jina CLIP v2 多模态向量编码（1024 维） | `encode_image` / `encode_image_url` / `encode_text` |
+| **GenClient** | [gen_client.py](../zmall-ai/shared/model_client/gen_client.py) | 千问 aitryon-refiner 图像精修（多 Agent 后处理）。**已切换千问，可灵 Kling Image O1 备份代码保留** | `edit_image`（异步任务模式） |
+| **LlmClient** | [llm_client.py](../zmall-ai/shared/model_client/llm_client.py) | OpenAI 兼容协议 LLM（双模型路由 + 规则降级）。**已切换 qwen3.5-flash（原 qwen-flash）** | `analyze_user_photo` / `select_top_outfits` / `reflect_outfits` / `react_intent` / `react_decision` / `react_feedback` |
+| **VtonClient** | [vton_client.py](../zmall-ai/shared/model_client/vton_client.py) | 千问 aitryon-plus 虚拟试衣（配饰穿戴用 wan2.7-image）。**已切换千问，可灵 Kolors KlingXxxClient 备份类保留（PyJWT 依赖）** | `try_on` / `try_on_with_retry` / `try_on_chain` / `try_on_chain_with_intermediates` |
 
 **评估**：
 - ✅ 4 个客户端职责明确，覆盖向量编码/图像生成/LLM 调用/虚拟试衣
@@ -601,12 +601,12 @@ async def recommend_size_by_item(body_profile: dict, item_id: int) -> dict | Non
 
 | 子模块 | 文件 | 职责 |
 |-------|------|------|
-| **client.py** | [client.py](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall-ai/shared/qdrant_client/client.py) | Qdrant 连接管理（单例），`ensure_collections` 启动时确保 `item_style` Collection 存在（1024 维 COSINE） |
-| **indexer.py** | [indexer.py](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall-ai/shared/qdrant_client/indexer.py) | 商品向量索引器，`upsert_item` / `update_payload`（仅更新 payload 保留向量）/ `delete_item` / `set_item_inactive` |
-| **searcher.py** | [searcher.py](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall-ai/shared/qdrant_client/searcher.py) | 商品向量检索器，支持 shop_ids/category/color/season/dislike_colors 过滤 + `stock>0` 过滤 |
-| **category_mapping.py** | [category_mapping.py](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall-ai/shared/qdrant_client/category_mapping.py) | 品类中英文映射（US-AT-20） |
-| **user_episode.py** | [user_episode.py](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall-ai/shared/qdrant_client/user_episode.py) | 用户搭配事件存储（EpisodicMemory，O3 优化） |
-| **user_preference.py** | [user_preference.py](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall-ai/shared/qdrant_client/user_preference.py) | 用户偏好持久化（US-AT-24），合并 upsert（dislike_colors/dislike_styles/like_styles 累积去重） |
+| **client.py** | [client.py](../zmall-ai/shared/qdrant_client/client.py) | Qdrant 连接管理（单例），`ensure_collections` 启动时确保 `item_style` Collection 存在（1024 维 COSINE） |
+| **indexer.py** | [indexer.py](../zmall-ai/shared/qdrant_client/indexer.py) | 商品向量索引器，`upsert_item` / `update_payload`（仅更新 payload 保留向量）/ `delete_item` / `set_item_inactive` |
+| **searcher.py** | [searcher.py](../zmall-ai/shared/qdrant_client/searcher.py) | 商品向量检索器，支持 shop_ids/category/color/season/dislike_colors 过滤 + `stock>0` 过滤 |
+| **category_mapping.py** | [category_mapping.py](../zmall-ai/shared/qdrant_client/category_mapping.py) | 品类中英文映射（US-AT-20） |
+| **user_episode.py** | [user_episode.py](../zmall-ai/shared/qdrant_client/user_episode.py) | 用户搭配事件存储（EpisodicMemory，O3 优化） |
+| **user_preference.py** | [user_preference.py](../zmall-ai/shared/qdrant_client/user_preference.py) | 用户偏好持久化（US-AT-24），合并 upsert（dislike_colors/dislike_styles/like_styles 累积去重） |
 
 **评估**：
 - ✅ 6 个子模块功能丰富，含用户偏好+搭配事件
@@ -616,27 +616,27 @@ async def recommend_size_by_item(body_profile: dict, item_id: int) -> dict | Non
 ### 4.4 其他共享模块
 
 #### mq_client — 评分：9/10
-- [consumer.py](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall-ai/shared/mq_client/consumer.py)：heartbeat=0（避免阻塞期间被断开）+ 自动重连（重试间隔 5/10/30/60s）+ 重放声明
-- [producer.py](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall-ai/shared/mq_client/producer.py)：线程安全（`threading.Lock`）+ 失败重试 3 次 + 消息持久化
+- [consumer.py](../zmall-ai/shared/mq_client/consumer.py)：heartbeat=0（避免阻塞期间被断开）+ 自动重连（重试间隔 5/10/30/60s）+ 重放声明
+- [producer.py](../zmall-ai/shared/mq_client/producer.py)：线程安全（`threading.Lock`）+ 失败重试 3 次 + 消息持久化
 
 #### metrics — 评分：9.5/10
-- [metrics/__init__.py](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall-ai/shared/metrics/__init__.py)：20 个 Prometheus 指标（11 Counter + 8 Histogram + 1 Gauge）+ 10 个便捷函数
+- [metrics/__init__.py](../zmall-ai/shared/metrics/__init__.py)：20 个 Prometheus 指标（11 Counter + 8 Histogram + 1 Gauge）+ 10 个便捷函数
 - 指标覆盖：模特图生成/随心搭生成/工作流节点/多 Agent LLM 调用/MQ 消费/配额校验/工具调用
 
 #### distributed_lock — 评分：9/10
-- [distributed_lock/__init__.py](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall-ai/shared/distributed_lock/__init__.py)：Redis SET NX PX + Lua 原子释放 + 看门狗续期（每 10s 续到 30s）
+- [distributed_lock/__init__.py](../zmall-ai/shared/distributed_lock/__init__.py)：Redis SET NX PX + Lua 原子释放 + 看门狗续期（每 10s 续到 30s）
 - 对齐 Java Redisson RLock 语义
 
 #### db_client — 评分：9/10
-- [db_client/__init__.py](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall-ai/shared/db_client/__init__.py)：**已实现**（P1-1 修复）
+- [db_client/__init__.py](../zmall-ai/shared/db_client/__init__.py)：**已实现**（P1-1 修复）
 - SQLAlchemy 封装（单例 Engine，`pool_pre_ping=True` / `pool_recycle=3600` / `pool_size=5` / `max_overflow=10`）
 
 #### outfit_common — 评分：9/10
-- [image_compose.py](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall-ai/shared/outfit_common/image_compose.py)：PIL 多件合成（辅助品类按经验区域贴到 base 图）
-- [session_counter.py](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall-ai/shared/outfit_common/session_counter.py)："换一套"会话计数（Lua 原子 INCR，old_count=1 时免费）
+- [image_compose.py](../zmall-ai/shared/outfit_common/image_compose.py)：PIL 多件合成（辅助品类按经验区域贴到 base 图）
+- [session_counter.py](../zmall-ai/shared/outfit_common/session_counter.py)："换一套"会话计数（Lua 原子 INCR，old_count=1 时免费）
 
 #### ws_manager — 评分：9/10
-- [ws_manager/manager.py](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall-ai/shared/ws_manager/manager.py)：按 `userId` 维护连接池，迭代前 `list()` 快照避免 `RuntimeError`
+- [ws_manager/manager.py](../zmall-ai/shared/ws_manager/manager.py)：按 `userId` 维护连接池，迭代前 `list()` 快照避免 `RuntimeError`
 - ✅ **P2-17 已修复（2026-07-29）**：已实现 `broadcast()` 方法
 
 ---
@@ -1000,48 +1000,48 @@ async def recommend_size_by_item(body_profile: dict, item_id: int) -> dict | Non
 
 | 类型 | 文件 |
 |------|------|
-| API | [outfit_agent.py](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall-ai/ai-outfit/app/api/outfit_agent.py) / [outfit_product.py](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall-ai/ai-outfit/app/api/outfit_product.py) / [ws.py](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall-ai/ai-outfit/app/api/ws.py) |
-| LangGraph | [outfit_graph.py](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall-ai/ai-outfit/app/graphs/outfit_graph.py) |
-| 节点 | [nodes.py](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall-ai/ai-outfit/app/tools/nodes.py) |
-| 子 Agent | [decision_tool_executor.py](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall-ai/ai-outfit/app/tools/decision_tool_executor.py) / [intent_tool_executor.py](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall-ai/ai-outfit/app/tools/intent_tool_executor.py) |
-| 工具注册 | [tool_registry_setup.py](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall-ai/ai-outfit/app/tools/tool_registry_setup.py) |
-| 服务 | [agent_service.py](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall-ai/ai-outfit/app/services/agent_service.py) / [photo_session.py](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall-ai/ai-outfit/app/services/photo_session.py) |
-| MQ | [item_sync_consumer.py](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall-ai/ai-outfit/app/mq/item_sync_consumer.py) / [item_sync_dlq_consumer.py](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall-ai/ai-outfit/app/mq/item_sync_dlq_consumer.py) |
-| State | [agent_state.py](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall-ai/ai-outfit/app/schemas/agent_state.py) |
+| API | [outfit_agent.py](../zmall-ai/ai-outfit/app/api/outfit_agent.py) / [outfit_product.py](../zmall-ai/ai-outfit/app/api/outfit_product.py) / [ws.py](../zmall-ai/ai-outfit/app/api/ws.py) |
+| LangGraph | [outfit_graph.py](../zmall-ai/ai-outfit/app/graphs/outfit_graph.py) |
+| 节点 | [nodes.py](../zmall-ai/ai-outfit/app/tools/nodes.py) |
+| 子 Agent | [decision_tool_executor.py](../zmall-ai/ai-outfit/app/tools/decision_tool_executor.py) / [intent_tool_executor.py](../zmall-ai/ai-outfit/app/tools/intent_tool_executor.py) |
+| 工具注册 | [tool_registry_setup.py](../zmall-ai/ai-outfit/app/tools/tool_registry_setup.py) |
+| 服务 | [agent_service.py](../zmall-ai/ai-outfit/app/services/agent_service.py) / [photo_session.py](../zmall-ai/ai-outfit/app/services/photo_session.py) |
+| MQ | [item_sync_consumer.py](../zmall-ai/ai-outfit/app/mq/item_sync_consumer.py) / [item_sync_dlq_consumer.py](../zmall-ai/ai-outfit/app/mq/item_sync_dlq_consumer.py) |
+| State | [agent_state.py](../zmall-ai/ai-outfit/app/schemas/agent_state.py) |
 
 ### AI 模特
 
 | 类型 | 文件 |
 |------|------|
-| API | [model.py](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall-ai/ai-models/app/api/v1/model.py) / [search.py](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall-ai/ai-models/app/api/v1/search.py) / [ws.py](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall-ai/ai-models/app/api/v1/ws.py) |
-| 主图 | [model_director_graph.py](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall-ai/ai-models/app/graphs/model_director_graph.py) / [multi_outfit_graph.py](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall-ai/ai-models/app/graphs/multi_outfit_graph.py) / [multi_pose_graph.py](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall-ai/ai-models/app/graphs/multi_pose_graph.py) |
-| 子图 | [director_nodes.py](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall-ai/ai-models/app/subgraphs/director_nodes.py) / [stylist_dual_subgraph.py](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall-ai/ai-models/app/subgraphs/stylist_dual_subgraph.py) / [photographer_subgraph.py](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall-ai/ai-models/app/subgraphs/photographer_subgraph.py) / [lighting_subgraph.py](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall-ai/ai-models/app/subgraphs/lighting_subgraph.py) / [makeup_subgraph.py](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall-ai/ai-models/app/subgraphs/makeup_subgraph.py) / [outfit_combination_subgraph.py](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall-ai/ai-models/app/subgraphs/outfit_combination_subgraph.py) |
-| LLM 工具 | [_llm.py](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall-ai/ai-models/app/subgraphs/_llm.py) |
-| 服务 | [model_agent_service.py](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall-ai/ai-models/app/services/model_agent_service.py) / [model_service.py](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall-ai/ai-models/app/services/model_service.py) |
-| MQ | [model_consumer.py](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall-ai/ai-models/app/mq/model_consumer.py) |
-| Prompts | [director_prompts.py](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall-ai/ai-models/app/prompts/director_prompts.py) / [multi_pose_prompts.py](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall-ai/ai-models/app/prompts/multi_pose_prompts.py) / [outfit_combination_prompts.py](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall-ai/ai-models/app/prompts/outfit_combination_prompts.py) |
+| API | [model.py](../zmall-ai/ai-models/app/api/v1/model.py) / [search.py](../zmall-ai/ai-models/app/api/v1/search.py) / [ws.py](../zmall-ai/ai-models/app/api/v1/ws.py) |
+| 主图 | [model_director_graph.py](../zmall-ai/ai-models/app/graphs/model_director_graph.py) / [multi_outfit_graph.py](../zmall-ai/ai-models/app/graphs/multi_outfit_graph.py) / [multi_pose_graph.py](../zmall-ai/ai-models/app/graphs/multi_pose_graph.py) |
+| 子图 | [director_nodes.py](../zmall-ai/ai-models/app/subgraphs/director_nodes.py) / [stylist_dual_subgraph.py](../zmall-ai/ai-models/app/subgraphs/stylist_dual_subgraph.py) / [photographer_subgraph.py](../zmall-ai/ai-models/app/subgraphs/photographer_subgraph.py) / [lighting_subgraph.py](../zmall-ai/ai-models/app/subgraphs/lighting_subgraph.py) / [makeup_subgraph.py](../zmall-ai/ai-models/app/subgraphs/makeup_subgraph.py) / [outfit_combination_subgraph.py](../zmall-ai/ai-models/app/subgraphs/outfit_combination_subgraph.py) |
+| LLM 工具 | [_llm.py](../zmall-ai/ai-models/app/subgraphs/_llm.py) |
+| 服务 | [model_agent_service.py](../zmall-ai/ai-models/app/services/model_agent_service.py) / [model_service.py](../zmall-ai/ai-models/app/services/model_service.py) |
+| MQ | [model_consumer.py](../zmall-ai/ai-models/app/mq/model_consumer.py) |
+| Prompts | [director_prompts.py](../zmall-ai/ai-models/app/prompts/director_prompts.py) / [multi_pose_prompts.py](../zmall-ai/ai-models/app/prompts/multi_pose_prompts.py) / [outfit_combination_prompts.py](../zmall-ai/ai-models/app/prompts/outfit_combination_prompts.py) |
 
 ### Java 后端
 
 | 类型 | 文件 |
 |------|------|
-| AI 模特 | [AiModelController.java](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall/item-service/src/main/java/com/hmall/item/controller/AiModelController.java) / [AiTaskServiceImpl.java](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall/item-service/src/main/java/com/hmall/item/service/impl/AiTaskServiceImpl.java) / [AiTaskTimeoutScheduler.java](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall/item-service/src/main/java/com/hmall/item/schedule/AiTaskTimeoutScheduler.java) |
-| 尺码推荐 | [SizeChartController.java](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall/item-service/src/main/java/com/hmall/item/controller/SizeChartController.java) / [SizeChartReferenceServiceImpl.java](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall/item-service/src/main/java/com/hmall/item/service/impl/SizeChartReferenceServiceImpl.java) |
-| 身体信息 | [BodyProfileController.java](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall/user-service/src/main/java/com/hmall/user/controller/BodyProfileController.java) / [BodyProfile.java](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall/user-service/src/main/java/com/hmall/user/domain/po/BodyProfile.java) |
-| MQ 消费 | [AiOutfitResultListener.java](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall/user-service/src/main/java/com/hmall/user/listener/AiOutfitResultListener.java) / [AiModelResultListener.java](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall/item-service/src/main/java/com/hmall/item/listener/AiModelResultListener.java) |
-| hm-api | [BodyProfileClient.java](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall/hm-api/src/main/java/com/hmall/api/client/BodyProfileClient.java) / [BodyProfileDTO.java](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall/hm-api/src/main/java/com/hmall/api/dto/BodyProfileDTO.java) / [QuotaClient.java](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall/hm-api/src/main/java/com/hmall/api/client/QuotaClient.java) |
+| AI 模特 | [AiModelController.java](../zmall/item-service/src/main/java/com/hmall/item/controller/AiModelController.java) / [AiTaskServiceImpl.java](../zmall/item-service/src/main/java/com/hmall/item/service/impl/AiTaskServiceImpl.java) / [AiTaskTimeoutScheduler.java](../zmall/item-service/src/main/java/com/hmall/item/schedule/AiTaskTimeoutScheduler.java) |
+| 尺码推荐 | [SizeChartController.java](../zmall/item-service/src/main/java/com/hmall/item/controller/SizeChartController.java) / [SizeChartReferenceServiceImpl.java](../zmall/item-service/src/main/java/com/hmall/item/service/impl/SizeChartReferenceServiceImpl.java) |
+| 身体信息 | [BodyProfileController.java](../zmall/user-service/src/main/java/com/hmall/user/controller/BodyProfileController.java) / [BodyProfile.java](../zmall/user-service/src/main/java/com/hmall/user/domain/po/BodyProfile.java) |
+| MQ 消费 | [AiOutfitResultListener.java](../zmall/user-service/src/main/java/com/hmall/user/listener/AiOutfitResultListener.java) / [AiModelResultListener.java](../zmall/item-service/src/main/java/com/hmall/item/listener/AiModelResultListener.java) |
+| hm-api | [BodyProfileClient.java](../zmall/hm-api/src/main/java/com/hmall/api/client/BodyProfileClient.java) / [BodyProfileDTO.java](../zmall/hm-api/src/main/java/com/hmall/api/dto/BodyProfileDTO.java) / [QuotaClient.java](../zmall/hm-api/src/main/java/com/hmall/api/client/QuotaClient.java) |
 
 ### shared 共享层
 
 | 类型 | 文件 |
 |------|------|
-| Java 客户端 | [client.py](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall-ai/shared/java_client/client.py) |
-| 模型客户端 | [embed_client.py](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall-ai/shared/model_client/embed_client.py) / [gen_client.py](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall-ai/shared/model_client/gen_client.py) / [llm_client.py](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall-ai/shared/model_client/llm_client.py) / [vton_client.py](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall-ai/shared/model_client/vton_client.py) |
-| 外部服务 | [inventory_service.py](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall-ai/shared/external_services/inventory_service.py) / [price_service.py](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall-ai/shared/external_services/price_service.py) / [trend_service.py](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall-ai/shared/external_services/trend_service.py) / [fashion_trend_service.py](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall-ai/shared/external_services/fashion_trend_service.py) / [weather_service.py](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall-ai/shared/external_services/weather_service.py) |
-| 工具注册表 | [registry.py](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall-ai/shared/tools/registry.py) |
-| Qdrant | [client.py](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall-ai/shared/qdrant_client/client.py) / [indexer.py](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall-ai/shared/qdrant_client/indexer.py) / [searcher.py](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall-ai/shared/qdrant_client/searcher.py) / [user_preference.py](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall-ai/shared/qdrant_client/user_preference.py) / [user_episode.py](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall-ai/shared/qdrant_client/user_episode.py) |
-| MQ | [consumer.py](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall-ai/shared/mq_client/consumer.py) / [producer.py](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall-ai/shared/mq_client/producer.py) |
-| 监控 | [metrics/__init__.py](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall-ai/shared/metrics/__init__.py) |
-| 分布式锁 | [distributed_lock/__init__.py](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall-ai/shared/distributed_lock/__init__.py) |
-| 数据库 | [db_client/__init__.py](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall-ai/shared/db_client/__init__.py) |
-| 业务共用 | [image_compose.py](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall-ai/shared/outfit_common/image_compose.py) / [session_counter.py](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall-ai/shared/outfit_common/session_counter.py) |
+| Java 客户端 | [client.py](../zmall-ai/shared/java_client/client.py) |
+| 模型客户端 | [embed_client.py](../zmall-ai/shared/model_client/embed_client.py) / [gen_client.py](../zmall-ai/shared/model_client/gen_client.py) / [llm_client.py](../zmall-ai/shared/model_client/llm_client.py) / [vton_client.py](../zmall-ai/shared/model_client/vton_client.py) |
+| 外部服务 | [inventory_service.py](../zmall-ai/shared/external_services/inventory_service.py) / [price_service.py](../zmall-ai/shared/external_services/price_service.py) / [trend_service.py](../zmall-ai/shared/external_services/trend_service.py) / [fashion_trend_service.py](../zmall-ai/shared/external_services/fashion_trend_service.py) / [weather_service.py](../zmall-ai/shared/external_services/weather_service.py) |
+| 工具注册表 | [registry.py](../zmall-ai/shared/tools/registry.py) |
+| Qdrant | [client.py](../zmall-ai/shared/qdrant_client/client.py) / [indexer.py](../zmall-ai/shared/qdrant_client/indexer.py) / [searcher.py](../zmall-ai/shared/qdrant_client/searcher.py) / [user_preference.py](../zmall-ai/shared/qdrant_client/user_preference.py) / [user_episode.py](../zmall-ai/shared/qdrant_client/user_episode.py) |
+| MQ | [consumer.py](../zmall-ai/shared/mq_client/consumer.py) / [producer.py](../zmall-ai/shared/mq_client/producer.py) |
+| 监控 | [metrics/__init__.py](../zmall-ai/shared/metrics/__init__.py) |
+| 分布式锁 | [distributed_lock/__init__.py](../zmall-ai/shared/distributed_lock/__init__.py) |
+| 数据库 | [db_client/__init__.py](../zmall-ai/shared/db_client/__init__.py) |
+| 业务共用 | [image_compose.py](../zmall-ai/shared/outfit_common/image_compose.py) / [session_counter.py](../zmall-ai/shared/outfit_common/session_counter.py) |

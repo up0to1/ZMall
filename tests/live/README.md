@@ -16,7 +16,7 @@
 $env:ZMALL_ADMIN_LIVE_WRITE = '1'
 $env:ZMALL_ADMIN_LIVE_URL = 'http://127.0.0.1:18081'
 $env:ZMALL_PORTAL_LIVE_URL = 'http://127.0.0.1:18080'
-$env:PLAYWRIGHT_EXECUTABLE_PATH = 'D:\path\to\chrome-headless-shell.exe'
+$env:PLAYWRIGHT_EXECUTABLE_PATH = (Resolve-Path './tools/chrome-headless-shell.exe').Path
 npm run test:integration:zmall-admin
 ```
 
@@ -57,7 +57,7 @@ AI 存储联调可单独执行。在隔离 Docker 网络内启动全新、无业
 ```powershell
 $env:ZMALL_WALLET_LIVE_WRITE = '1'
 $env:ZMALL_WALLET_LIVE_URL = 'http://127.0.0.1:18080'
-$env:PLAYWRIGHT_EXECUTABLE_PATH = 'D:\path\to\chrome-headless-shell.exe'
+$env:PLAYWRIGHT_EXECUTABLE_PATH = (Resolve-Path './tools/chrome-headless-shell.exe').Path
 docker compose --profile business --project-name zmall --project-directory deploy --env-file deploy/runtime/workstation/compose.env -f deploy/runtime/workstation/compose.json -f deploy/runtime/workstation/merchant-agent.compose.json -f tests/fixtures/compose.wallet-recharge-test.yaml up -d nacos gateway user-service portal
 npm run test:integration:zmall-wallet
 ```

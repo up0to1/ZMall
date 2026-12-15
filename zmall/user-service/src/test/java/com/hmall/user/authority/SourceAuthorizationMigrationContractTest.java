@@ -21,7 +21,7 @@ class SourceAuthorizationMigrationContractTest {
     void deployedMigrationKeepsExistingShopOwnershipAndAvoidsDuplicateManagerTables() throws IOException {
         String sql = readProjectSql("db/migrations/012_source_authority_v21.sql");
         String executable = stripComments(sql);
-        String deploymentRoutes = readProjectSql("deploy/scripts/prepare.py");
+        String deploymentRoutes = readProjectSql("db/version-manifest.json");
 
         assertTrue(executable.contains("ALTER TABLE `user`"));
         assertTrue(executable.contains("ADD COLUMN authority_version"));
@@ -46,8 +46,8 @@ class SourceAuthorizationMigrationContractTest {
         assertTrue(executable.contains("`account_version` BIGINT NOT NULL"));
         assertFalse(executable.contains("source_store_manager_assignment"));
         assertFalse(executable.contains("source_store_capability_grant"));
-        assertTrue(deploymentRoutes.contains("('hm-user', '20261025_02_source_authority_v21.sql')"));
-        assertFalse(deploymentRoutes.contains("('hm-user', '20261025_01_source_identity_authority.sql')"));
+        assertTrue(deploymentRoutes.contains("hm-user:20261025_02_source_authority_v21"));
+        assertFalse(deploymentRoutes.contains("hm-user:20261025_01_source_identity_authority"));
         assertFalse(executable.matches("(?is).*\\b(INSERT|UPDATE|DELETE|DROP|TRUNCATE|RENAME)\\s+.*"));
     }
 
@@ -109,6 +109,8 @@ class SourceAuthorizationMigrationContractTest {
     private String readProjectSql(String relativePath) throws IOException {
         Path moduleDirectory = Paths.get(System.getProperty("user.dir"));
         Path projectRoot = moduleDirectory.resolve("..").resolve("..").normalize();
+        org.junit.jupiter.api.Assumptions.assumeTrue(Files.isRegularFile(projectRoot.resolve(relativePath)),
+                "Private database fixture required: " + relativePath);
         return new String(Files.readAllBytes(projectRoot.resolve(relativePath)), StandardCharsets.UTF_8);
     }
 

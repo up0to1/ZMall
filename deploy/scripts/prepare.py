@@ -14,77 +14,37 @@ DEPLOY = Path(__file__).resolve().parents[1]
 ROOT = DEPLOY.parent
 PROJECTS = {'dev-host': 'zmall', 'container': 'zmall-test', 'linux-test': 'zmall-test'}
 DATABASES = ('hm-cart', 'hm-item', 'hm-pay', 'hm-social', 'hm-trade', 'hm-user', 'nacos', 'seata')
-APPROVED_MIGRATIONS = (
-    ('hm-item', '20261014_01_sku_inventory.sql'),
-    ('hm-trade', '20261014_02_trade_inventory_recovery.sql'),
-    ('hm-trade', '20261014_02a_return_receipts.sql'),
-    ('hm-trade', '20261014_02b_global_decisions.sql'),
-    ('hm-trade', '20261014_02d_checkout_requests.sql'),
-    ('hm-item', '20261016_01_catalog_revision.sql'),
-    ('hm-item', '20261017_01_item_detail_cache.sql'),
-    ('hm-item', '20261022_01_connector_nonce.sql'),
-    ('hm-trade', '20261022_01_connector_nonce.sql'),
-    ('hm-item', '20261022_02_connector_outbox_delivery.sql'),
-    ('hm-trade', '20261022_03_sales_facts.sql'),
-    ('hm-user', '20261025_02_source_authority_v21.sql'),
-    ('hm-item', '20261027_01_v21_inventory_context.sql'),
-    ('hm-item', '20261027_02_outbox_delivery_backfill.sql'),
-    ('hm-user', '20261027_01_v21_balance_constraints.sql'),
-    ('hm-pay', '20261027_01_v21_pay_reconciliation.sql'),
-    ('hm-user', '20261027_04_wallet_credit_purchase.sql'),
-    ('hm-pay', '20261027_05_pay_confirmed_ledger_check.sql'),
-    ('hm-item', '20261108_01_agent_replenishment_management.sql'),
-    ('hm-item', '20261108_02_agent_command_ledger.sql'),
-    ('hm-user', '20261108_03_anonymous_user_anchor.sql'),
-    ('hm-user', '20261110_01_mallwork_delegated_auth.sql'),
-    ('hm-social', '20261110_02_shop_feed_publish_requests.sql'),
-    ('hm-social', '20261111_01_merchant_governance.sql'),
-    ('hm-trade', '20261111_02_store_packages.sql'),
-    ('hm-trade', '20261111_03_order_inventory_mode.sql'),
-    ('hm-trade', '20261111_04_legacy_stock_release.sql'),
-    ('hm-item', '20261111_05_existing_item_cache_versions.sql'),
-    ('hm-user', '20261130_01_wardrobe_photo_storage.sql'),
-    ('hm-user', '20261130_02_recommendation_events.sql'),
-    ('hm-cart', '20261201_01_cart_business_events.sql'),
-    ('hm-trade', '20261201_02_trade_business_events.sql'),
-    ('hm-cart', '20261207_01_outfit_cart_receipts.sql'),
-    ('hm-item', '20261211_01_item_sync_outbox.sql'),
-    ('hm-social', '20261211_02_review_lifecycle.sql'),
-    ('hm-trade', '20261212_01_order_support.sql'),
-    ('hm-trade', '20261212_02_return_payment_basis.sql'),
-    ('hm-trade', '20261212_03_order_return_cases.sql'),
-    ('hm-trade', '20261212_04_return_case_receipts.sql'),
-    ('hm-trade', '20261212_05_return_case_inventory.sql'),
-    ('hm-trade', '20261212_06_return_case_inventory_review.sql'),
-    ('hm-item', '20261214_01_public_image_catalog_feed.sql'),
-    ('hm-social', '20261215_01_comment_followup.sql'),
-    ('hm-item', '20261215_02_shop_funnel.sql'),
-    ('hm-trade', '20261215_03_complaint_audit.sql'),
-    ('hm-trade', '20261215_04_return_resolution.sql'),
-    ('hm-trade', '20261215_05_return_freight.sql'),
-    ('hm-user', '20261215_06_freight_wallet.sql'),
-)
-SEATA_DECISION_JOURNAL_MIGRATION = ('seata', '20261014_02c_seata_decision_journal.sql')
-# Append a boundary for each reviewed global schema release. Optional migrations
-# and data imports retain their own ledger entries and do not change this number.
-SCHEMA_RELEASES = ((1, 'hm-item:20261111_05_existing_item_cache_versions'),
-                   (2, 'hm-user:20261130_01_wardrobe_photo_storage'),
-                   (3, 'hm-user:20261130_02_recommendation_events'),
-                   (4, 'hm-trade:20261201_02_trade_business_events'),
-                   (5, 'hm-cart:20261207_01_outfit_cart_receipts'),
-                   (6, 'hm-social:20261211_02_review_lifecycle'),
-                   (7, 'hm-trade:20261212_01_order_support'),
-                   (8, 'hm-trade:20261212_02_return_payment_basis'),
-                   (9, 'hm-trade:20261212_03_order_return_cases'),
-                   (10, 'hm-trade:20261212_04_return_case_receipts'),
-                   (11, 'hm-trade:20261212_05_return_case_inventory'),
-                   (12, 'hm-trade:20261212_06_return_case_inventory_review'),
-                   (13, 'hm-item:20261214_01_public_image_catalog_feed'),
-                   (14, 'hm-user:20261215_06_freight_wallet'))
+# Keep the migration registry in the private deployment bundle. Pin the
+# reviewed manifest so a different file cannot silently change the release.
+MANIFEST = ROOT / 'db/version-manifest.json'
+
+
+def _private_registry():
+    if not MANIFEST.is_file():
+        return (), None, ()
+    text = MANIFEST.read_text(encoding='utf-8')
+    if hashlib.sha256(text.encode()).hexdigest() != 'd3918585adce025037bc5c6604d208836faf3398470ac213bd13d4874a74499a':
+        raise ValueError('Database bundle version mismatch. See deploy/DEMO.md.')
+    data = json.loads(text)
+    approved = tuple((m['database'], m['staged_name']) for m in data['migrations']
+                     if m['registration'] == 'default')
+    optional, = ((m['database'], m['staged_name']) for m in data['migrations']
+                 if m['registration'] == 'opt-in')
+    releases = tuple((r['version'], r['requires_through']) for r in data['schema_releases'])
+    return approved, optional, releases
+
+
+APPROVED_MIGRATIONS, SEATA_DECISION_JOURNAL_MIGRATION, SCHEMA_RELEASES = _private_registry()
+
+
+def require_registry():
+    if not APPROVED_MIGRATIONS:
+        raise ValueError('Missing private database bundle. See deploy/DEMO.md.')
 
 
 def schema_releases(migration_hashes):
     """Bind an explicit version to the ordered default migration prefix and its checksums."""
+    require_registry()
     required = []
     boundaries = {boundary: version for version, boundary in SCHEMA_RELEASES}
     releases = []
@@ -241,6 +201,7 @@ def migration_relative_path(order, database, filename):
 
 def approved_migration_sources(root, include_seata_journal=False):
     """Resolve numbered SQL sources without changing IDs already installed in MySQL."""
+    require_registry()
     root = Path(root)
     migrations = APPROVED_MIGRATIONS + ((SEATA_DECISION_JOURNAL_MIGRATION,) if include_seata_journal else ())
     for order, (database, filename) in enumerate(migrations, 1):
@@ -394,6 +355,7 @@ def secure_runtime(runtime):
 
 
 def prepare(mode, env_file):
+    require_registry()
     import bcrypt
     import yaml
     if mode not in ('dev-host', 'container', 'linux-test'):

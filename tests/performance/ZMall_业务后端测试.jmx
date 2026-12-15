@@ -9,7 +9,7 @@
     </TestPlan>
     <hashTree>
       <CSVDataSet guiclass="TestBeanGUI" testclass="CSVDataSet" testname="tokens">
-        <stringProp name="filename">${__P(CSV_FILE,H:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/users_tokens_r1.csv)}</stringProp>
+        <stringProp name="filename">${__P(CSV_FILE,users_tokens_r1.csv)}</stringProp>
         <stringProp name="fileEncoding"></stringProp>
         <stringProp name="variableNames">username,password,token</stringProp>
         <boolProp name="ignoreFirstLine">true</boolProp>
@@ -45,7 +45,7 @@
           </elementProp>
           <elementProp name="TEST_BASE" elementType="Argument">
             <stringProp name="Argument.name">TEST_BASE</stringProp>
-            <stringProp name="Argument.value">h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/test-results</stringProp>
+            <stringProp name="Argument.value">${__P(RESULT_DIR,${__groovy(org.apache.jmeter.services.FileServer.getFileServer().getBaseDir())}/runs)}</stringProp>
             <stringProp name="Argument.metadata">=</stringProp>
           </elementProp>
           <elementProp name="TEST_NAME" elementType="Argument">

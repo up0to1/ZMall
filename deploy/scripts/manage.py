@@ -252,6 +252,10 @@ for name in NAMES:
         print('This audit is read-only and does not enable the runtime flag.')
 
     def execute(self, action, args=None):
+        if self.mode != 'inventory' and action in ('prepare', 'migrate-db', 'create', 'up'):
+            private = ('init_db.py', 'database_versions.py', 'seed_demo.py')
+            if not prepare.APPROVED_MIGRATIONS or not all((DEPLOY / 'scripts' / name).is_file() for name in private):
+                raise CommandError('Missing private database bundle. See deploy/DEMO.md.')
         if action == 'migrate-db': return self.migrate_devhost_db()
         if action == 'audit-inventory-cutover': return self.audit_inventory_cutover()
         if self.mode == 'inventory':

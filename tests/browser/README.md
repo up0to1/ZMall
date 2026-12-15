@@ -19,7 +19,7 @@ npm run test:browser
 如果系统浏览器不能由当前命令会话启动，可显式指向已安装的 Chromium 可执行文件（不会下载浏览器）：
 
 ```powershell
-$env:PLAYWRIGHT_EXECUTABLE_PATH = 'D:\path\to\chrome-headless-shell.exe'
+$env:PLAYWRIGHT_EXECUTABLE_PATH = (Resolve-Path './tools/chrome-headless-shell.exe').Path
 npm run test:browser
 ```
 

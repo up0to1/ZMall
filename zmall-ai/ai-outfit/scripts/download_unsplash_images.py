@@ -20,8 +20,8 @@ zmall-nginx/html/uploads/items/ 目录，并更新 MySQL item 表的 image
 - 可安全重复运行
 
 用法：
-    cd ai-outfit
-    set PYTHONPATH=h:\Desktop\WorkPlace\Project\Cross_Big_Project\ZMall\zmall-ai
+    cd zmall-ai/ai-outfit
+    set PYTHONPATH=..
     python -m scripts.download_unsplash_images          # 下载并更新数据库 + SQL文件
     python -m scripts.download_unsplash_images --dry-run # 仅打印不下载不更新
     python -m scripts.download_unsplash_images --skip-sql-file  # 跳过更新 SQL 文件

@@ -165,11 +165,11 @@ js/components/
 
 | 模式 | 接口数 | 文件 |
 |------|-------|------|
-| 风格驱动 `/api/v1/outfit/agent` | 5（recommend/feedback/result/select/accept） | [outfit-agent.html](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall-nginx/html/zmall-portal/outfit-agent.html) + [outfit-result.html](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall-nginx/html/zmall-portal/outfit-result.html) |
-| 商品驱动 `/api/v1/outfit` | 5（photo DELETE/photo POST/generate/feedback/result） | [outfit-product.html](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall-nginx/html/zmall-portal/outfit-product.html) |
-| WebSocket | 1（`/ws/ai/{userId}`） | [ai-outfit-ws.js](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall-nginx/html/zmall-portal/js/components/ai-outfit-ws.js) |
-| 衣橱 `/wardrobe` | 多个（list/items/delete） | [wardrobe.html](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall-nginx/html/zmall-portal/wardrobe.html) |
-| 满意搭配入库 `/items/admin/outfit/records` | 1（GET 列表） | [outfit-history.html](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall-nginx/html/zmall-portal/outfit-history.html) |
+| 风格驱动 `/api/v1/outfit/agent` | 5（recommend/feedback/result/select/accept） | [outfit-agent.html](../zmall-nginx/html/zmall-portal/outfit-agent.html) + [outfit-result.html](../zmall-nginx/html/zmall-portal/outfit-result.html) |
+| 商品驱动 `/api/v1/outfit` | 5（photo DELETE/photo POST/generate/feedback/result） | [outfit-product.html](../zmall-nginx/html/zmall-portal/outfit-product.html) |
+| WebSocket | 1（`/ws/ai/{userId}`） | [ai-outfit-ws.js](../zmall-nginx/html/zmall-portal/js/components/ai-outfit-ws.js) |
+| 衣橱 `/wardrobe` | 多个（list/items/delete） | [wardrobe.html](../zmall-nginx/html/zmall-portal/wardrobe.html) |
+| 满意搭配入库 `/items/admin/outfit/records` | 1（GET 列表） | [outfit-history.html](../zmall-nginx/html/zmall-portal/outfit-history.html) |
 
 **评估**：接口覆盖完整，含 v3 两阶段、多轮反馈、WebSocket 推送、轮询降级。
 
@@ -204,7 +204,7 @@ js/components/
 
 ### 2.2 WebSocket 与轮询降级 — 评分：9/10
 
-**文件**：[ai-outfit-ws.js](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall-nginx/html/zmall-portal/js/components/ai-outfit-ws.js)
+**文件**：[ai-outfit-ws.js](../zmall-nginx/html/zmall-portal/js/components/ai-outfit-ws.js)
 
 **核心机制**：
 - WS 端点：`/ws/ai/{userId}`（F8 修复：onopen 后发送首条 `{type:"auth", token}` 鉴权，token 不再暴露在 URL）
@@ -290,9 +290,9 @@ js/components/
 
 | 接口分组 | 接口数 | 文件 |
 |---------|-------|------|
-| 全部 AI 模特请求 | 前端不直连 Python：nginx → Java 网关（8080）→ Java 微服务 → MQ → Python worker（AI 模特图接口挂 `/api/items/admin/ai-model/*` 子树，含 result 查询 + outfit-combinations 预览） | [generate.js](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall-nginx/html/zmall-refresh-admin/js/pages/ai-model/generate.js) |
-| Python WebSocket | 1（`/ws/model/{userId}`） | [ai-model-ws.js](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall-nginx/html/zmall-refresh-admin/js/components/ai-model-ws.js) |
-| Java `/items/admin/ai-model` | 13（generate/publish/task/tasks/system-images CRUD/rating/reject/ai-generated/random-default） | [generate.js](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall-nginx/html/zmall-refresh-admin/js/pages/ai-model/generate.js) + [tasks.js](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall-nginx/html/zmall-refresh-admin/js/pages/ai-model/tasks.js) + [system-images.js](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall-nginx/html/zmall-refresh-admin/js/pages/ai-model/system-images.js) |
+| 全部 AI 模特请求 | 前端不直连 Python：nginx → Java 网关（8080）→ Java 微服务 → MQ → Python worker（AI 模特图接口挂 `/api/items/admin/ai-model/*` 子树，含 result 查询 + outfit-combinations 预览） | [generate.js](../zmall-nginx/html/zm-refresh-admin/js/pages/ai-model/generate.js) |
+| Python WebSocket | 1（`/ws/model/{userId}`） | [ai-model-ws.js](../zmall-nginx/html/zm-refresh-admin/js/components/ai-model-ws.js) |
+| Java `/items/admin/ai-model` | 13（generate/publish/task/tasks/system-images CRUD/rating/reject/ai-generated/random-default） | [generate.js](../zmall-nginx/html/zm-refresh-admin/js/pages/ai-model/generate.js) + [tasks.js](../zmall-nginx/html/zm-refresh-admin/js/pages/ai-model/tasks.js) + [system-images.js](../zmall-nginx/html/zm-refresh-admin/js/pages/ai-model/system-images.js) |
 
 **评估**：接口覆盖完整，含生成/发布/查询/评分/拒绝/系统模特图池 CRUD。
 
@@ -315,7 +315,7 @@ js/components/
 
 ### 3.2 WebSocket 与轮询降级 — 评分：9/10
 
-**文件**：[ai-model-ws.js](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall-nginx/html/zmall-refresh-admin/js/components/ai-model-ws.js)
+**文件**：[ai-model-ws.js](../zmall-nginx/html/zm-refresh-admin/js/components/ai-model-ws.js)
 
 **核心机制**：
 - WS 端点：`/ws/model/{userId}`（F8 修复：onopen 后发送首条 `{type:"auth", token}` 鉴权，用 `zm-admin-token`）
@@ -336,9 +336,9 @@ js/components/
 
 | 场景 | 激励规则 | 前端实现 | 文件 |
 |------|---------|---------|------|
-| 商家评分 ≥3★ + saveToPool=true | 自动入系统池 | ✅ 评分弹窗含 saveToPool checkbox（P1 修复：去除 required 规则） | [rating-dialog.js](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall-nginx/html/zmall-refresh-admin/js/components/rating-dialog.js) |
-| 商家评分 ≥4★ + 首次发布 | 奖 1 credit（5 次/日） | ✅ 发布弹窗含 credits 奖励提示 | [publish-dialog.js](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall-nginx/html/zmall-refresh-admin/js/components/publish-dialog.js) |
-| 商家拒绝原因 ≥20 字 | 奖 1 credit（3 次/日） | ✅ 拒绝弹窗含字数计数 + credits 奖励提示 | [reject-dialog.js](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall-nginx/html/zmall-refresh-admin/js/components/reject-dialog.js) |
+| 商家评分 ≥3★ + saveToPool=true | 自动入系统池 | ✅ 评分弹窗含 saveToPool checkbox（P1 修复：去除 required 规则） | [rating-dialog.js](../zmall-nginx/html/zm-refresh-admin/js/components/rating-dialog.js) |
+| 商家评分 ≥4★ + 首次发布 | 奖 1 credit（5 次/日） | ✅ 发布弹窗含 credits 奖励提示 | [publish-dialog.js](../zmall-nginx/html/zm-refresh-admin/js/components/publish-dialog.js) |
+| 商家拒绝原因 ≥20 字 | 奖 1 credit（3 次/日） | ✅ 拒绝弹窗含字数计数 + credits 奖励提示 | [reject-dialog.js](../zmall-nginx/html/zm-refresh-admin/js/components/reject-dialog.js) |
 
 **评估**：
 - ✅ v3 评分激励流程完整实现
@@ -360,7 +360,7 @@ PENDING → PROCESSING → SUCCESS / FAILED / TIMEOUT
 
 ### 3.4 系统模特图池评估 — 评分：9/10
 
-**文件**：[system-images.js](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall-nginx/html/zmall-refresh-admin/js/pages/ai-model/system-images.js)
+**文件**：[system-images.js](../zmall-nginx/html/zm-refresh-admin/js/pages/ai-model/system-images.js)
 
 **功能**：
 - 系统模特图列表（分页 + 性别/风格过滤）
@@ -625,21 +625,21 @@ PENDING → PROCESSING → SUCCESS / FAILED / TIMEOUT
 
 | 类型 | 文件 |
 |------|------|
-| HTML 页面 | [outfit-agent.html](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall-nginx/html/zmall-portal/outfit-agent.html) / [outfit-product.html](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall-nginx/html/zmall-portal/outfit-product.html) / [outfit-result.html](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall-nginx/html/zmall-portal/outfit-result.html) / [outfit-history.html](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall-nginx/html/zmall-portal/outfit-history.html) / [wardrobe.html](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall-nginx/html/zmall-portal/wardrobe.html) / [wardrobe-upload.html](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall-nginx/html/zmall-portal/wardrobe-upload.html) |
-| JS 组件 | [ai-outfit-ws.js](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall-nginx/html/zmall-portal/js/components/ai-outfit-ws.js) / [credits-bar.js](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall-nginx/html/zmall-portal/js/components/credits-bar.js) / [feedback-dialog.js](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall-nginx/html/zmall-portal/js/components/feedback-dialog.js) / [product-feedback-dialog.js](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall-nginx/html/zmall-portal/js/components/product-feedback-dialog.js) / [recharge-dialog.js](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall-nginx/html/zmall-portal/js/components/recharge-dialog.js) |
-| CSS | [ai-outfit.css](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall-nginx/html/zmall-portal/css/ai-outfit.css) |
+| HTML 页面 | [outfit-agent.html](../zmall-nginx/html/zmall-portal/outfit-agent.html) / [outfit-product.html](../zmall-nginx/html/zmall-portal/outfit-product.html) / [outfit-result.html](../zmall-nginx/html/zmall-portal/outfit-result.html) / [outfit-history.html](../zmall-nginx/html/zmall-portal/outfit-history.html) / [wardrobe.html](../zmall-nginx/html/zmall-portal/wardrobe.html) / [wardrobe-upload.html](../zmall-nginx/html/zmall-portal/wardrobe-upload.html) |
+| JS 组件 | [ai-outfit-ws.js](../zmall-nginx/html/zmall-portal/js/components/ai-outfit-ws.js) / [credits-bar.js](../zmall-nginx/html/zmall-portal/js/components/credits-bar.js) / [feedback-dialog.js](../zmall-nginx/html/zmall-portal/js/components/feedback-dialog.js) / [product-feedback-dialog.js](../zmall-nginx/html/zmall-portal/js/components/product-feedback-dialog.js) / [recharge-dialog.js](../zmall-nginx/html/zmall-portal/js/components/recharge-dialog.js) |
+| CSS | [ai-outfit.css](../zmall-nginx/html/zmall-portal/css/ai-outfit.css) |
 
 ### AI 模特（商家端 zm-refresh-admin）
 
 | 类型 | 文件 |
 |------|------|
-| JS 页面 | [generate.js](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall-nginx/html/zmall-refresh-admin/js/pages/ai-model/generate.js) / [tasks.js](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall-nginx/html/zmall-refresh-admin/js/pages/ai-model/tasks.js) / [system-images.js](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall-nginx/html/zmall-refresh-admin/js/pages/ai-model/system-images.js) / [ai-stats.js](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall-nginx/html/zm-refresh-admin/js/pages/stats/ai-stats.js) |
-| JS 组件 | [ai-model-ws.js](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall-nginx/html/zmall-refresh-admin/js/components/ai-model-ws.js) / [publish-dialog.js](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall-nginx/html/zmall-refresh-admin/js/components/publish-dialog.js) / [rating-dialog.js](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall-nginx/html/zmall-refresh-admin/js/components/rating-dialog.js) / [reject-dialog.js](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall-nginx/html/zmall-refresh-admin/js/components/reject-dialog.js) / [recharge-dialog.js](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall-nginx/html/zmall-refresh-admin/js/components/recharge-dialog.js) |
+| JS 页面 | [generate.js](../zmall-nginx/html/zm-refresh-admin/js/pages/ai-model/generate.js) / [tasks.js](../zmall-nginx/html/zm-refresh-admin/js/pages/ai-model/tasks.js) / [system-images.js](../zmall-nginx/html/zm-refresh-admin/js/pages/ai-model/system-images.js) / [ai-stats.js](../zmall-nginx/html/zm-refresh-admin/js/pages/stats/ai-stats.js) |
+| JS 组件 | [ai-model-ws.js](../zmall-nginx/html/zm-refresh-admin/js/components/ai-model-ws.js) / [publish-dialog.js](../zmall-nginx/html/zm-refresh-admin/js/components/publish-dialog.js) / [rating-dialog.js](../zmall-nginx/html/zm-refresh-admin/js/components/rating-dialog.js) / [reject-dialog.js](../zmall-nginx/html/zm-refresh-admin/js/components/reject-dialog.js) / [recharge-dialog.js](../zmall-nginx/html/zm-refresh-admin/js/components/recharge-dialog.js) |
 
 ### 公共依赖
 
 | 类型 | 文件 |
 |------|------|
-| HTTP 客户端 | [axios.min.js](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall-nginx/html/zmall-portal/js/axios.min.js) |
-| 公共方法 | [common.js](file:///h:/Desktop/WorkPlace/Project/Cross_Big_Project/ZMall/zmall-nginx/html/zmall-portal/js/common.js)（含 ZM.http 封装、token 管理） |
+| HTTP 客户端 | [axios.min.js](../zmall-nginx/html/zmall-portal/js/axios.min.js) |
+| 公共方法 | [common.js](../zmall-nginx/html/zmall-portal/js/common.js)（含 ZM.http 封装、token 管理） |
 | 框架 | vue.js + element.js |

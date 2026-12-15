@@ -1,95 +1,135 @@
-# ZMall · 服装商城与 AI 随心搭
+<h1 align="center">ZMall · 服装商城与 AI 随心搭</h1>
 
-自研项目，ai功能从产品思考到Coding实现，专注于潮流服装穿搭的电商平台
+<p align="center">自研项目，ai功能从产品思考到Coding实现，专注于潮流服装穿搭的电商平台</p>
 
-在 ZMall，用户可以自己挑衣下单，也可以让 AI Agent 参考衣橱里已有的单品和穿搭偏好，按场景与预算搭一套，再按颜色和尺码选购缺少的单品。从挑衣、试穿到下单，都在商城内完成。商家可在工作台管理商品、库存与履约，并使用仍在调整中的 AI 模特工具。
+<p align="center">
+  <a href="#gallery">页面预览</a> ·
+  <a href="#ai-outfit">AI 随心搭</a> ·
+  <a href="#features">功能清单</a> ·
+  <a href="#architecture">系统架构</a> ·
+  <a href="#stack">技术栈</a> ·
+  <a href="#getting-started">本地运行</a> ·
+  <a href="#testing">测试流程</a>
+</p>
 
-**[界面实拍](#gallery) · [AI 随心搭](#ai-outfit) · [功能清单](#features) · [系统架构](#architecture) · [技术栈](#stack) · [用 Codex 启动](#getting-started) · [测试流程](#testing)**
+在 ZMall，你可以自己挑衣服，也可以从衣橱里选一件常穿的外套，让 AI Agent 按你的喜好、场合和预算搭一身。看过试穿效果，挑出还缺的几件，选好颜色和尺码就能加购下单。
 
-[![ZMall 商城首页，按服装品类浏览在售上衣](assets/screenshots/storefront.jpg)](assets/screenshots/storefront.jpg)
+商家在工作台管理商品、库存和订单，也可以用 AI 模特工具制作服装展示图。这部分还在调整中。
 
 <a id="gallery"></a>
 
-## 界面实拍
+## 页面预览
 
-2026 年 11 月 30 日使用浏览器截取。首页、搜索、商品详情和商家登录来自本机运行的 ZMall。衣橱、搭配表单与商家商品列表使用当前页面和演示数据。换装图在当前结果页打开项目已有的红裙试穿成片。点击图片可查看原尺寸。
+[![ZMall 商城首页，按品类浏览在售服装](assets/screenshots/storefront.jpg)](assets/screenshots/storefront.jpg)
 
-| 搜索「衬衫」 | 商品详情与尺码选择 |
-| :--- | :--- |
-| [![衬衫搜索结果，左侧显示分类和品牌筛选](assets/screenshots/search.jpg)](assets/screenshots/search.jpg) | [![白色短袖商品详情，展示价格、尺码和购买入口](assets/screenshots/product.jpg)](assets/screenshots/product.jpg) |
-| **我的衣橱 · 管理已有单品** | **AI 换装 · 红裙全身效果** |
-| [![衣橱页面中的手提包、长裤、长裙和项链](assets/screenshots/wardrobe.jpg)](assets/screenshots/wardrobe.jpg) | [![在随心搭结果页放大查看红色连衣裙的全身试穿效果](assets/screenshots/try-on.jpg)](assets/screenshots/try-on.jpg) |
-| **AI 随心搭 · 填写本次搭配需求** | **商家工作台 · 商品列表** |
-| [![使用演示数据填写搭配条件和面试场景](assets/screenshots/outfit.jpg)](assets/screenshots/outfit.jpg) | [![商家工作台中的商品筛选与库存操作，使用演示数据](assets/screenshots/workbench.jpg)](assets/screenshots/workbench.jpg) |
+| 我的衣橱 | 虚拟试穿 |
+| :---: | :---: |
+| [![衣橱里的手提包、长裤、长裙和项链](assets/screenshots/wardrobe.jpg)](assets/screenshots/wardrobe.jpg) | [![红色连衣裙的全身试穿效果](assets/screenshots/try-on.jpg)](assets/screenshots/try-on.jpg) |
+| **搜索「衬衫」** | **选择颜色和尺码** |
+| [![衬衫搜索结果与分类、品牌筛选](assets/screenshots/search.jpg)](assets/screenshots/search.jpg) | [![白色短袖的价格、尺码和购买入口](assets/screenshots/product.jpg)](assets/screenshots/product.jpg) |
+| **随心搭 · 面试穿搭** | **商家工作台 · 商品管理** |
+| [![填写本次搭配的场景和预算](assets/screenshots/outfit.jpg)](assets/screenshots/outfit.jpg) | [![商家筛选商品、查看库存](assets/screenshots/workbench.jpg)](assets/screenshots/workbench.jpg) |
 
-商家使用独立入口进入工作台。[查看商家登录页截图](assets/screenshots/merchant.jpg)
+<sub>点击图片可查看原图。另见 <a href="assets/screenshots/merchant.jpg">商家登录页</a>。</sub>
+
+<details>
+<summary>截图来源</summary>
+
+截图日期为 2026 年 11 月 30 日。首页、搜索、商品详情和商家登录页来自本机运行的商城。衣橱、搭配表单和商家商品列表使用演示数据。红裙试穿图取自项目已有的搭配结果。
+
+</details>
 
 <a id="ai-outfit"></a>
 
 ## AI 随心搭
 
-> 下周要面试，想穿衣橱里已有的外套，新买的单品控制在 300 元以内。
+> 下周要面试，想穿衣橱里那件外套。还缺什么？新买的加起来别超过 300 元。
 
-这是随心搭可以接收的一类需求。用户可以描述风格和场景、自己挑选单品，也可以从商品详情发起试穿。搭配结果保留商品关联，方便用户换掉一件、保存整套，或选择尺码后加购。
+在衣橱里选好外套，写下这次的要求，就能让随心搭帮你挑其余单品。也可以从商品详情页开始，看看正在浏览的衣服怎么搭。结果页会列出每件商品和需要花的钱。只想换双鞋时，可以保留其余搭配。
 
-| 设计 | 用户能看到的效果 |
-| --- | --- |
-| 当前要求优先 | 用户平时不喜欢红色，今天明确选了红色，本次就按红色找。找不到符合条件的搭配时，提示用户调整。 |
-| 只计算需购商品 | 衣橱里已有的外套不占本次预算。上下限与区间用于筛选，“300 元左右”用于排序。 |
-| 采纳与长期偏好 | 采纳会记录这套搭配和场景。“这次换掉”只影响当前任务，明确要求记住的偏好可以用于以后推荐。 |
+**预算只算新买的单品。** 衣橱里的外套原价 200 元，新选的裤子和鞋合计 250 元，这套就按 250 元算。「300 元以内」会排除超预算的组合，「300 元左右」则优先推荐价格接近的组合。你也可以设最低价或给出价格区间。
 
-风格驱动的穿搭由 LangGraph 编排，使用 Qdrant 检索候选商品，再进行组合、自检和虚拟试穿。模型、图片与索引配置影响实际生成效果。[穿搭编排](zmall-ai/ai-outfit/app/graphs/outfit_graph.py) · [任务与反馈](zmall-ai/ai-outfit/app/services/agent_service.py) · [记忆策略](zmall-ai/shared/memory_policy.py)
+**这次的要求优先。** 你平时不喜欢红色，今天却想穿红色，随心搭就按红色找。没有合适的组合时，随心搭会提示你调整条件，原来的偏好仍然保留。
+
+**采纳后会记下这套衣服和穿着场合。** 说「这次换掉」只影响眼前这套搭配。想改长期偏好，可以打开「我的穿搭记忆」，在那里也能纠正系统猜错的喜好，或关闭个性化推荐。清空浏览、加购等行为记录后，你主动填写的偏好仍会保留。
+
+### 选搭逻辑
+
+随心搭用 LangGraph 编排任务。Agent 先理解场景和预算，再从 Qdrant 检索候选商品。组合成套后，Agent 会检查搭配是否符合要求，核对商品价格与库存，最后调用换装模型生成试穿图。模型配置、商品图片和索引都会影响结果。
+
+[穿搭编排](zmall-ai/ai-outfit/app/graphs/outfit_graph.py) · [任务与反馈](zmall-ai/ai-outfit/app/services/agent_service.py) · [记忆策略](zmall-ai/shared/memory_policy.py) · [记忆管理页面](zmall-nginx/html/zmall-portal/memory-settings.html)
 
 <a id="features"></a>
 
 ## 功能清单
 
-| 使用者 | 主要操作 |
+| 使用者 | 功能 |
 | --- | --- |
-| 消费者 · 选购与穿搭 | 按分类、品牌和价格筛选商品，选择颜色和尺码；从衣橱、商品详情或场景描述发起 AI 搭配，采纳、调整或加购。 |
-| 消费者 · 交易与互动 | 管理购物车、领券、参与商品或优惠券秒杀、余额支付、按店查看包裹、确认收货与申请售后；关注店铺并在动态流查看更新。 |
-| 商家 | 维护本店商品与 SKU 库存，处理分包发货、退货收货、营销活动，查看经营统计。 |
-| 平台管理员 | 审核消费者提交的商家入驻申请，维护商家和店铺资料，处理经营冻结、恢复及符合条件的空店退店。平台管理员身份由数据库赋予。 |
+| 买家 · 选衣 | 按分类、品牌、价格、颜色、尺码、风格和库存筛选商品。管理衣橱、试穿搭配、选规格加购。 |
+| 买家 · 交易 | 领券、参与商品和优惠券秒杀、余额支付。按店铺查看包裹、确认收货、逐件评价和追评、申请退货退款。 |
+| 买家 · 关注 | 关注店铺，在动态流查看更新。 |
+| 商家 | 管理本店商品和 SKU 库存，按包裹发货，分批接收退货并退款。发布营销活动，查看销售额、复购率和退货情况。 |
+| 平台管理员 | 审核入驻申请，管理商家和店铺，冻结或恢复经营，办理空店退店，处理投诉和售后申诉。 |
+
+**商家入驻**需要先注册普通账号，再提交开店申请。平台审核通过后创建店铺，一个商家账号经营一家店。平台管理员身份由数据库授予，没有公开注册入口。
 
 <a id="architecture"></a>
 
 ## 系统架构
 
-商城、商家工作台和平台管理端共用 Nginx 入口。Spring Cloud Gateway 负责鉴权与路由，Java 微服务处理交易和店铺业务，Python 服务负责穿搭推荐与虚拟试穿。
+三个站点由 Nginx 提供静态页面，API 请求经 Spring Cloud Gateway 鉴权和转发。Java 后端分为用户、商品、购物车、交易、支付、社交和经营统计七个服务。Python 服务负责选搭和试穿。商品变更和用户行为通过 RabbitMQ 传给 AI 服务。
 
 ```mermaid
 flowchart TD
     UI["消费者商城 · 商家工作台 · 平台管理"] --> Nginx["Nginx"]
     Nginx --> GW["Spring Cloud Gateway"]
-    GW --> Java["Java 微服务：用户、商品、购物车、交易、支付、社交、经营统计"]
-    GW --> AI["Python 服务：随心搭、商家 AI 模特"]
-    Java --> DB["MySQL · 业务数据"]
-    Java --> Cache["Redis · 缓存与秒杀库存"]
-    Java --> MQ["RabbitMQ · 商品与用户行为事件"]
+    GW --> Java["Java 业务服务"]
+    GW --> AI["Python 穿搭与模特服务"]
+    Java --> DB["MySQL<br/>业务数据"]
+    Java --> Cache["Redis<br/>缓存与秒杀库存"]
+    Java --> MQ["RabbitMQ<br/>商品与行为事件"]
     MQ --> AI
-    AI --> Vector["Qdrant · 商品向量与用户记忆"]
-    AI --> Model["模型服务 · 推理与虚拟试穿"]
+    AI --> Vector["Qdrant<br/>商品向量与用户记忆"]
+    AI --> Model["模型服务<br/>推理与虚拟试穿"]
 ```
+
+[前端页面](zmall-nginx/html) · [Java 微服务](zmall) · [Python AI 服务](zmall-ai) · [项目文档](docs)
 
 <a id="stack"></a>
 
 ## 技术栈
 
-| 层次 | 技术与用途 |
+| 模块 | 主要技术 |
 | --- | --- |
-| Web | Vue 2、Element UI、HTML / CSS / JavaScript 构建商城和后台页面；Nginx 提供静态文件与反向代理。 |
-| Java 后端 | Java 11、Spring Boot 2.7、Spring Cloud Alibaba；Gateway 统一路由，OpenFeign 用于服务间调用，MyBatis-Plus 访问 MySQL。 |
-| 服务治理与交易 | Nacos 用于服务注册与配置，Seata 协调跨服务事务，Redis 支撑缓存与秒杀预扣，RabbitMQ 传递业务事件和延迟消息。 |
-| AI | Python 3.11、FastAPI、LangGraph、Qdrant 分别支撑运行环境、服务接口、穿搭编排与向量检索。 |
-| 部署与验证 | Docker Compose 管理本机环境，Maven、Node.js、Playwright 和 JMeter 用于模块测试、页面回归、浏览器联调和压测。 |
+| 商城与后台 | Vue 2、Element UI、HTML、CSS、JavaScript、Nginx |
+| Java 后端 | Java 11、Spring Boot 2.7、Spring Cloud Alibaba、Gateway、OpenFeign、MyBatis-Plus |
+| 数据与服务治理 | MySQL、Redis、RabbitMQ、Nacos（服务注册与配置）、Seata（分布式事务） |
+| 穿搭与试穿 | Python 3.11、FastAPI、LangGraph、Qdrant |
+| 构建、部署与测试 | Maven、Docker Compose、Node.js、Playwright、JMeter |
 
-具体依赖版本见 [Java POM](zmall/pom.xml) 和 [Python 依赖清单](zmall-ai/requirements.txt)。
+依赖版本见 [Java POM](zmall/pom.xml) 和 [Python 依赖清单](zmall-ai/requirements.txt)。
 
 <a id="getting-started"></a>
 
-## 用 Codex 启动
+## 本地运行
 
-**公开版不包含数据库 SQL、迁移清单和数据库初始化工具，无法直接从空库启动全栈。** 已有配套环境时可以复用现有容器。只有源码时，可以先运行使用模拟接口的页面回归。详见[部署指南](deploy/DEMO.md)。
+**只有公开源码时，可以直接跑页面回归。** 仓库未提供建表 SQL、迁移清单和数据库初始化工具。要从空库部署完整商城，需要先补齐[部署指南](deploy/DEMO.md)列出的私有文件。
+
+### 用浏览器跑页面用例
+
+准备 Node.js 22+ 和[可用的浏览器](tests/browser)，在仓库根目录执行以下命令。Playwright 会用模拟接口检查桌面和手机页面，无需数据库或模型密钥。
+
+```bash
+npm ci
+npm run test:browser:headed
+```
+
+### 已有 Docker 工作站
+
+沿用原有的 `zmall` 容器、配置和数据卷。服务就绪后，在部署机器上访问 [消费者商城](http://127.0.0.1:18080)、[商家工作台](http://127.0.0.1:18082) 或 [平台管理](http://127.0.0.1:18081)。修改过端口时以本机配置为准。
+
+<details>
+<summary><strong>用 Codex 启动 · 展开复制提示词</strong></summary>
 
 ```text
 请帮我检查并运行 https://github.com/up0to1/ZMall.git。已有工作区时保留本地修改并复用，否则克隆到新目录。
@@ -101,29 +141,31 @@ flowchart TD
    给出实际地址、通过的检查及尚未验证的功能。不要输出凭据。
 ```
 
-本机工作站默认入口：[消费者商城](http://127.0.0.1:18080) · [商家工作台](http://127.0.0.1:18082) · [平台管理](http://127.0.0.1:18081)。这些地址在部署所在的电脑上访问。
+</details>
 
 <a id="testing"></a>
 
 ## 测试流程
 
-| 顺序 | 怎样执行 | 验证什么 |
-| --- | --- | --- |
-| 1 · 模块测试 | 在仓库根目录按改动选择服务。例如改动支付后运行 `mvn -f zmall/pom.xml -pl pay-service -am "-Dtest=BalancePaymentClaimTest" "-Dsurefire.failIfNoSpecifiedTests=false" test`。 | 先验证支付状态处理等业务规则，缩小出错范围。 |
-| 2 · 页面回归 | 准备 Node.js 22+ 和浏览器，在仓库根目录执行 `npm ci`、`npm run test:browser`。[Playwright 浏览器用例](tests/browser) | 在桌面和手机视口用模拟接口验证切换尺码、结算重试和后台权限提示等交互。 |
-| 3 · 真实服务联调 | 启动配套版本的本机 `zmall` 后执行 `npm run test:integration:zmall`。[Playwright 联调用例](tests/live) | 通过真实网关搜索商品、进入详情，对照接口核验选中 SKU、价格与商品图。下单、扣款与退货按各自场景单独验收。 |
-| 4 · 性能测试 | 按 [JMeter 指南](tests/performance/README.md) 打开业务后端或 AI 计划，查阅[历史结果汇总](tests/performance/reports/压测结果汇总.md)，核对目标地址、模拟用户 CSV 和线程数，再运行所选场景。 | 按场景查看成功率、响应时间及业务结果；秒杀场景还需核对库存和每人限购数量。 |
+**1. 模块测试**　以余额支付为例，在仓库根目录运行以下命令。
 
-Playwright 默认从当前仓库加载前端页面。执行 `npx playwright test --list` 可查看用例。跨版本测试可以用 `ZMALL_BROWSER_HTML_DIR` 指定另一份静态页面。独立的 Node 页面逻辑用例位于本地 `tests/frontend/`。
+```bash
+mvn -f zmall/pom.xml -pl pay-service -am "-Dtest=BalancePaymentClaimTest" "-Dsurefire.failIfNoSpecifiedTests=false" test
+```
 
-## 工程导航
+**2. 页面回归**　安装依赖后运行 `npm run test:browser`，覆盖尺码切换、结算重试和后台权限提示等场景。[查看 Playwright 用例](tests/browser)
 
-| 源码或文档 | 从这里开始 |
-| --- | --- |
-| [前端站点](zmall-nginx/html) | 消费者商城、商家工作台和平台管理界面，由 Nginx 提供静态资源并转发 API 请求。 |
-| [Java 微服务](zmall) | Gateway 统一鉴权和路由，七个业务服务负责用户、商品、购物车、交易、支付、社交和经营统计。使用 MySQL、Redis、RabbitMQ、Nacos 与 Seata。 |
-| [Python AI 服务](zmall-ai) | FastAPI 提供穿搭与模特服务，共享模型客户端、向量检索与记忆组件。 |
-| [浏览器回归](tests/browser) · [真实环境联调](tests/live) | 查找 Playwright 用例、执行条件和验收范围。 |
-| [项目文档](docs) | 查看设计资料。完整开发工作区另附部署交接和专项验收记录。 |
+**3. 真实服务联调**　完整服务启动后运行 `npm run test:integration:zmall`。脚本会搜索商品、打开详情，并核对选中的 SKU、价格和图片。它只读取数据，下单、扣款和退货需要单独验收。[查看联调说明](tests/live)
 
-早期后端设计参考了黑马商城 hmall、苍穹外卖和黑马点评。衣橱、穿搭推荐与按店履约围绕服装电商场景开发。
+**4. 并发测试**　按 [JMeter 指南](tests/performance/README.md) 配置目标地址、测试账号和线程数。秒杀测试除了看响应时间和成功率，还要核对库存变动和每个账号的购买数量。[查看七轮压测结果](tests/performance/reports/压测结果汇总.md)
+
+<details>
+<summary>查看用例列表或测试其他版本的页面</summary>
+
+运行 `npx playwright test --list` 列出浏览器用例。默认读取当前仓库的静态页面，也可以用 `ZMALL_BROWSER_HTML_DIR` 指定另一份页面目录。独立的 Node 页面逻辑用例保留在完整开发工作区的 `tests/frontend/`。
+
+</details>
+
+---
+
+<sub>早期后端设计参考了黑马商城 hmall、苍穹外卖和黑马点评。</sub>

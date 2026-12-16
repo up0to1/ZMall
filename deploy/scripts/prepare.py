@@ -354,36 +354,9 @@ def secure_runtime(runtime):
         secrets_dir.chmod(0o755)
 
 
-def prepare(mode, env_file):
-    require_registry()
+
+def stage_private_database(stage, env, include_seata_journal):
     import bcrypt
-    import yaml
-    if mode not in ('dev-host', 'container', 'linux-test'):
-        raise ValueError('Invalid deployment mode')
-    env = read_env(env_file)
-    env.setdefault('ZMALL_ENABLE_SEATA_DECISION_JOURNAL', '0')
-    validate_source_authority_secret(env)
-    include_seata_journal = seata_journal_enabled(env)
-    required = ('MYSQL_ROOT_PASSWORD', 'MYSQL_PASSWORD', 'NACOS_DB_PASSWORD', 'SEATA_DB_PASSWORD',
-                'REDIS_PASSWORD', 'RABBITMQ_PASSWORD', 'NACOS_PASSWORD', 'NACOS_AUTH_TOKEN',
-                'NACOS_AUTH_IDENTITY_VALUE', 'QDRANT_API_KEY', 'SEATA_SECURITY_SECRET')
-    for key in required:
-        if not env.get(key) or env[key] == 'GENERATE':
-            raise ValueError(f'Private environment requires {key}; run init-env first')
-    if mode == 'dev-host':
-        ip = ipaddress.IPv4Address(env.get('DEV_HOST_IP', ''))
-        if ip.is_loopback or ip.is_unspecified:
-            raise ValueError('DEV_HOST_IP must be a container-reachable Windows IPv4')
-    runtime = DEPLOY / 'runtime' / mode
-    # Stage complete output; failed input validation must not damage the last configuration.
-    stage = runtime.with_name(mode + '.staging')
-    runtime.parent.mkdir(parents=True, mode=0o700, exist_ok=True)
-    runtime.mkdir(mode=0o700, exist_ok=True)
-    stage.mkdir(parents=True, mode=0o700, exist_ok=True)
-    if os.name != 'nt':
-        runtime.parent.chmod(0o700)
-        runtime.chmod(0o700)
-        stage.chmod(0o700)
     (stage / 'db').mkdir(exist_ok=True)
     schema_hashes = {}
     undo = (DEPLOY / 'db' / 'undo.sql').read_text(encoding='utf-8')
@@ -412,6 +385,39 @@ def prepare(mode, env_file):
     # staged only when the operator explicitly opts in.
     stage_approved_migrations(ROOT, stage / 'db', include_seata_journal=include_seata_journal)
 
+
+def prepare(mode, env_file):
+    if mode != 'demo':
+        require_registry()
+    import yaml
+    if mode not in ('dev-host', 'container', 'linux-test', 'demo'):
+        raise ValueError('Invalid deployment mode')
+    env = read_env(env_file)
+    env.setdefault('ZMALL_ENABLE_SEATA_DECISION_JOURNAL', '0')
+    validate_source_authority_secret(env)
+    include_seata_journal = seata_journal_enabled(env)
+    required = ('MYSQL_ROOT_PASSWORD', 'MYSQL_PASSWORD', 'NACOS_DB_PASSWORD', 'SEATA_DB_PASSWORD',
+                'REDIS_PASSWORD', 'RABBITMQ_PASSWORD', 'NACOS_PASSWORD', 'NACOS_AUTH_TOKEN',
+                'NACOS_AUTH_IDENTITY_VALUE', 'QDRANT_API_KEY', 'SEATA_SECURITY_SECRET')
+    for key in required:
+        if not env.get(key) or env[key] == 'GENERATE':
+            raise ValueError(f'Private environment requires {key}; run init-env first')
+    if mode == 'dev-host':
+        ip = ipaddress.IPv4Address(env.get('DEV_HOST_IP', ''))
+        if ip.is_loopback or ip.is_unspecified:
+            raise ValueError('DEV_HOST_IP must be a container-reachable Windows IPv4')
+    runtime = DEPLOY / 'runtime' / mode
+    # Stage complete output; failed input validation must not damage the last configuration.
+    stage = runtime.with_name(mode + '.staging')
+    runtime.parent.mkdir(parents=True, mode=0o700, exist_ok=True)
+    runtime.mkdir(mode=0o700, exist_ok=True)
+    stage.mkdir(parents=True, mode=0o700, exist_ok=True)
+    if os.name != 'nt':
+        runtime.parent.chmod(0o700)
+        runtime.chmod(0o700)
+        stage.chmod(0o700)
+    if mode != 'demo':
+        stage_private_database(stage, env, include_seata_journal)
     local = mode == 'dev-host'
     ports = connection_ports(mode, env)
     env.setdefault('DEV_MYSQL_PORT', '13306')
@@ -468,7 +474,7 @@ def prepare(mode, env_file):
                     raise ValueError('JWT key generation failed; check keytool availability')
             finally:
                 password_file.unlink(missing_ok=True)
-    build_resources()
+    build_resources(demo=mode == "demo")
     gateway_defaults = yaml.safe_load((DEPLOY / 'build-resources/hm-gateway/src/main/resources/application.yaml').read_text(encoding='utf-8'))
     java = {
         'spring.cloud.nacos.server-addr': addresses['NACOS_SERVER'],
@@ -526,7 +532,7 @@ def prepare(mode, env_file):
     seata['seata']['store']['db']['password'] = env['SEATA_DB_PASSWORD']
     seata['seata']['registry']['nacos']['password'] = env['NACOS_PASSWORD']
     yaml_write(stage / 'seata.yaml', seata)
-    env.update({'DEPLOY_MODE': mode, 'PROJECT_NAME': PROJECTS[mode],
+    env.update({'DEPLOY_MODE': mode, 'PROJECT_NAME': 'zmall-demo' if mode == 'demo' else PROJECTS[mode],
                 'TEST_SUITE': 'main' if local else 'full',
                 'UPLOADS_HOST_DIR': uploads, 'GATEWAY_UPSTREAM': 'host.docker.internal:8080' if local else 'gateway:8080',
                 'SEATA_IP': env.get('DEV_HOST_IP', '') if local else '', 'RUNTIME_DIR': f'./runtime/{mode}'})
@@ -558,13 +564,13 @@ def connection_ports(mode, env):
     return result
 
 
-def build_resources():
+def build_resources(demo=False):
     """Keep runtime config out of images; retain non-secret application defaults."""
     import yaml
     for service, (module, port) in SERVICES.items():
         source = ROOT / 'zmall' / module / 'src/main/resources'
         app_file = next((p for p in (source / 'application.yaml', source / 'application.yml') if p.exists()), None)
-        using_demo = app_file is None
+        using_demo = demo or app_file is None
         if using_demo:
             # Public defaults already include split HTTP / WebSocket routes.
             demo_file = DEPLOY / 'demo' / 'apps' / f'{module}.yaml'

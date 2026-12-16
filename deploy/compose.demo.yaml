@@ -1,0 +1,11 @@
+services:
+  db-init:
+    command: ["python", "/tools/init_demo.py"]
+    volumes:
+      - ./demo/baseline:/inputs/db:ro
+    environment:
+      ZMALL_DEMO: "1"
+  seata:
+    image: zmall-seata:demo-v15
+  rabbitmq:
+    image: zmall-rabbitmq:demo-v15

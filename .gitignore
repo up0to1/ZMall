@@ -38,6 +38,15 @@ dependency-reduced-pom.xml
 /deploy/db/
 /deploy/demo/schemas/
 *.sql
+# Only the reviewed, schema-only demo baseline is public.
+!/deploy/demo/baseline/hm-cart.sql
+!/deploy/demo/baseline/hm-item.sql
+!/deploy/demo/baseline/hm-pay.sql
+!/deploy/demo/baseline/hm-social.sql
+!/deploy/demo/baseline/hm-trade.sql
+!/deploy/demo/baseline/hm-user.sql
+!/deploy/demo/baseline/nacos.sql
+!/deploy/demo/baseline/seata.sql
 *.sql.gz
 *.sql.zip
 *.sql.bz2

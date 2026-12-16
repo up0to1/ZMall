@@ -113,35 +113,39 @@ flowchart TD
 
 ## 本地运行
 
-**只有公开源码时，可以直接跑页面回归。** 仓库未提供建表 SQL、迁移清单和数据库初始化工具。要从空库部署完整商城，需要先补齐[部署指南](deploy/DEMO.md)列出的私有文件。
+公开版自带一套演示数据库。首次启动会创建独立的 Docker Compose 项目 `zmall-demo`，生成演示账号、商品和订单。普通购物流程无需模型密钥。
 
-### 用浏览器跑页面用例
+### 用 Codex 启动
 
-准备 Node.js 22+ 和[可用的浏览器](tests/browser)，在仓库根目录执行以下命令。Playwright 会用模拟接口检查桌面和手机页面，无需数据库或模型密钥。
-
-```bash
-npm ci
-npm run test:browser:headed
-```
-
-### 已有 Docker 工作站
-
-沿用原有的 `zmall` 容器、配置和数据卷。服务就绪后，在部署机器上访问 [消费者商城](http://127.0.0.1:18080)、[商家工作台](http://127.0.0.1:18082) 或 [平台管理](http://127.0.0.1:18081)。修改过端口时以本机配置为准。
-
-<details>
-<summary><strong>用 Codex 启动 · 展开复制提示词</strong></summary>
+复制下面这段话给 Codex 即可。
 
 ```text
-请帮我检查并运行 https://github.com/up0to1/ZMall.git。已有工作区时保留本地修改并复用，否则克隆到新目录。
-1. 先读 README.MD 和 deploy/DEMO.md，检查本机 Docker、Node.js、浏览器和已有 zmall 容器。
-2. 已有完整部署时，使用原来的配置和数据卷，按依赖顺序启动已停止的服务。不要重建数据库或清空数据。
-3. 没有完整部署时，列出缺少的私有部署资料。不要创建空库或自行推断表结构。
-   从仓库根目录运行 npm ci 和 npm run test:browser，报告模拟接口的页面回归结果。
-4. 真实服务就绪后，打开商城、商家工作台和平台入口，搜索商品并核对详情、价格与规格。
-   给出实际地址、通过的检查及尚未验证的功能。不要输出凭据。
+请把 https://github.com/up0to1/ZMall.git 克隆到本机并启动演示商城。已有匹配的工作区时直接复用，保留本地修改。
+先读 README.MD 和 deploy/DEMO.md，检查 Docker、Compose v2、Python 3.11 和端口。
+在独立虚拟环境安装 deploy/requirements-tools.txt，运行 python deploy/scripts/demo.py。
+仅操作 zmall-demo，保留原有配置和数据卷。遇到端口冲突时为演示环境选择空闲端口。
+等三个站点就绪，检查买家订单、商家商品和平台用户列表。用浏览器搜索商品并打开详情，核对价格和尺码。
+最后告诉我实际访问地址、账号名、密码文件位置和检查结果。不要打印密码或调用付费模型。
 ```
 
-</details>
+### 手动启动
+
+在仓库根目录使用 Python 3.11 虚拟环境执行以下命令。首次构建需要下载镜像和依赖。[环境准备与常用命令](deploy/DEMO.md)
+
+```bash
+python -m pip install -r deploy/requirements-tools.txt
+python deploy/scripts/demo.py
+```
+
+| 入口 | 演示账号 | 可以先看什么 |
+| --- | --- | --- |
+| [消费者商城](http://127.0.0.1:28080) | `demo_buyer` | 搜索「上衣」，选尺码，查看示例订单 |
+| [商家工作台](http://127.0.0.1:28082) | `demo_merchant` | 查看演示店的 3 件商品和 6 个 SKU |
+| [平台管理](http://127.0.0.1:28081) | `demo_admin` | 查看用户和店铺，审核入驻申请 |
+
+密码首次启动时随机生成，保存在本机 `deploy/env/demo.env`。再次启动会沿用原来的账号和数据。已有的 `zmall` 工作站仍使用自己的配置和端口。
+
+演示库提供当前公开版所需的表结构和合成样本。开发库备份、历史迁移和模型密钥均不随仓库分发。
 
 <a id="testing"></a>
 
@@ -155,7 +159,7 @@ mvn -f zmall/pom.xml -pl pay-service -am "-Dtest=BalancePaymentClaimTest" "-Dsur
 
 **2. 页面回归**　安装依赖后运行 `npm run test:browser`，覆盖尺码切换、结算重试和后台权限提示等场景。[查看 Playwright 用例](tests/browser)
 
-**3. 真实服务联调**　完整服务启动后运行 `npm run test:integration:zmall`。脚本会搜索商品、打开详情，并核对选中的 SKU、价格和图片。它只读取数据，下单、扣款和退货需要单独验收。[查看联调说明](tests/live)
+**3. 真实服务联调**　演示服务启动后，先按[部署指南](deploy/DEMO.md#浏览器验证)设置 `ZMALL_LIVE_URL`，再运行 `npm run test:integration:zmall`。脚本会搜索商品、打开详情，并核对选中的 SKU、价格和图片。它只读取数据，下单、扣款和退货需要单独验收。[查看联调说明](tests/live)
 
 **4. 并发测试**　按 [JMeter 指南](tests/performance/README.md) 配置目标地址、测试账号和线程数。秒杀测试除了看响应时间和成功率，还要核对库存变动和每个账号的购买数量。[查看七轮压测结果](tests/performance/reports/压测结果汇总.md)
 
